@@ -1,0 +1,47 @@
+{
+  "kind": "agent-studio/workflow",
+  "schemaVersion": 1,
+  "name": "Implementar, revisar e aprovar",
+  "description": "Um agente implementa a tarefa, outro revisa em modo somente leitura e uma pessoa aprova o resultado.",
+  "graph": {
+    "schemaVersion": 1,
+    "settings": { "maxParallel": 2 },
+    "nodes": [
+      { "id": "input", "type": "task_input", "label": "Tarefa", "position": { "x": 0, "y": 120 }, "config": { "requiredFields": ["title"] } },
+      {
+        "id": "implement",
+        "type": "agent",
+        "label": "Implementar",
+        "position": { "x": 260, "y": 120 },
+        "config": {
+          "agentId": "",
+          "prompt": "{{task.title}}\n\n{{task.description}}\n\nCritérios de aceite:\n{{task.acceptanceCriteria}}",
+          "timeoutMs": null,
+          "retry": { "maxRetries": 0, "backoffMs": 1000 },
+          "onInterrupt": "fail"
+        }
+      },
+      {
+        "id": "review",
+        "type": "agent",
+        "label": "Revisar",
+        "position": { "x": 520, "y": 120 },
+        "config": {
+          "agentId": "",
+          "prompt": "Revise as alterações feitas para a tarefa: {{task.title}}\n\nResumo do implementador:\n{{nodes.implement.output.text}}",
+          "timeoutMs": null,
+          "retry": { "maxRetries": 0, "backoffMs": 1000 },
+          "onInterrupt": "fail"
+        }
+      },
+      { "id": "approve", "type": "approval", "label": "Aprovação humana", "position": { "x": 780, "y": 120 }, "config": { "message": "Revise o diff e aprove as alterações.", "showDiff": true } },
+      { "id": "output", "type": "output", "label": "Concluído", "position": { "x": 1040, "y": 120 }, "config": { "requireAllInputsSucceeded": true } }
+    ],
+    "edges": [
+      { "id": "e1", "source": "input", "target": "implement", "sourceHandle": null },
+      { "id": "e2", "source": "implement", "target": "review", "sourceHandle": null },
+      { "id": "e3", "source": "review", "target": "approve", "sourceHandle": null },
+      { "id": "e4", "source": "approve", "target": "output", "sourceHandle": null }
+    ]
+  }
+}

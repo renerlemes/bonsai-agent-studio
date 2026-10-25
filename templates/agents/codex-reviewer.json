@@ -1,0 +1,13 @@
+{
+  "kind": "agent-studio/agent",
+  "name": "Revisor (Codex, somente leitura)",
+  "role": "Revisa alterações sem modificar arquivos",
+  "instructions": "Revise as alterações não commitadas do repositório (git diff). Aponte problemas concretos e riscos. Não modifique arquivos.",
+  "provider": "openai",
+  "model": "",
+  "adapterId": "codex-cli",
+  "toolIds": ["fs.read", "git.diff"],
+  "limits": { "timeoutMs": 900000, "maxRetries": 0, "maxOutputBytes": 20971520 },
+  "permissions": { "mode": "read_only", "requireApprovalForSensitive": true, "allowNetwork": false },
+  "skills": ["code-review"]
+}

@@ -1,0 +1,219 @@
+import { z } from 'zod';
+import {
+  AgentDefinition,
+  CreateProjectInputSchema,
+  IdSchema,
+  Project,
+  RepositoryInfo,
+  SaveAgentInputSchema,
+  SaveSkillInputSchema,
+  SaveTaskInputSchema,
+  SkillDefinition,
+  SkillVersion,
+  Task,
+  TaskFilterSchema,
+  UpdateProjectInputSchema,
+} from './domain';
+import {
+  Approval,
+  ChangedFile,
+  ResolveApprovalInputSchema,
+  RunDetails,
+  RunEvent,
+  StartRunInputSchema,
+  WorkflowRun,
+} from './execution';
+import {
+  AdapterStatus,
+  ConnectionTestResult,
+  ExternalProject,
+  ImportTasksInputSchema,
+  ImportTasksResult,
+  IntegrationConnection,
+  SaveConnectionInputSchema,
+} from './integrations';
+import { GlobalSettings, GlobalSettingsSchema, ProjectSettings, ProjectSettingsSchema } from './settings';
+import {
+  SaveWorkflowInputSchema,
+  ValidationResult,
+  WorkflowDefinition,
+  WorkflowExport,
+  WorkflowExportSchema,
+  WorkflowGraphSchema,
+  WorkflowVersionSummary,
+} from './workflow';
+
+const ById = z.object({ id: IdSchema });
+const Empty = z.object({}).strict().default({});
+
+export const AppInfoSchema = z.object({
+  version: z.string(),
+  electron: z.string(),
+  node: z.string(),
+  chrome: z.string(),
+  platform: z.string(),
+  dataDir: z.string(),
+  databasePath: z.string(),
+  sqliteVersion: z.string(),
+  secureStorageAvailable: z.boolean(),
+});
+export type AppInfo = z.infer<typeof AppInfoSchema>;
+
+export interface DashboardSummary {
+  recentProjects: Project[];
+  agentCount: number;
+  pendingTasks: Task[];
+  activeRuns: WorkflowRun[];
+  recentFailures: WorkflowRun[];
+  pendingApprovals: Approval[];
+}
+
+/**
+ * Contrato IPC: cada canal declara o schema de entrada (validado no processo principal).
+ * Os tipos de saída ficam em `IpcOutputs`.
+ */
+export const ipcContract = {
+  'app.info': Empty,
+  'dialog.pickFolder': Empty,
+  'dashboard.summary': Empty,
+
+  'settings.get': Empty,
+  'settings.save': GlobalSettingsSchema,
+
+  'projects.list': Empty,
+  'projects.create': CreateProjectInputSchema,
+  'projects.update': UpdateProjectInputSchema,
+  'projects.delete': ById,
+  'projects.open': ById,
+  'projects.repositories': ById,
+  'projects.getSettings': ById,
+  'projects.saveSettings': z.object({ id: IdSchema, settings: ProjectSettingsSchema }),
+  'projects.changedFiles': ById,
+  'projects.fileDiff': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
+
+  'agents.list': z.object({ projectId: IdSchema.optional() }).default({}),
+  'agents.save': SaveAgentInputSchema,
+  'agents.duplicate': ById,
+  'agents.delete': ById,
+
+  'skills.list': z.object({ projectId: IdSchema.optional() }).default({}),
+  'skills.save': SaveSkillInputSchema,
+  'skills.delete': ById,
+  'skills.versions': ById,
+
+  'workflows.list': Empty,
+  'workflows.get': z.object({ id: IdSchema, version: z.number().int().optional() }),
+  'workflows.save': SaveWorkflowInputSchema,
+  'workflows.delete': ById,
+  'workflows.validate': z.object({ graph: WorkflowGraphSchema }),
+  'workflows.versions': ById,
+  'workflows.export': ById,
+  'workflows.import': z.object({ data: WorkflowExportSchema, projectId: IdSchema.nullable().default(null) }),
+
+  'tasks.list': TaskFilterSchema.default({}),
+  'tasks.save': SaveTaskInputSchema,
+  'tasks.delete': ById,
+  'tasks.link': z.object({ id: IdSchema, projectId: IdSchema.nullable(), workflowId: IdSchema.nullable() }),
+
+  'runs.list': z.object({ limit: z.number().int().min(1).max(500).default(100) }).default({ limit: 100 }),
+  'runs.get': ById,
+  'runs.events': z.object({ id: IdSchema, afterSeq: z.number().int().default(0), limit: z.number().int().max(5000).default(2000) }),
+  'runs.start': StartRunInputSchema,
+  'runs.cancel': ById,
+  'runs.resume': ById,
+  'approvals.pending': Empty,
+  'approvals.resolve': ResolveApprovalInputSchema,
+
+  'adapters.status': z.object({ refresh: z.boolean().default(false) }).default({ refresh: false }),
+
+  'integrations.list': Empty,
+  'integrations.save': SaveConnectionInputSchema,
+  'integrations.delete': ById,
+  'integrations.test': ById,
+  'integrations.projects': ById,
+  'integrations.import': ImportTasksInputSchema,
+
+  'templates.list': Empty,
+  'templates.install': z.object({ kind: z.enum(['agent', 'skill', 'workflow']), id: z.string().min(1).max(100), projectId: IdSchema.nullable().default(null) }),
+} as const;
+
+export interface TemplateInfo {
+  id: string;
+  kind: 'agent' | 'skill' | 'workflow';
+  name: string;
+  description: string;
+}
+
+export type IpcChannel = keyof typeof ipcContract;
+export type IpcInput<C extends IpcChannel> = z.input<(typeof ipcContract)[C]>;
+export type IpcParsedInput<C extends IpcChannel> = z.output<(typeof ipcContract)[C]>;
+
+export interface IpcOutputs {
+  'app.info': AppInfo;
+  'dialog.pickFolder': string | null;
+  'dashboard.summary': DashboardSummary;
+  'settings.get': GlobalSettings;
+  'settings.save': GlobalSettings;
+  'projects.list': Project[];
+  'projects.create': Project;
+  'projects.update': Project;
+  'projects.delete': { deleted: boolean };
+  'projects.open': Project;
+  'projects.repositories': RepositoryInfo[];
+  'projects.getSettings': ProjectSettings;
+  'projects.saveSettings': ProjectSettings;
+  'projects.changedFiles': { isGitRepo: boolean; files: ChangedFile[] };
+  'projects.fileDiff': { diff: string; truncated: boolean };
+  'agents.list': AgentDefinition[];
+  'agents.save': AgentDefinition;
+  'agents.duplicate': AgentDefinition;
+  'agents.delete': { deleted: boolean };
+  'skills.list': SkillDefinition[];
+  'skills.save': SkillDefinition;
+  'skills.delete': { deleted: boolean };
+  'skills.versions': SkillVersion[];
+  'workflows.list': WorkflowDefinition[];
+  'workflows.get': WorkflowDefinition;
+  'workflows.save': WorkflowDefinition;
+  'workflows.delete': { deleted: boolean };
+  'workflows.validate': ValidationResult;
+  'workflows.versions': WorkflowVersionSummary[];
+  'workflows.export': WorkflowExport;
+  'workflows.import': WorkflowDefinition;
+  'tasks.list': Task[];
+  'tasks.save': Task;
+  'tasks.delete': { deleted: boolean };
+  'tasks.link': Task;
+  'runs.list': WorkflowRun[];
+  'runs.get': RunDetails;
+  'runs.events': RunEvent[];
+  'runs.start': WorkflowRun;
+  'runs.cancel': { cancelled: boolean };
+  'runs.resume': WorkflowRun;
+  'approvals.pending': Approval[];
+  'approvals.resolve': Approval;
+  'adapters.status': AdapterStatus[];
+  'integrations.list': IntegrationConnection[];
+  'integrations.save': IntegrationConnection;
+  'integrations.delete': { deleted: boolean };
+  'integrations.test': ConnectionTestResult;
+  'integrations.projects': ExternalProject[];
+  'integrations.import': ImportTasksResult;
+  'templates.list': TemplateInfo[];
+  'templates.install': { id: string };
+}
+
+export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: { message: string; code: string; issues?: unknown } };
+
+/** Eventos enviados do processo principal para a interface. */
+export interface IpcEvents {
+  'run.event': RunEvent;
+  'run.updated': { runId: string; status: string };
+}
+export type IpcEventName = keyof IpcEvents;
+
+/** API exposta pelo preload em `window.agentStudio`. */
+export interface AgentStudioBridge {
+  invoke<C extends IpcChannel>(channel: C, input?: IpcInput<C>): Promise<IpcResult<IpcOutputs[C]>>;
+  on<E extends IpcEventName>(event: E, listener: (payload: IpcEvents[E]) => void): () => void;
+}

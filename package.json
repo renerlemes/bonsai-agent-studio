@@ -1,0 +1,28 @@
+{
+  "name": "agent-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Agent Studio — aplicativo desktop para orquestração de agentes de IA",
+  "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @agent-studio/desktop dev",
+    "build": "pnpm --filter @agent-studio/desktop build",
+    "start": "pnpm --filter @agent-studio/desktop start",
+    "dist:win": "pnpm --filter @agent-studio/desktop dist:win",
+    "typecheck": "turbo run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "runtime": "pnpm --filter @agent-studio/runtime start --",
+    "check": "pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "turbo": "2.11.10",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  }
+}

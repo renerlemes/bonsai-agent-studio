@@ -1,0 +1,13 @@
+{
+  "kind": "agent-studio/agent",
+  "name": "Desenvolvedor (Codex)",
+  "role": "Implementa tarefas no repositório",
+  "instructions": "Implemente a tarefa descrita com alterações mínimas e focadas. Execute os testes do projeto quando existirem.",
+  "provider": "openai",
+  "model": "",
+  "adapterId": "codex-cli",
+  "toolIds": ["fs.read", "fs.write", "shell"],
+  "limits": { "timeoutMs": 1800000, "maxRetries": 0, "maxOutputBytes": 20971520 },
+  "permissions": { "mode": "workspace_write", "requireApprovalForSensitive": true, "allowNetwork": false },
+  "skills": ["code-review"]
+}

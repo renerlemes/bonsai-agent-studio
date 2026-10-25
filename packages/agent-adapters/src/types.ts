@@ -1,0 +1,98 @@
+import type { AdapterCapabilities, AuthState, PermissionMode } from '@agent-studio/contracts';
+
+export interface AgentInvocationRequest {
+  /** Prompt final (instruções + skills + tarefa). */
+  prompt: string;
+  cwd: string;
+  model: string | null;
+  /** Permissão efetiva (já limitada pela política global/projeto). */
+  permission: PermissionMode;
+  allowNetwork: boolean;
+  isGitRepo: boolean;
+}
+
+export interface Invocation {
+  args: string[];
+  /** Conteúdo enviado ao stdin (o prompt, quando a CLI suporta). Evita prompt em linha de comando. */
+  stdin: string | undefined;
+  /** Variáveis adicionais para o processo. */
+  env: Record<string, string>;
+  /** Variáveis de ambiente com aparência de segredo que a CLI precisa receber (ex.: chave de API). */
+  envAllow: string[];
+}
+
+/** Eventos normalizados emitidos pelos parsers dos adapters. */
+export type AgentEvent =
+  | { kind: 'session'; sessionId: string; model?: string }
+  | { kind: 'message'; text: string }
+  | { kind: 'reasoning'; text: string }
+  | { kind: 'tool_started'; tool: string; callId: string | null; detail: Record<string, unknown> }
+  | { kind: 'tool_completed'; tool: string; callId: string | null; ok: boolean | null; detail: Record<string, unknown> }
+  | { kind: 'file_change'; path: string; change: string }
+  | { kind: 'approval_requested'; message: string; detail: Record<string, unknown> }
+  | { kind: 'input_requested'; message: string }
+  | { kind: 'usage'; usage: Record<string, unknown> }
+  | { kind: 'error'; message: string; fatal: boolean }
+  | { kind: 'final'; text: string; ok: boolean }
+  | { kind: 'log'; stream: 'stdout' | 'stderr'; text: string };
+
+export interface OutputParser {
+  parseLine(stream: 'stdout' | 'stderr', line: string): AgentEvent[];
+}
+
+export interface RunSummary {
+  exitCode: number | null;
+  finalText: string | null;
+  finalOk: boolean | null;
+  fatalErrors: string[];
+}
+
+export interface ResultInterpretation {
+  ok: boolean;
+  reason: string | null;
+}
+
+export interface AuthCheck {
+  args: string[];
+  interpret(exitCode: number | null, output: string): AuthState;
+}
+
+export interface AgentAdapter {
+  id: string;
+  displayName: string;
+  /** Nome do executável procurado no PATH (pode ser sobrescrito nas configurações). */
+  executable: string;
+  docsUrl: string;
+  /** Adapter verificado contra a CLI real? Falso = implementado a partir da documentação, não testado com a CLI instalada. */
+  verifiedWithRealCli: boolean;
+  capabilities: AdapterCapabilities;
+  versionArgs: string[];
+  authCheck: AuthCheck | null;
+  installGuidance: string[];
+  authGuidance: string[];
+  buildInvocation(req: AgentInvocationRequest): Invocation;
+  createParser(): OutputParser;
+  interpretResult(summary: RunSummary): ResultInterpretation;
+}
+
+export function safeJson(line: string): Record<string, unknown> | null {
+  const t = line.trim();
+  if (!t.startsWith('{')) return null;
+  try {
+    const v: unknown = JSON.parse(t);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const str = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v));
+export const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** Interpretação padrão: sucesso exige código 0 e nenhum erro fatal reportado pela CLI. */
+export function defaultInterpret(summary: RunSummary): ResultInterpretation {
+  if (summary.exitCode !== 0) return { ok: false, reason: `Processo encerrou com código ${summary.exitCode ?? 'desconhecido'}` };
+  if (summary.fatalErrors.length > 0) return { ok: false, reason: summary.fatalErrors.join('; ') };
+  if (summary.finalOk === false) return { ok: false, reason: 'A CLI reportou falha no resultado final' };
+  return { ok: true, reason: null };
+}

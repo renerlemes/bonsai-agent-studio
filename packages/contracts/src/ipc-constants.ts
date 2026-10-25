@@ -1,0 +1,63 @@
+/**
+ * Constantes IPC sem dependências (usadas pelo preload em sandbox).
+ * `ipc.test.ts` garante que IPC_CHANNELS corresponde exatamente às chaves de `ipcContract`.
+ */
+export const IPC_INVOKE_CHANNEL = 'agent-studio:invoke';
+export const IPC_EVENT_CHANNEL_PREFIX = 'agent-studio:event:';
+
+export const IPC_EVENT_NAMES = ['run.event', 'run.updated'] as const;
+
+export const IPC_CHANNELS = [
+  'app.info',
+  'dialog.pickFolder',
+  'dashboard.summary',
+  'settings.get',
+  'settings.save',
+  'projects.list',
+  'projects.create',
+  'projects.update',
+  'projects.delete',
+  'projects.open',
+  'projects.repositories',
+  'projects.getSettings',
+  'projects.saveSettings',
+  'projects.changedFiles',
+  'projects.fileDiff',
+  'agents.list',
+  'agents.save',
+  'agents.duplicate',
+  'agents.delete',
+  'skills.list',
+  'skills.save',
+  'skills.delete',
+  'skills.versions',
+  'workflows.list',
+  'workflows.get',
+  'workflows.save',
+  'workflows.delete',
+  'workflows.validate',
+  'workflows.versions',
+  'workflows.export',
+  'workflows.import',
+  'tasks.list',
+  'tasks.save',
+  'tasks.delete',
+  'tasks.link',
+  'runs.list',
+  'runs.get',
+  'runs.events',
+  'runs.start',
+  'runs.cancel',
+  'runs.resume',
+  'approvals.pending',
+  'approvals.resolve',
+  'adapters.status',
+  'integrations.list',
+  'integrations.save',
+  'integrations.delete',
+  'integrations.test',
+  'integrations.projects',
+  'integrations.import',
+  'templates.list',
+  'templates.install',
+] as const;

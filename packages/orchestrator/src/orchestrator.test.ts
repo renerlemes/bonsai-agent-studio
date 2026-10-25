@@ -1,0 +1,272 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { AgentStudioDatabase, type SecretCipher } from '@agent-studio/persistence';
+import { FAKE_CODEX_SCRIPT, envWithPath, installFakeCli } from '@agent-studio/testing';
+import type { RunEvent, RunStatus, WorkflowGraph } from '@agent-studio/contracts';
+import { RuntimeService } from './runtime-service';
+import { installTemplate, WORKFLOW_TEMPLATES, SKILL_TEMPLATES, AGENT_TEMPLATES } from './seed';
+import { TaskSyncService } from './task-sync';
+import { changedFiles, fileDiff, findRepositories } from './git';
+import type { FetchLike } from '@agent-studio/integrations';
+
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'as-orch-'));
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const bin = path.join(tmp, 'bin');
+installFakeCli(bin, 'codex', FAKE_CODEX_SCRIPT);
+const baseEnv = envWithPath(bin);
+
+const cipher: SecretCipher = {
+  isAvailable: () => true,
+  encrypt: (p) => Buffer.from(p, 'utf8').map((b) => b ^ 0x5a),
+  decrypt: (c) => Buffer.from(Buffer.from(c).map((b) => b ^ 0x5a)).toString('utf8'),
+};
+
+let counter = 0;
+function setup() {
+  const projectDir = path.join(tmp, `proj-${++counter}`);
+  execFileSync('git', ['init', '-q', projectDir]);
+  execFileSync('git', ['-C', projectDir, 'config', 'user.email', 't@t']);
+  execFileSync('git', ['-C', projectDir, 'config', 'user.name', 't']);
+  writeFileSync(path.join(projectDir, 'README.md'), '# teste\n');
+  execFileSync('git', ['-C', projectDir, 'add', '.']);
+  execFileSync('git', ['-C', projectDir, 'commit', '-q', '-m', 'init']);
+  const db = AgentStudioDatabase.open({ filename: ':memory:', cipher });
+  const events: RunEvent[] = [];
+  const service = new RuntimeService({ db, baseEnv, onEvent: (e) => events.push(e) });
+  const project = db.projects.create({ name: `P${counter}`, path: projectDir });
+  return { db, service, project, events, projectDir };
+}
+
+async function waitFor(db: AgentStudioDatabase, runId: string, pred: (s: RunStatus) => boolean, timeoutMs = 20_000): Promise<RunStatus> {
+  const t0 = Date.now();
+  for (;;) {
+    const s = db.runs.get(runId).status;
+    if (pred(s)) return s;
+    if (Date.now() - t0 > timeoutMs) throw new Error(`Timeout aguardando execução (status atual ${s})`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+describe('RuntimeService (ponta a ponta com dublê do Codex)', () => {
+  it('executa implementar → revisar → aprovação → saída, com eventos e arquivos alterados', async () => {
+    const { db, service, project, events, projectDir } = setup();
+    const { id: workflowId } = installTemplate(db, 'workflow', 'implement-review-approve');
+    const task = db.tasks.save({ title: 'Criar arquivo', description: 'TAREFA: criar WRITE_FILE:feito.txt' });
+    const run = service.startRun({ workflowId, projectId: project.id, taskId: task.id });
+    expect(run.workflowVersion).toBe(1);
+
+    await waitFor(db, run.id, (s) => s === 'WAITING_APPROVAL' || s === 'FAILED');
+    expect(db.runs.get(run.id).status).toBe('WAITING_APPROVAL');
+    expect(existsSync(path.join(projectDir, 'feito.txt'))).toBe(true);
+    const [approval] = db.runs.pendingApprovals();
+    expect(approval?.nodeId).toBe('approve');
+
+    const diff = await changedFiles(service.supervisor, projectDir);
+    expect(diff.files).toEqual([{ path: 'feito.txt', status: '??' }]);
+    expect((await fileDiff(service.supervisor, projectDir, 'feito.txt')).diff).toContain('+criado pelo dublê de teste');
+
+    service.resolveApproval(approval!.id, 'approved', 'ok');
+    expect(await waitFor(db, run.id, (s) => ['SUCCEEDED', 'FAILED'].includes(s))).toBe('SUCCEEDED');
+
+    const nodes = db.runs.nodeRuns(run.id);
+    const implement = nodes.find((n) => n.nodeId === 'implement')!;
+    expect(implement.status).toBe('SUCCEEDED');
+    expect(implement.exitCode).toBe(0);
+    expect(implement.output).toMatchObject({ adapterId: 'codex-cli', sessionId: 'fake-thread-0001', changedFiles: ['feito.txt'] });
+    const types = new Set(db.runs.events(run.id).map((e) => e.type));
+    for (const t of ['run.created', 'process.started', 'process.output', 'agent.message', 'tool.started', 'tool.completed', 'files.changed', 'process.exited', 'approval.requested', 'approval.resolved', 'run.completed']) {
+      expect(types, t).toContain(t);
+    }
+    expect(events.length).toBe(db.runs.events(run.id).length);
+    const stderr = db.runs.events(run.id).filter((e) => e.type === 'process.output' && e.payload.stream === 'stderr').map((e) => String(e.payload.text));
+    expect(stderr.some((l) => l.includes('sandbox=workspace-write'))).toBe(true);
+    expect(stderr.some((l) => l.includes('sandbox=read-only'))).toBe(true);
+    expect(db.tasks.get(task.id).status).toBe('in_review');
+  });
+
+  it('falha quando o agente falha e registra o motivo', async () => {
+    const { db, service, project } = setup();
+    const { id: workflowId } = installTemplate(db, 'workflow', 'implement-review-approve');
+    const task = db.tasks.save({ title: 'Quebrar', description: 'FAIL' });
+    const run = service.startRun({ workflowId, projectId: project.id, taskId: task.id });
+    expect(await waitFor(db, run.id, (s) => ['SUCCEEDED', 'FAILED'].includes(s))).toBe('FAILED');
+    const implement = db.runs.nodeRuns(run.id).find((n) => n.nodeId === 'implement')!;
+    expect(implement).toMatchObject({ status: 'FAILED', exitCode: 1 });
+    expect(db.runs.nodeRuns(run.id).find((n) => n.nodeId === 'review')?.status).toBe('SKIPPED');
+  });
+
+  it('cancela uma execução em andamento e encerra o processo', async () => {
+    const { db, service, project } = setup();
+    const { id: workflowId } = installTemplate(db, 'workflow', 'implement-review-approve');
+    const task = db.tasks.save({ title: 'Lento', description: 'SLEEP' });
+    const run = service.startRun({ workflowId, projectId: project.id, taskId: task.id });
+    for (let i = 0; i < 200 && !db.runs.events(run.id).some((e) => e.type === 'process.started'); i++) await new Promise((r) => setTimeout(r, 25));
+    expect(service.cancelRun(run.id)).toBe(true);
+    expect(await waitFor(db, run.id, (s) => ['CANCELLED', 'FAILED', 'SUCCEEDED'].includes(s))).toBe('CANCELLED');
+    const exited = db.runs.events(run.id).find((e) => e.type === 'process.exited');
+    expect(exited?.payload.state).toBe('killed');
+    expect(service.supervisor.list()).toEqual([]);
+  });
+
+  it('nós de comando: allowlist, aprovação de comando sensível e rejeição', async () => {
+    const { db, service, project } = setup();
+    const graph: WorkflowGraph = {
+      schemaVersion: 1,
+      settings: { maxParallel: 2 },
+      nodes: [
+        { id: 'in', type: 'task_input', label: '', position: { x: 0, y: 0 }, config: {} },
+        { id: 'status', type: 'command', label: 'git status', position: { x: 0, y: 0 }, config: { executable: 'git', args: ['status', '--short'] } },
+        { id: 'push', type: 'command', label: 'git push', position: { x: 0, y: 0 }, config: { executable: 'git', args: ['push', 'origin', 'main'] } },
+        { id: 'out', type: 'output', label: '', position: { x: 0, y: 0 }, config: {} },
+      ],
+      edges: [
+        { id: 'a', source: 'in', target: 'status', sourceHandle: null },
+        { id: 'b', source: 'status', target: 'push', sourceHandle: null },
+        { id: 'c', source: 'push', target: 'out', sourceHandle: null },
+      ],
+    };
+    const wf = db.workflows.save({ name: 'cmd', graph });
+    const run = service.startRun({ workflowId: wf.id, projectId: project.id });
+    await waitFor(db, run.id, (s) => s === 'WAITING_APPROVAL' || s === 'FAILED');
+    const approval = db.runs.pendingApprovals()[0]!;
+    expect(approval.kind).toBe('sensitive_command');
+    expect(approval.message).toContain('git push origin main');
+    expect(db.runs.nodeRuns(run.id).find((n) => n.nodeId === 'status')).toMatchObject({ status: 'SUCCEEDED', exitCode: 0 });
+    service.resolveApproval(approval.id, 'rejected', 'não');
+    expect(await waitFor(db, run.id, (s) => ['FAILED', 'SUCCEEDED'].includes(s))).toBe('FAILED');
+    expect(db.runs.nodeRuns(run.id).find((n) => n.nodeId === 'push')?.error).toContain('rejeitado');
+
+    const blocked = db.workflows.save({
+      name: 'bloqueado',
+      graph: { ...graph, nodes: graph.nodes.map((n) => (n.id === 'status' ? { ...n, config: { executable: 'powershell', args: ['-c', 'x'] } } : n)) },
+    });
+    expect(() => service.startRun({ workflowId: blocked.id, projectId: project.id })).toThrow(/não está na lista de permitidos/);
+  });
+
+  it('recupera execuções interrompidas e retoma aprovações pendentes', async () => {
+    const { db, project } = setup();
+    const graph: WorkflowGraph = {
+      schemaVersion: 1,
+      settings: { maxParallel: 2 },
+      nodes: [
+        { id: 'in', type: 'task_input', label: '', position: { x: 0, y: 0 }, config: {} },
+        { id: 'ok', type: 'approval', label: '', position: { x: 0, y: 0 }, config: {} },
+        { id: 'out', type: 'output', label: '', position: { x: 0, y: 0 }, config: {} },
+      ],
+      edges: [
+        { id: 'a', source: 'in', target: 'ok', sourceHandle: null },
+        { id: 'b', source: 'ok', target: 'out', sourceHandle: null },
+      ],
+    };
+    const wf = db.workflows.save({ name: 'aprovação', graph });
+    const first = new RuntimeService({ db, baseEnv });
+    const run = first.startRun({ workflowId: wf.id, projectId: project.id });
+    await waitFor(db, run.id, (s) => s === 'WAITING_APPROVAL');
+    const approvalId = db.runs.pendingApprovals()[0]!.id;
+
+    // Simula reinicialização: novo serviço sem o executor em memória.
+    const second = new RuntimeService({ db, baseEnv });
+    expect(second.recoverInterrupted().map((r) => r.id)).toEqual([run.id]);
+    expect(() => second.resolveApproval(approvalId, 'approved', null)).toThrow(/Retome/);
+    second.resumeRun(run.id);
+    for (let i = 0; i < 200 && !second.isActive(run.id); i++) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 50));
+    second.resolveApproval(approvalId, 'approved', 'após reinício');
+    expect(await waitFor(db, run.id, (s) => ['SUCCEEDED', 'FAILED'].includes(s))).toBe('SUCCEEDED');
+    expect(db.runs.events(run.id).some((e) => e.type === 'run.interrupted')).toBe(true);
+    expect(db.runs.events(run.id).some((e) => e.type === 'run.resumed')).toBe(true);
+  });
+
+  it('marca como falho um agente interrompido (sem reexecução automática)', async () => {
+    const { db, project } = setup();
+    const { id: workflowId } = installTemplate(db, 'workflow', 'implement-review-approve');
+    const wf = db.workflows.get(workflowId);
+    const run = db.runs.create({ workflowId, workflowName: wf.name, workflowVersion: 1, graph: wf.graph, projectId: project.id, taskId: null, input: { task: { id: null, title: 'x', description: '', acceptanceCriteria: '', labels: [] }, project: { id: project.id, name: project.name, path: project.path } } });
+    db.runs.setStatus(run.id, 'RUNNING');
+    db.runs.saveNode(run.id, 'input', 'task_input', { status: 'SUCCEEDED', attempt: 1, output: {}, error: null, exitCode: null, startedAt: null, finishedAt: null });
+    db.runs.saveNode(run.id, 'implement', 'agent', { status: 'RUNNING', attempt: 1, output: null, error: null, exitCode: null, startedAt: null, finishedAt: null });
+    const service = new RuntimeService({ db, baseEnv });
+    service.resumeRun(run.id);
+    expect(await waitFor(db, run.id, (s) => ['SUCCEEDED', 'FAILED'].includes(s))).toBe('FAILED');
+    expect(db.runs.nodeRuns(run.id).find((n) => n.nodeId === 'implement')?.error).toContain('interrompida');
+  });
+
+  it('cancela execução órfã após reinício', () => {
+    const { db, project } = setup();
+    const { id: workflowId } = installTemplate(db, 'workflow', 'implement-review-approve');
+    const wf = db.workflows.get(workflowId);
+    const run = db.runs.create({ workflowId, workflowName: wf.name, workflowVersion: 1, graph: wf.graph, projectId: project.id, taskId: null, input: {} });
+    db.runs.setStatus(run.id, 'RUNNING');
+    const service = new RuntimeService({ db, baseEnv });
+    expect(service.cancelRun(run.id)).toBe(true);
+    expect(db.runs.get(run.id).status).toBe('CANCELLED');
+  });
+
+  it('detecta adapters (Codex via dublê; demais ausentes)', async () => {
+    const { service } = setup();
+    const statuses = await service.adapterStatuses(true);
+    const codex = statuses.find((s) => s.adapterId === 'codex-cli')!;
+    expect(codex).toMatchObject({ installed: true, auth: 'authenticated' });
+    expect(statuses.find((s) => s.adapterId === 'claude-code')?.installed).toBe(false);
+  });
+
+  it('lista repositórios do projeto', async () => {
+    const { service, projectDir } = setup();
+    const repos = await findRepositories(service.supervisor, projectDir);
+    expect(repos[0]).toMatchObject({ isRoot: true, relativePath: '.' });
+    expect(repos[0]!.branch).toBeTruthy();
+  });
+});
+
+describe('TaskSyncService', () => {
+  it('salva credencial cifrada, testa conexão e importa tarefas (fetch simulado)', async () => {
+    const db = AgentStudioDatabase.open({ filename: ':memory:', cipher });
+    const service = new RuntimeService({ db, baseEnv });
+    const fetchMock: FetchLike = async (_url, init) => {
+      const body = JSON.parse(init?.body ?? '{}') as { query: string };
+      const data = body.query.includes('viewer')
+        ? { viewer: { name: 'Ana' }, organization: { name: 'Acme', urlKey: 'acme' } }
+        : body.query.includes('teams')
+          ? { teams: { nodes: [{ id: 't1', key: 'ENG', name: 'Engenharia' }] } }
+          : { issues: { nodes: [{ id: 'i1', identifier: 'ENG-1', title: 'Importada', description: '', state: { name: 'Todo' }, labels: { nodes: [] }, team: { id: 't1' }, priority: 0 }] } };
+      return { ok: true, status: 200, statusText: 'OK', json: async () => ({ data }), text: async () => '' };
+    };
+    const sync = new TaskSyncService(db, service.redactor, fetchMock);
+    const conn = sync.save({ provider: 'linear', name: 'Linear', secret: 'lin_api_segredo_muito_longo_123456' });
+    expect(conn.hasSecret).toBe(true);
+    const raw = db.sql.all<{ ciphertext: Uint8Array }>('SELECT ciphertext FROM secrets');
+    expect(Buffer.from(raw[0]!.ciphertext).toString('utf8')).not.toContain('lin_api');
+    expect((await sync.test(conn.id)).ok).toBe(true);
+    expect(db.integrations.get(conn.id).status).toBe('connected');
+    expect((await sync.projects(conn.id))[0]?.key).toBe('ENG');
+    expect(await sync.importTasks({ connectionId: conn.id })).toEqual({ imported: 1, updated: 0, errors: [] });
+    expect(db.tasks.list({ source: 'linear' })[0]?.externalKey).toBe('ENG-1');
+    expect(service.redactor.redact('token lin_api_segredo_muito_longo_123456')).not.toContain('segredo');
+    expect(sync.delete(conn.id)).toBe(true);
+    expect(db.sql.all('SELECT * FROM secrets')).toHaveLength(0);
+  });
+});
+
+describe('templates', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'templates');
+  it('arquivos em /templates correspondem aos templates embutidos', () => {
+    for (const [id, t] of Object.entries(WORKFLOW_TEMPLATES)) {
+      const file = JSON.parse(readFileSync(path.join(root, 'workflows', `${id}.json`), 'utf8')) as unknown;
+      const { agentTemplates: _a, ...exported } = t;
+      expect(file).toEqual(exported);
+    }
+    for (const [id, t] of Object.entries(SKILL_TEMPLATES)) {
+      expect(readFileSync(path.join(root, 'skills', `${id}.md`), 'utf8').replace(/\r\n/g, '\n').trim()).toBe((t.contentMd ?? '').trim());
+    }
+    for (const [id, t] of Object.entries(AGENT_TEMPLATES)) {
+      const file = JSON.parse(readFileSync(path.join(root, 'agents', `${id}.json`), 'utf8')) as Record<string, unknown>;
+      expect(file.name).toBe(t.name);
+      expect(file.adapterId).toBe(t.adapterId);
+    }
+    expect(readdirSync(path.join(root, 'workflows')).length).toBe(Object.keys(WORKFLOW_TEMPLATES).length);
+  });
+});

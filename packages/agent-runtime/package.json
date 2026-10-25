@@ -1,0 +1,15 @@
+{
+  "name": "@agent-studio/agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agent-studio/contracts": "workspace:*"
+  }
+}

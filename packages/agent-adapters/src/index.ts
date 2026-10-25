@@ -1,0 +1,17 @@
+import { claudeAdapter } from './claude';
+import { codexAdapter } from './codex';
+import { geminiAdapter } from './gemini';
+import { opencodeAdapter } from './opencode';
+import type { AgentAdapter } from './types';
+
+export * from './types';
+export * from './runner';
+export * from './prompt';
+export { codexAdapter, claudeAdapter, geminiAdapter, opencodeAdapter };
+
+/** Ordem de prioridade definida no roadmap. */
+export const ADAPTERS: readonly AgentAdapter[] = [codexAdapter, claudeAdapter, geminiAdapter, opencodeAdapter];
+
+export function getAdapter(id: string): AgentAdapter | undefined {
+  return ADAPTERS.find((a) => a.id === id);
+}

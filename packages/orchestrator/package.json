@@ -1,0 +1,25 @@
+{
+  "name": "@agent-studio/orchestrator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agent-studio/agent-adapters": "workspace:*",
+    "@agent-studio/agent-runtime": "workspace:*",
+    "@agent-studio/config": "workspace:*",
+    "@agent-studio/contracts": "workspace:*",
+    "@agent-studio/integrations": "workspace:*",
+    "@agent-studio/persistence": "workspace:*",
+    "@agent-studio/tool-registry": "workspace:*",
+    "@agent-studio/workflow-engine": "workspace:*"
+  },
+  "devDependencies": {
+    "@agent-studio/testing": "workspace:*"
+  }
+}
