@@ -238,6 +238,22 @@ CREATE INDEX idx_events_run ON run_events(run_id, seq);
 CREATE INDEX idx_approvals_status ON approvals(status);
 `,
   },
+  {
+    version: 2,
+    name: 'audit_log',
+    sql: `
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  action TEXT NOT NULL,
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  target TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('ok', 'error')),
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_audit_created ON audit_log(created_at);
+`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {

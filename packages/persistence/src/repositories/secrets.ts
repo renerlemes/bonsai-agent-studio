@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { nowIso, type Sql } from '../sql';
 
+export interface DecryptedSecret {
+  plain: string;
+  /** A chave do SO foi rotacionada ou mudou de nível de segurança; o texto deve ser cifrado de novo. */
+  shouldReEncrypt: boolean;
+}
+
 /** Cifra provida pelo SO (ex.: Electron safeStorage → DPAPI no Windows, Keychain no macOS). */
 export interface SecretCipher {
-  isAvailable(): boolean;
-  encrypt(plain: string): Uint8Array;
-  decrypt(cipher: Uint8Array): string;
+  isAvailable(): Promise<boolean>;
+  encrypt(plain: string): Promise<Uint8Array>;
+  decrypt(cipher: Uint8Array): Promise<DecryptedSecret>;
 }
 
 export class SecretStorageUnavailableError extends Error {
@@ -23,13 +29,16 @@ export class SecretStore {
     private readonly cipher: SecretCipher | null,
   ) {}
 
-  isAvailable(): boolean {
-    return this.cipher?.isAvailable() ?? false;
+  async isAvailable(): Promise<boolean> {
+    return this.cipher ? this.cipher.isAvailable() : false;
   }
 
-  put(plain: string, ref: string = randomUUID()): string {
-    if (!this.cipher || !this.cipher.isAvailable()) throw new SecretStorageUnavailableError();
-    const ciphertext = this.cipher.encrypt(plain);
+  private async requireCipher(): Promise<SecretCipher> {
+    if (!this.cipher || !(await this.cipher.isAvailable())) throw new SecretStorageUnavailableError();
+    return this.cipher;
+  }
+
+  private write(ref: string, ciphertext: Uint8Array): void {
     this.sql.run(
       `INSERT INTO secrets (ref, ciphertext, created_at) VALUES (?, ?, ?)
        ON CONFLICT (ref) DO UPDATE SET ciphertext = excluded.ciphertext, created_at = excluded.created_at`,
@@ -37,13 +46,21 @@ export class SecretStore {
       ciphertext,
       nowIso(),
     );
+  }
+
+  async put(plain: string, ref: string = randomUUID()): Promise<string> {
+    const cipher = await this.requireCipher();
+    this.write(ref, await cipher.encrypt(plain));
     return ref;
   }
 
-  get(ref: string): string | null {
-    if (!this.cipher || !this.cipher.isAvailable()) throw new SecretStorageUnavailableError();
+  async get(ref: string): Promise<string | null> {
+    const cipher = await this.requireCipher();
     const r = this.sql.get<{ ciphertext: Uint8Array }>('SELECT ciphertext FROM secrets WHERE ref = ?', ref);
-    return r ? this.cipher.decrypt(r.ciphertext) : null;
+    if (!r) return null;
+    const { plain, shouldReEncrypt } = await cipher.decrypt(r.ciphertext);
+    if (shouldReEncrypt) this.write(ref, await cipher.encrypt(plain));
+    return plain;
   }
 
   delete(ref: string): void {

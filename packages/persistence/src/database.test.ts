@@ -17,10 +17,11 @@ const graph: WorkflowGraph = {
   settings: { maxParallel: 4 },
 };
 
+const reverse = (s: string): string => s.split('').reverse().join('');
 const fakeCipher: SecretCipher = {
-  isAvailable: () => true,
-  encrypt: (p) => Buffer.from(p.split('').reverse().join(''), 'utf8'),
-  decrypt: (c) => Buffer.from(c).toString('utf8').split('').reverse().join(''),
+  isAvailable: async () => true,
+  encrypt: async (p) => Buffer.from(reverse(p), 'utf8'),
+  decrypt: async (c) => ({ plain: reverse(Buffer.from(c).toString('utf8')), shouldReEncrypt: false }),
 };
 
 const dirs: string[] = [];
@@ -38,7 +39,7 @@ describe('AgentStudioDatabase', () => {
     dirs.push(dir);
     const file = path.join(dir, 'data', 'agent-studio.db');
     const db1 = AgentStudioDatabase.open({ filename: file });
-    expect(db1.appliedMigrations).toEqual([1]);
+    expect(db1.appliedMigrations).toEqual([1, 2]);
     expect(db1.foreignKeysEnabled()).toBe(true);
     const p = db1.projects.create({ name: 'Demo', path: dir });
     const settings = db1.settings.getGlobal();
@@ -159,14 +160,38 @@ describe('AgentStudioDatabase', () => {
     expect(db.tasks.list({ search: '%' })).toHaveLength(0);
   });
 
-  it('segredos: somente texto cifrado é gravado; recusa sem cifra disponível', () => {
+  it('segredos: somente texto cifrado é gravado; recusa sem cifra disponível', async () => {
     const db = memoryDb();
-    const ref = db.secrets.put('token-super-secreto');
+    const ref = await db.secrets.put('token-super-secreto');
     const raw = db.sql.get<{ ciphertext: Uint8Array }>('SELECT ciphertext FROM secrets WHERE ref = ?', ref)!;
     expect(Buffer.from(raw.ciphertext).toString('utf8')).not.toContain('token-super-secreto');
-    expect(db.secrets.get(ref)).toBe('token-super-secreto');
+    expect(await db.secrets.get(ref)).toBe('token-super-secreto');
+    expect(await db.secrets.get('inexistente')).toBeNull();
     const noCipher = memoryDb(null);
-    expect(() => noCipher.secrets.put('x')).toThrow(/indisponível/);
+    expect(await noCipher.secrets.isAvailable()).toBe(false);
+    await expect(noCipher.secrets.put('x')).rejects.toThrow(/indisponível/);
+    const unavailable = memoryDb({ ...fakeCipher, isAvailable: async () => false });
+    await expect(unavailable.secrets.put('x')).rejects.toThrow(/indisponível/);
+  });
+
+  it('segredos: recifra quando o SO sinaliza rotação de chave', async () => {
+    let keyVersion = 1;
+    const rotating: SecretCipher = {
+      isAvailable: async () => true,
+      encrypt: async (p) => Buffer.from(`v${keyVersion}:${reverse(p)}`, 'utf8'),
+      decrypt: async (c) => {
+        const [version, body] = Buffer.from(c).toString('utf8').split(':') as [string, string];
+        return { plain: reverse(body), shouldReEncrypt: version !== `v${keyVersion}` };
+      },
+    };
+    const db = memoryDb(rotating);
+    const ref = await db.secrets.put('segredo');
+    const stored = (): string =>
+      Buffer.from(db.sql.get<{ ciphertext: Uint8Array }>('SELECT ciphertext FROM secrets WHERE ref = ?', ref)!.ciphertext).toString('utf8');
+    expect(stored().startsWith('v1:')).toBe(true);
+    keyVersion = 2;
+    expect(await db.secrets.get(ref)).toBe('segredo');
+    expect(stored().startsWith('v2:')).toBe(true);
   });
 
   it('normaliza estados externos', () => {

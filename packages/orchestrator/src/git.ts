@@ -11,7 +11,7 @@ export function isGitRepo(dir: string): boolean {
 async function git(supervisor: ProcessSupervisor, cwd: string, args: string[], maxOutputBytes = 5 * 1024 * 1024): Promise<{ ok: boolean; lines: string[]; error: string | null }> {
   const lines: string[] = [];
   const r = await supervisor.run(
-    { executable: 'git', args: ['-c', 'core.quotepath=false', ...args], cwd, env: buildChildEnv(process.env), timeoutMs: 30_000, maxOutputBytes, label: `git ${args[0]}` },
+    { executable: 'git', args: ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args], cwd, env: buildChildEnv(process.env), timeoutMs: 30_000, maxOutputBytes, label: `git ${args[0]}` },
     { onLine: (s, l) => s === 'stdout' && lines.push(l) },
   );
   return { ok: r.state === 'exited' && r.exitCode === 0, lines, error: r.error ?? (r.exitCode !== 0 ? `git saiu com código ${r.exitCode}` : null) };
@@ -22,15 +22,64 @@ export async function changedFiles(supervisor: ProcessSupervisor, projectPath: s
   if (!isGitRepo(projectPath)) return { isGitRepo: false, files: [] };
   const r = await git(supervisor, projectPath, ['status', '--porcelain=v1', '--untracked-files=all']);
   if (!r.ok) throw new Error(`Falha ao consultar o git: ${r.error ?? 'erro desconhecido'}`);
+  const unquote = (p: string): string => p.replace(/^"|"$/g, '');
   const files = r.lines
     .filter((l) => l.length > 3)
-    .map((l) => {
-      const status = l.slice(0, 2).trim() || '?';
+    .map((l): ChangedFile => {
+      const index = l[0]!;
+      const worktree = l[1]!;
       let file = l.slice(3);
-      if (file.includes(' -> ')) file = file.split(' -> ')[1]!;
-      return { path: file.replace(/^"|"$/g, ''), status };
+      let fromPath: string | null = null;
+      if ((index === 'R' || index === 'C') && file.includes(' -> ')) {
+        const [from, to] = file.split(' -> ') as [string, string];
+        fromPath = unquote(from);
+        file = to;
+      }
+      return {
+        path: unquote(file),
+        status: l.slice(0, 2).trim() || '?',
+        fromPath,
+        staged: index !== ' ' && index !== '?' && worktree === ' ',
+      };
     });
   return { isGitRepo: true, files };
+}
+
+async function pendingChange(supervisor: ProcessSupervisor, projectPath: string, relativePath: string): Promise<ChangedFile> {
+  resolveInside(projectPath, relativePath);
+  const { isGitRepo: repo, files } = await changedFiles(supervisor, projectPath);
+  if (!repo) throw new Error('A pasta do projeto não é um repositório Git.');
+  const entry = files.find((f) => f.path === relativePath);
+  if (!entry) throw new Error(`O arquivo não está entre as alterações pendentes: ${relativePath}`);
+  return entry;
+}
+
+async function runOrThrow(supervisor: ProcessSupervisor, cwd: string, args: string[]): Promise<void> {
+  const r = await git(supervisor, cwd, args);
+  if (!r.ok) throw new Error(`git ${args[0]} falhou: ${r.error ?? 'erro desconhecido'}`);
+}
+
+/** Aceita a alteração adicionando-a ao índice (`git add`). Não altera o conteúdo do arquivo. */
+export async function acceptFile(supervisor: ProcessSupervisor, projectPath: string, relativePath: string): Promise<ChangedFile> {
+  const entry = await pendingChange(supervisor, projectPath, relativePath);
+  await runOrThrow(supervisor, projectPath, ['add', '-A', '--', entry.path, ...(entry.fromPath ? [entry.fromPath] : [])]);
+  return entry;
+}
+
+/**
+ * Rejeita a alteração restaurando o arquivo para o HEAD (índice e árvore de trabalho).
+ * Arquivos não rastreados são removidos com `git clean -f`. Ação destrutiva: confirmar antes.
+ */
+export async function rejectFile(supervisor: ProcessSupervisor, projectPath: string, relativePath: string): Promise<ChangedFile> {
+  const entry = await pendingChange(supervisor, projectPath, relativePath);
+  if (entry.status === '??') {
+    await runOrThrow(supervisor, projectPath, ['clean', '-f', '--', entry.path]);
+    return entry;
+  }
+  const head = await git(supervisor, projectPath, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+  if (!head.ok) throw new Error('O repositório ainda não tem commits; não há versão para restaurar.');
+  await runOrThrow(supervisor, projectPath, ['restore', '--source=HEAD', '--staged', '--worktree', '--', entry.path, ...(entry.fromPath ? [entry.fromPath] : [])]);
+  return entry;
 }
 
 const MAX_DIFF = 400 * 1024;

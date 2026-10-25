@@ -1,7 +1,7 @@
 // Teste de fumaça do aplicativo empacotado localmente (requer `pnpm build` antes).
 // Executa o Electron duas vezes com o mesmo diretório de dados: "setup" grava dados, "verify" confirma a persistência.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +20,18 @@ const commandArgs = packaged ? [] : [root];
 const work = mkdtempSync(path.join(os.tmpdir(), 'agent-studio-smoke-'));
 const dataDir = path.join(work, 'data');
 const projectDir = mkdtempSync(path.join(work, 'project-'));
+// Repositório com uma alteração pendente, usado para testar a revisão (aceitar) pela interface.
+const git = (...args) => {
+  const r = spawnSync('git', ['-C', projectDir, ...args], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args[0]} falhou: ${r.stderr || r.error?.message}`);
+};
+git('init', '-q');
+git('config', 'user.email', 'smoke@agent-studio.local');
+git('config', 'user.name', 'smoke');
+writeFileSync(path.join(projectDir, 'leia-me.txt'), 'versão inicial\n');
+git('add', '.');
+git('commit', '-q', '-m', 'inicial');
+writeFileSync(path.join(projectDir, 'leia-me.txt'), 'versão alterada\n');
 
 let failed = false;
 for (const phase of ['setup', 'verify']) {

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { app, type BrowserWindow } from 'electron';
+import type { AgentStudioDatabase } from '@agent-studio/persistence';
 
 /**
  * Teste de fumaça da aplicação real (janela + preload + IPC + SQLite).
@@ -81,6 +82,23 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       document.querySelector('[data-testid="nav-item"][data-label="Projetos"]').click();
       const row = await waitFor(() => [...document.querySelectorAll('[data-testid="project-row"]')].find((e) => e.textContent.includes('Projeto smoke')));
       check('projeto aparece na interface', !!row);
+
+      const byText = (sel, text) => [...document.querySelectorAll(sel)].find((e) => e.textContent.trim() === text);
+      row.click();
+      (await waitFor(() => byText('[role="tab"]', 'Revisão de alterações'))).click();
+      const fileItem = await waitFor(() => [...document.querySelectorAll('.review-files .select-item')].find((e) => e.textContent.includes('leia-me.txt')));
+      check('revisão: alteração pendente listada', !!fileItem);
+      fileItem.click();
+      const diffShown = await waitFor(() => [...document.querySelectorAll('.review-diff .diff-line')].some((l) => l.textContent.includes('versão alterada')));
+      check('revisão: diff exibido', diffShown, document.querySelector('.review-diff')?.textContent.slice(0, 200));
+      (await waitFor(() => byText('[data-testid="review-actions"] button', 'Aceitar'))).click();
+      const accepted = await waitFor(() => byText('[data-testid="review-actions"] button', 'Aceito'));
+      check('revisão: arquivo aceito pela interface (git add)', !!accepted);
+      const diffAfter = await waitFor(() => [...document.querySelectorAll('.review-diff .diff-line')].some((l) => l.textContent.includes('versão alterada')));
+      check('revisão: diff continua exibido após aceitar', diffAfter, document.querySelector('.review-diff')?.textContent.slice(0, 200));
+      const project = projects.find((p) => p.name === 'Projeto smoke');
+      const audit = await call('projects.audit', { id: project.id, limit: 5 });
+      check('revisão: ação registrada na auditoria', audit.some((e) => e.action === 'review.accept' && e.target === 'leia-me.txt' && e.outcome === 'ok'), audit);
     }
   } catch (err) {
     check('exceção', false, String(err && err.message || err));
@@ -88,13 +106,46 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
   return checks;
 })`;
 
-export async function runSmoke(win: BrowserWindow, outFile: string): Promise<void> {
+interface SmokeCheck {
+  name: string;
+  ok: boolean;
+  detail: unknown;
+}
+
+const SMOKE_SECRET_REF = 'smoke-check';
+const SMOKE_SECRET_VALUE = 'valor-de-teste-do-smoke';
+
+/** Cofre real do SO, no processo principal: grava no setup e decifra no verify (após reinício). */
+async function secretStoreChecks(db: AgentStudioDatabase, phase: string): Promise<SmokeCheck[]> {
+  const checks: SmokeCheck[] = [];
+  try {
+    const available = await db.secrets.isAvailable();
+    checks.push({ name: 'cofre do SO disponível (safeStorage assíncrono)', ok: available, detail: null });
+    if (!available) return checks;
+    if (phase === 'setup') {
+      await db.secrets.put(SMOKE_SECRET_VALUE, SMOKE_SECRET_REF);
+      const raw = db.sql.get<{ ciphertext: Uint8Array }>('SELECT ciphertext FROM secrets WHERE ref = ?', SMOKE_SECRET_REF);
+      const leaked = !raw || Buffer.from(raw.ciphertext).includes(SMOKE_SECRET_VALUE);
+      checks.push({ name: 'segredo gravado somente cifrado', ok: !leaked, detail: raw?.ciphertext.byteLength ?? null });
+    } else {
+      const value = await db.secrets.get(SMOKE_SECRET_REF);
+      checks.push({ name: 'segredo decifrado após reinício', ok: value === SMOKE_SECRET_VALUE, detail: null });
+      db.secrets.delete(SMOKE_SECRET_REF);
+    }
+  } catch (err) {
+    checks.push({ name: 'cofre do SO', ok: false, detail: err instanceof Error ? err.message : String(err) });
+  }
+  return checks;
+}
+
+export async function runSmoke(win: BrowserWindow, outFile: string, db: AgentStudioDatabase): Promise<void> {
   const cfg = { phase: process.env.AGENT_STUDIO_SMOKE_PHASE ?? 'setup', projectPath: process.env.AGENT_STUDIO_SMOKE_PROJECT ?? '' };
-  let result: { ok: boolean; checks: { ok: boolean }[]; error?: string };
+  let result: { ok: boolean; checks: SmokeCheck[]; error?: string };
   try {
     if (win.webContents.isLoading()) await new Promise<void>((resolve) => win.webContents.once('did-finish-load', () => resolve()));
-    const checks = (await win.webContents.executeJavaScript(`${RENDERER_SCRIPT}(${JSON.stringify(cfg)})`, true)) as { ok: boolean }[];
-    result = { ok: checks.length > 0 && checks.every((c) => c.ok), checks };
+    const rendererChecks = (await win.webContents.executeJavaScript(`${RENDERER_SCRIPT}(${JSON.stringify(cfg)})`, true)) as SmokeCheck[];
+    const checks = [...rendererChecks, ...(await secretStoreChecks(db, cfg.phase))];
+    result = { ok: rendererChecks.length > 0 && checks.every((c) => c.ok), checks };
   } catch (err) {
     result = { ok: false, checks: [], error: err instanceof Error ? err.message : String(err) };
   }
@@ -114,9 +165,16 @@ export async function runSmoke(win: BrowserWindow, outFile: string): Promise<voi
 async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true });
   win.setContentSize(1440, 900);
-  const shots: { file: string; script: string }[] = [
+  const shots: { file: string; script: string; delayMs?: number }[] = [
     { file: 'dashboard.png', script: `document.querySelector('[data-testid="nav-item"][data-label="Dashboard"]').click()` },
     { file: 'projetos.png', script: `document.querySelector('[data-testid="nav-item"][data-label="Projetos"]').click()` },
+    {
+      file: 'revisao.png',
+      script: `document.querySelector('[data-testid="project-row"]')?.click();
+        setTimeout(() => [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent.trim() === 'Revisão de alterações')?.click(), 200);
+        setTimeout(() => document.querySelector('.review-files .select-item')?.click(), 1200)`,
+      delayMs: 3500,
+    },
     {
       file: 'workflow-editor.png',
       script: `document.querySelector('[data-testid="nav-item"][data-label="Workflows"]').click(); setTimeout(() => document.querySelector('.card-button')?.click(), 300)`,
@@ -125,7 +183,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
   ];
   for (const shot of shots) {
     await win.webContents.executeJavaScript(`${shot.script}; true`, true);
-    await new Promise((r) => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, shot.delayMs ?? 1500));
     const image = await win.webContents.capturePage();
     writeFileSync(path.join(dir, shot.file), image.toPNG());
   }

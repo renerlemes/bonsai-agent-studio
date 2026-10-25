@@ -20,13 +20,13 @@ export class TaskSyncService {
     private readonly fetchImpl: FetchLike = (url, init) => fetch(url, init),
   ) {}
 
-  save(input: SaveConnectionInput): IntegrationConnection {
+  async save(input: SaveConnectionInput): Promise<IntegrationConnection> {
     const data = SaveConnectionInputSchema.parse(input);
     const { secret, ...rest } = data;
     let secretRef: string | undefined;
     if (secret !== undefined && secret !== '') {
       const existing = data.id ? this.db.integrations.secretRef(data.id) : null;
-      secretRef = this.db.secrets.put(secret, existing ?? undefined);
+      secretRef = await this.db.secrets.put(secret, existing ?? undefined);
       this.redactor.addSecret(secret);
     }
     return this.db.integrations.save(rest, secretRef);
@@ -39,11 +39,11 @@ export class TaskSyncService {
     return deleted;
   }
 
-  private context(connectionId: string): { ctx: ProviderContext; connection: IntegrationConnection } {
+  private async context(connectionId: string): Promise<{ ctx: ProviderContext; connection: IntegrationConnection }> {
     const connection = this.db.integrations.get(connectionId);
     const ref = this.db.integrations.secretRef(connectionId);
     if (!ref) throw new Error('Esta conexão não possui credencial salva.');
-    const secret = this.db.secrets.get(ref);
+    const secret = await this.db.secrets.get(ref);
     if (!secret) throw new Error('Credencial não encontrada no armazenamento seguro.');
     this.redactor.addSecret(secret);
     return { ctx: { config: connection.config, secret, fetch: this.fetchImpl, signal: AbortSignal.timeout(30_000) }, connection };
@@ -52,7 +52,7 @@ export class TaskSyncService {
   async test(connectionId: string): Promise<ConnectionTestResult> {
     let result: ConnectionTestResult;
     try {
-      const { ctx, connection } = this.context(connectionId);
+      const { ctx, connection } = await this.context(connectionId);
       result = await TASK_PROVIDERS[connection.provider].testConnection(ctx);
     } catch (err) {
       result = { ok: false, message: err instanceof Error ? err.message : String(err), details: {} };
@@ -64,7 +64,7 @@ export class TaskSyncService {
   }
 
   async projects(connectionId: string): Promise<ExternalProject[]> {
-    const { ctx, connection } = this.context(connectionId);
+    const { ctx, connection } = await this.context(connectionId);
     const list = await TASK_PROVIDERS[connection.provider].listProjects(ctx);
     for (const p of list) this.db.integrations.upsertExternalProject(connectionId, p, p.raw);
     return this.db.integrations.externalProjects(connectionId);
@@ -72,7 +72,7 @@ export class TaskSyncService {
 
   async importTasks(input: ImportTasksInput): Promise<ImportTasksResult> {
     const data = ImportTasksInputSchema.parse(input);
-    const { ctx, connection } = this.context(data.connectionId);
+    const { ctx, connection } = await this.context(data.connectionId);
     const provider = TASK_PROVIDERS[connection.provider];
     const result: ImportTasksResult = { imported: 0, updated: 0, errors: [] };
     try {

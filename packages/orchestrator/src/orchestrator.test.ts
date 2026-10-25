@@ -10,7 +10,7 @@ import type { RunEvent, RunStatus, WorkflowGraph } from '@agent-studio/contracts
 import { RuntimeService } from './runtime-service';
 import { installTemplate, WORKFLOW_TEMPLATES, SKILL_TEMPLATES, AGENT_TEMPLATES } from './seed';
 import { TaskSyncService } from './task-sync';
-import { changedFiles, fileDiff, findRepositories } from './git';
+import { acceptFile, changedFiles, fileDiff, findRepositories, rejectFile } from './git';
 import type { FetchLike } from '@agent-studio/integrations';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'as-orch-'));
@@ -20,9 +20,9 @@ installFakeCli(bin, 'codex', FAKE_CODEX_SCRIPT);
 const baseEnv = envWithPath(bin);
 
 const cipher: SecretCipher = {
-  isAvailable: () => true,
-  encrypt: (p) => Buffer.from(p, 'utf8').map((b) => b ^ 0x5a),
-  decrypt: (c) => Buffer.from(Buffer.from(c).map((b) => b ^ 0x5a)).toString('utf8'),
+  isAvailable: async () => true,
+  encrypt: async (p) => Buffer.from(p, 'utf8').map((b) => b ^ 0x5a),
+  decrypt: async (c) => ({ plain: Buffer.from(Buffer.from(c).map((b) => b ^ 0x5a)).toString('utf8'), shouldReEncrypt: false }),
 };
 
 let counter = 0;
@@ -66,7 +66,7 @@ describe('RuntimeService (ponta a ponta com dublê do Codex)', () => {
     expect(approval?.nodeId).toBe('approve');
 
     const diff = await changedFiles(service.supervisor, projectDir);
-    expect(diff.files).toEqual([{ path: 'feito.txt', status: '??' }]);
+    expect(diff.files).toEqual([{ path: 'feito.txt', status: '??', fromPath: null, staged: false }]);
     expect((await fileDiff(service.supervisor, projectDir, 'feito.txt')).diff).toContain('+criado pelo dublê de teste');
 
     service.resolveApproval(approval!.id, 'approved', 'ok');
@@ -222,6 +222,62 @@ describe('RuntimeService (ponta a ponta com dublê do Codex)', () => {
   });
 });
 
+describe('revisão de alterações (git real)', () => {
+  const gitOut = (dir: string, ...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  const read = (file: string): string => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+
+  it('aceita (git add) e rejeita (restore/clean) por arquivo, incluindo renomeação e nomes especiais', async () => {
+    const { service, projectDir } = setup();
+    const sup = service.supervisor;
+    writeFileSync(path.join(projectDir, 'manter.txt'), 'base\n');
+    writeFileSync(path.join(projectDir, 'velho.txt'), 'renomear\n');
+    gitOut(projectDir, 'add', '.');
+    gitOut(projectDir, 'commit', '-q', '-m', 'base');
+
+    writeFileSync(path.join(projectDir, 'README.md'), '# alterado\n');
+    writeFileSync(path.join(projectDir, 'manter.txt'), 'mudou\n');
+    writeFileSync(path.join(projectDir, 'novo [ab].txt'), 'novo\n');
+    writeFileSync(path.join(projectDir, 'indexado.txt'), 'indexado\n');
+    gitOut(projectDir, 'add', 'indexado.txt');
+    gitOut(projectDir, 'mv', 'velho.txt', 'renomeado.txt');
+
+    const before = await changedFiles(sup, projectDir);
+    const byPath = new Map(before.files.map((f) => [f.path, f]));
+    expect(byPath.get('renomeado.txt')).toMatchObject({ status: 'R', fromPath: 'velho.txt', staged: true });
+    expect(byPath.get('novo [ab].txt')).toMatchObject({ status: '??', staged: false });
+    expect(byPath.get('README.md')).toMatchObject({ status: 'M', staged: false });
+
+    await acceptFile(sup, projectDir, 'manter.txt');
+    expect((await changedFiles(sup, projectDir)).files.find((f) => f.path === 'manter.txt')?.staged).toBe(true);
+    expect(read(path.join(projectDir, 'manter.txt'))).toBe('mudou\n');
+    expect((await fileDiff(sup, projectDir, 'manter.txt')).diff).toContain('+mudou');
+    expect((await fileDiff(sup, projectDir, 'novo [ab].txt')).diff).toContain('+novo');
+
+    await rejectFile(sup, projectDir, 'README.md');
+    expect(read(path.join(projectDir, 'README.md'))).toBe('# teste\n');
+
+    await rejectFile(sup, projectDir, 'novo [ab].txt');
+    expect(existsSync(path.join(projectDir, 'novo [ab].txt'))).toBe(false);
+
+    await rejectFile(sup, projectDir, 'indexado.txt');
+    expect(existsSync(path.join(projectDir, 'indexado.txt'))).toBe(false);
+
+    await rejectFile(sup, projectDir, 'renomeado.txt');
+    expect(existsSync(path.join(projectDir, 'renomeado.txt'))).toBe(false);
+    expect(read(path.join(projectDir, 'velho.txt'))).toBe('renomear\n');
+
+    expect((await changedFiles(sup, projectDir)).files.map((f) => f.path)).toEqual(['manter.txt']);
+  });
+
+  it('recusa arquivos fora das alterações pendentes e caminhos fora do projeto', async () => {
+    const { service, projectDir } = setup();
+    await expect(rejectFile(service.supervisor, projectDir, 'README.md')).rejects.toThrow(/não está entre as alterações/);
+    await expect(acceptFile(service.supervisor, projectDir, '../fora.txt')).rejects.toThrow();
+    await expect(rejectFile(service.supervisor, projectDir, '*')).rejects.toThrow(/não está entre as alterações/);
+    expect(read(path.join(projectDir, 'README.md'))).toBe('# teste\n');
+  });
+});
+
 describe('TaskSyncService', () => {
   it('salva credencial cifrada, testa conexão e importa tarefas (fetch simulado)', async () => {
     const db = AgentStudioDatabase.open({ filename: ':memory:', cipher });
@@ -236,7 +292,7 @@ describe('TaskSyncService', () => {
       return { ok: true, status: 200, statusText: 'OK', json: async () => ({ data }), text: async () => '' };
     };
     const sync = new TaskSyncService(db, service.redactor, fetchMock);
-    const conn = sync.save({ provider: 'linear', name: 'Linear', secret: 'lin_api_segredo_muito_longo_123456' });
+    const conn = await sync.save({ provider: 'linear', name: 'Linear', secret: 'lin_api_segredo_muito_longo_123456' });
     expect(conn.hasSecret).toBe(true);
     const raw = db.sql.all<{ ciphertext: Uint8Array }>('SELECT ciphertext FROM secrets');
     expect(Buffer.from(raw[0]!.ciphertext).toString('utf8')).not.toContain('lin_api');

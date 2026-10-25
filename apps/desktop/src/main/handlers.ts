@@ -3,11 +3,13 @@ import type { AppInfo, IpcChannel, IpcOutputs, IpcParsedInput } from '@agent-stu
 import { TASK_PROVIDERS } from '@agent-studio/integrations';
 import {
   RuntimeError,
+  acceptFile,
   changedFiles,
   fileDiff,
   findRepositories,
   installTemplate,
   listTemplates,
+  rejectFile,
   type RuntimeService,
   type TaskSyncService,
 } from '@agent-studio/orchestrator';
@@ -41,12 +43,30 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
     }
     if (!isDir) throw new RuntimeError(`A pasta não existe ou não é um diretório: ${p}`, 'PROJECT_PATH_MISSING');
   };
+  const hasActiveRuns = (projectId: string): boolean =>
+    db.runs.listActive().some((r) => r.projectId === projectId && runtime.isActive(r.id));
+
+  const reviewAction = async (action: 'review.accept' | 'review.reject', projectId: string, file: string): Promise<{ path: string }> => {
+    const project = db.projects.get(projectId);
+    if (hasActiveRuns(projectId)) {
+      throw new RuntimeError('Há execuções ativas neste projeto. Aguarde ou cancele antes de revisar alterações.', 'PROJECT_BUSY');
+    }
+    const apply = action === 'review.accept' ? acceptFile : rejectFile;
+    try {
+      const entry = await apply(runtime.supervisor, project.path, file);
+      db.audit.record({ action, projectId, target: file, outcome: 'ok', details: { status: entry.status, fromPath: entry.fromPath } });
+      return { path: entry.path };
+    } catch (err) {
+      db.audit.record({ action, projectId, target: file, outcome: 'error', details: { message: err instanceof Error ? err.message : String(err) } });
+      throw err;
+    }
+  };
 
   return {
-    'app.info': () => ({
+    'app.info': async () => ({
       ...platform.appInfo(),
       sqliteVersion: db.sqliteVersion(),
-      secureStorageAvailable: db.secrets.isAvailable(),
+      secureStorageAvailable: await db.secrets.isAvailable(),
     }),
     'dialog.pickFolder': () => platform.pickFolder(),
     'dashboard.summary': () => {
@@ -78,7 +98,7 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
     },
     'projects.update': (input) => db.projects.update(input),
     'projects.delete': ({ id }) => {
-      if (db.runs.listActive().some((r) => r.projectId === id && runtime.isActive(r.id))) {
+      if (hasActiveRuns(id)) {
         throw new RuntimeError('Há execuções ativas neste projeto. Cancele-as antes de remover.', 'PROJECT_BUSY');
       }
       return { deleted: db.projects.delete(id) };
@@ -93,6 +113,9 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
     'projects.saveSettings': ({ id, settings }) => db.projects.saveSettings(id, settings),
     'projects.changedFiles': ({ id }) => changedFiles(runtime.supervisor, db.projects.get(id).path),
     'projects.fileDiff': ({ id, path }) => fileDiff(runtime.supervisor, db.projects.get(id).path, path),
+    'projects.acceptFile': ({ id, path }) => reviewAction('review.accept', id, path),
+    'projects.rejectFile': ({ id, path }) => reviewAction('review.reject', id, path),
+    'projects.audit': ({ id, limit }) => db.audit.list(id, limit),
 
     'agents.list': ({ projectId }) => db.agents.list(projectId),
     'agents.save': (input) => db.agents.save(input),

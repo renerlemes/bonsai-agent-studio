@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { runMigrations } from './migrations';
 import { Sql } from './sql';
 import { AgentsRepository } from './repositories/agents';
+import { AuditRepository } from './repositories/audit';
 import { IntegrationsRepository } from './repositories/integrations';
 import { ProjectsRepository } from './repositories/projects';
 import { RunsRepository } from './repositories/runs';
@@ -30,6 +31,7 @@ export class AgentStudioDatabase {
   readonly integrations: IntegrationsRepository;
   readonly settings: SettingsRepository;
   readonly secrets: SecretStore;
+  readonly audit: AuditRepository;
   readonly appliedMigrations: number[];
 
   private constructor(
@@ -48,6 +50,7 @@ export class AgentStudioDatabase {
     this.integrations = new IntegrationsRepository(this.sql);
     this.settings = new SettingsRepository(this.sql);
     this.secrets = new SecretStore(this.sql, cipher);
+    this.audit = new AuditRepository(this.sql);
   }
 
   static open(opts: OpenDatabaseOptions): AgentStudioDatabase {

@@ -48,11 +48,11 @@ Legenda: ✅ concluído e testado · 🟡 implementado com validação parcial �
 
 ## Fase 6 — Revisão, integrações e demais adapters 🟡
 
-- ✅ Revisão de alterações: arquivos alterados (`git status`) e diff por arquivo, somente leitura.
+- ✅ Revisão de alterações: arquivos alterados (`git status`), diff por arquivo, aceitar (`git add`) e rejeitar (`git restore`/`git clean`, com confirmação) por arquivo, registrados em `audit_log`.
 - 🟡 Integrações Azure DevOps, Linear e Jira: testar conexão, listar projetos, importar tarefas, credenciais cifradas pelo SO. Testadas com `fetch` simulado; **não validadas contra as APIs reais** (sem credenciais).
 - 🟡 Adapters Claude Code, Gemini CLI e OpenCode implementados conforme a documentação oficial; **não validados com as CLIs reais**.
 - ⏳ Operações de escrita nas plataformas (comentar, mudar estado): configuráveis, auditadas e protegidas por permissão.
-- ⏳ Aceitar/rejeitar alterações por arquivo ou trecho na revisão.
+- ⏳ Aceitar/rejeitar por trecho (hunk) na revisão.
 
 ## Fase 7 — Distribuição 🟡
 

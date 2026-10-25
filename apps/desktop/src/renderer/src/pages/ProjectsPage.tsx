@@ -177,18 +177,45 @@ function Repositories({ projectId }: { projectId: string }) {
 
 export function ChangesReview({ projectId }: { projectId: string }) {
   const changes = useAsync(() => call('projects.changedFiles', { id: projectId }), [projectId]);
+  const audit = useAsync(() => call('projects.audit', { id: projectId, limit: 20 }), [projectId]);
   const [file, setFile] = useState<string | null>(null);
   const diff = useAsync(async () => (file ? call('projects.fileDiff', { id: projectId, path: file }) : null), [projectId, file]);
+  const action = useAction();
+  const selected = changes.data?.files.find((f) => f.path === file) ?? null;
+
+  const afterChange = () => {
+    changes.reload();
+    audit.reload();
+    diff.reload();
+  };
+  const accept = (path: string) =>
+    void action.run(async () => {
+      await call('projects.acceptFile', { id: projectId, path });
+      afterChange();
+    });
+  const reject = (path: string, untracked: boolean) => {
+    const detail = untracked
+      ? 'O arquivo é novo (não rastreado) e será APAGADO do disco.'
+      : 'O conteúdo voltará à versão do último commit (HEAD); alterações não salvas em commit serão perdidas.';
+    if (!confirmAction(`Rejeitar as alterações em “${path}”?\n\n${detail}\n\nEsta ação não pode ser desfeita pelo Agent Studio.`)) return;
+    void action.run(async () => {
+      await call('projects.rejectFile', { id: projectId, path });
+      setFile(null);
+      afterChange();
+    });
+  };
 
   return (
     <div className="stack">
       <div className="row between">
-        <span className="muted small">Arquivos alterados segundo `git status` (somente leitura).</span>
-        <Button variant="ghost" onClick={changes.reload}>
+        <span className="muted small">
+          Arquivos alterados segundo <code>git status</code>. Aceitar adiciona ao índice do Git (<code>git add</code>); rejeitar descarta a alteração.
+        </span>
+        <Button variant="ghost" onClick={afterChange}>
           Atualizar
         </Button>
       </div>
-      <ErrorBanner message={changes.error ?? diff.error} />
+      <ErrorBanner message={action.error ?? changes.error ?? diff.error} onClose={action.clear} />
       {changes.data && !changes.data.isGitRepo ? <InfoBanner tone="warn">Esta pasta não é um repositório Git; não há diff disponível.</InfoBanner> : null}
       {changes.data?.isGitRepo && changes.data.files.length === 0 ? <Empty title="Nenhuma alteração pendente" /> : null}
       {changes.data && changes.data.files.length > 0 ? (
@@ -198,14 +225,46 @@ export function ChangesReview({ projectId }: { projectId: string }) {
               <li key={f.path}>
                 <button type="button" className={`select-item ${f.path === file ? 'active' : ''}`} onClick={() => setFile(f.path)}>
                   <span className="mono small">
-                    <Badge>{f.status}</Badge> {f.path}
+                    <Badge>{f.status}</Badge> {f.fromPath ? `${f.fromPath} → ` : ''}
+                    {f.path} {f.staged ? <Badge tone="success">aceito</Badge> : null}
                   </span>
                 </button>
               </li>
             ))}
           </ul>
-          <div className="review-diff">{file ? diff.data ? <DiffView diff={diff.data.diff} truncated={diff.data.truncated} /> : <Loading /> : <Empty title="Selecione um arquivo" />}</div>
+          <div className="review-diff stack">
+            {selected ? (
+              <div className="row gap" data-testid="review-actions">
+                <Button variant="primary" onClick={() => accept(selected.path)} disabled={action.busy || selected.staged}>
+                  {selected.staged ? 'Aceito' : 'Aceitar'}
+                </Button>
+                <Button variant="danger" onClick={() => reject(selected.path, selected.status === '??')} disabled={action.busy}>
+                  Rejeitar…
+                </Button>
+              </div>
+            ) : null}
+            {file ? diff.data ? <DiffView diff={diff.data.diff} truncated={diff.data.truncated} /> : <Loading /> : <Empty title="Selecione um arquivo" />}
+          </div>
         </div>
+      ) : null}
+      {audit.data && audit.data.length > 0 ? (
+        <details>
+          <summary className="muted small">Histórico de revisão ({audit.data.length})</summary>
+          <table className="table small">
+            <tbody>
+              {audit.data.map((e) => (
+                <tr key={e.id}>
+                  <td>{formatDate(e.createdAt)}</td>
+                  <td>{e.action === 'review.accept' ? 'Aceito' : e.action === 'review.reject' ? 'Rejeitado' : e.action}</td>
+                  <td className="mono">{e.target}</td>
+                  <td>
+                    <Badge tone={e.outcome === 'ok' ? 'success' : 'danger'}>{e.outcome === 'ok' ? 'ok' : 'erro'}</Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       ) : null}
     </div>
   );

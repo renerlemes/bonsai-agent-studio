@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -10,9 +11,9 @@ import { createHandlers, type Handlers } from './handlers';
 
 /** Cifra reversível apenas para teste (o app real usa Electron safeStorage). */
 const testCipher: SecretCipher = {
-  isAvailable: () => true,
-  encrypt: (p) => new TextEncoder().encode([...p].reverse().join('')),
-  decrypt: (c) => [...new TextDecoder().decode(c)].reverse().join(''),
+  isAvailable: async () => true,
+  encrypt: async (p) => new TextEncoder().encode([...p].reverse().join('')),
+  decrypt: async (c) => ({ plain: [...new TextDecoder().decode(c)].reverse().join(''), shouldReEncrypt: false }),
 };
 
 describe('IPC do processo principal (dispatch + handlers)', () => {
@@ -96,6 +97,36 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
     expect(row?.c).toBe(0);
     const json = JSON.stringify(await invoke('integrations.list', {}));
     expect(json).not.toContain('SEGREDO');
+  });
+
+  it('aceita e rejeita alterações por arquivo e registra auditoria', async () => {
+    const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+    git('init', '-q');
+    git('config', 'user.email', 't@t');
+    git('config', 'user.name', 't');
+    writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'init');
+    writeFileSync(path.join(dir, 'a.txt'), 'mudou\n');
+    writeFileSync(path.join(dir, 'novo.txt'), 'novo\n');
+
+    const created = await invoke('projects.create', { name: 'Repo', path: dir });
+    if (!created.ok) throw new Error(created.error.message);
+    const id = (created.data as { id: string }).id;
+
+    expect(await invoke('projects.acceptFile', { id, path: 'a.txt' })).toEqual({ ok: true, data: { path: 'a.txt' } });
+    expect(await invoke('projects.rejectFile', { id, path: 'novo.txt' })).toEqual({ ok: true, data: { path: 'novo.txt' } });
+    expect(existsSync(path.join(dir, 'novo.txt'))).toBe(false);
+    const missing = await invoke('projects.rejectFile', { id, path: 'nao-alterado.txt' });
+    expect(missing.ok).toBe(false);
+
+    const audit = await invoke('projects.audit', { id });
+    if (!audit.ok) throw new Error(audit.error.message);
+    expect((audit.data as { action: string; target: string; outcome: string }[]).map((e) => [e.action, e.target, e.outcome])).toEqual([
+      ['review.reject', 'nao-alterado.txt', 'error'],
+      ['review.reject', 'novo.txt', 'ok'],
+      ['review.accept', 'a.txt', 'ok'],
+    ]);
   });
 
   it('runs.get informa se a execução está ativa', async () => {

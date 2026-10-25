@@ -67,7 +67,8 @@ Tabelas: `settings`, `projects`, `agent_definitions`, `skill_definitions`, `skil
 - Cancelamento/timeout encerram a árvore (`taskkill /T /F` no Windows; grupo de processos em POSIX, ainda não testado em macOS/Linux).
 
 ### Segredos
-- `SecretStore` grava apenas texto cifrado (BLOB) via `SecretCipher`; no app, a cifra é o `safeStorage` do Electron (DPAPI no Windows). Sem armazenamento seguro disponível, salvar credenciais falha (`SecretStorageUnavailableError`); não há fallback em texto simples.
+- `SecretStore` grava apenas texto cifrado (BLOB) via `SecretCipher` (assíncrono); no app, a cifra é a API assíncrona do `safeStorage` do Electron (`encryptStringAsync`/`decryptStringAsync`, DPAPI no Windows). Quando o SO sinaliza `shouldReEncrypt` (rotação de chave), o segredo é recifrado na leitura. Dados gravados pela API síncrona antiga continuam legíveis. Sem armazenamento seguro disponível, salvar credenciais falha (`SecretStorageUnavailableError`); não há fallback em texto simples.
+- Revisão de alterações: aceitar = `git add -A -- <arquivo>` (não altera conteúdo); rejeitar = `git restore --source=HEAD --staged --worktree` (rastreados, incluindo origem de renomeações) ou `git clean -f` (não rastreados), sempre após confirmação. Só arquivos presentes no `git status` atual são aceitos, caminhos passam por `resolveInside` e o git roda com `--literal-pathspecs`. Bloqueado enquanto houver execução ativa no projeto. Cada tentativa (sucesso ou erro) é registrada em `audit_log`.
 - O CLI headless não tem acesso ao `safeStorage`, portanto integrações não funcionam nele.
 
 ### Políticas e precedência

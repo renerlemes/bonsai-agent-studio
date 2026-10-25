@@ -16,6 +16,7 @@ import {
 } from './entities';
 import {
   Approval,
+  AuditEntry,
   ChangedFile,
   ResolveApprovalInputSchema,
   RunDetails,
@@ -91,6 +92,9 @@ export const ipcContract = {
   'projects.saveSettings': z.object({ id: IdSchema, settings: ProjectSettingsSchema }),
   'projects.changedFiles': ById,
   'projects.fileDiff': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
+  'projects.acceptFile': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
+  'projects.rejectFile': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
+  'projects.audit': z.object({ id: IdSchema, limit: z.number().int().min(1).max(500).default(50) }),
 
   'agents.list': z.object({ projectId: IdSchema.optional() }).default({}),
   'agents.save': SaveAgentInputSchema,
@@ -175,6 +179,9 @@ export interface IpcOutputs {
   'projects.saveSettings': ProjectSettings;
   'projects.changedFiles': { isGitRepo: boolean; files: ChangedFile[] };
   'projects.fileDiff': { diff: string; truncated: boolean };
+  'projects.acceptFile': { path: string };
+  'projects.rejectFile': { path: string };
+  'projects.audit': AuditEntry[];
   'agents.list': AgentDefinition[];
   'agents.save': AgentDefinition;
   'agents.duplicate': AgentDefinition;

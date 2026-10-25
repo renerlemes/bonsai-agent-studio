@@ -18,9 +18,12 @@ if (process.env.AGENT_STUDIO_DATA_DIR) app.setPath('userData', path.resolve(proc
 
 /** Cifra baseada no armazenamento seguro do SO (DPAPI no Windows, Keychain no macOS, libsecret no Linux). */
 const safeStorageCipher: SecretCipher = {
-  isAvailable: () => safeStorage.isEncryptionAvailable(),
-  encrypt: (plain) => new Uint8Array(safeStorage.encryptString(plain)),
-  decrypt: (cipher) => safeStorage.decryptString(Buffer.from(cipher)),
+  isAvailable: () => safeStorage.isAsyncEncryptionAvailable(),
+  encrypt: async (plain) => new Uint8Array(await safeStorage.encryptStringAsync(plain)),
+  decrypt: async (cipher) => {
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(cipher));
+    return { plain: result, shouldReEncrypt };
+  },
 };
 
 let db: AgentStudioDatabase | null = null;
@@ -127,7 +130,7 @@ async function bootstrap(): Promise<void> {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
-  if (SMOKE_OUT) void runSmoke(mainWindow, SMOKE_OUT);
+  if (SMOKE_OUT && db) void runSmoke(mainWindow, SMOKE_OUT, db);
 }
 
 if (!app.requestSingleInstanceLock()) {

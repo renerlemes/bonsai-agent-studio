@@ -162,6 +162,22 @@ export type RunDetails = z.infer<typeof RunDetailsSchema>;
 
 export const ChangedFileSchema = z.object({
   path: z.string(),
+  /** Código de duas letras do `git status --porcelain` (índice + árvore de trabalho), sem espaços. */
   status: z.string(),
+  /** Caminho original em renomeações/cópias. */
+  fromPath: z.string().nullable(),
+  /** Já adicionado ao índice e sem alterações adicionais na árvore de trabalho. */
+  staged: z.boolean(),
 });
 export type ChangedFile = z.infer<typeof ChangedFileSchema>;
+
+export const AuditEntrySchema = z.object({
+  id: z.number().int(),
+  action: z.string(),
+  projectId: z.string().nullable(),
+  target: z.string(),
+  outcome: z.enum(['ok', 'error']),
+  details: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+});
+export type AuditEntry = z.infer<typeof AuditEntrySchema>;
