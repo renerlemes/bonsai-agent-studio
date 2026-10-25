@@ -12,7 +12,7 @@
         "id": "implement",
         "type": "agent",
         "label": "Implementar",
-        "position": { "x": 260, "y": 120 },
+        "position": { "x": 220, "y": 120 },
         "config": {
           "agentId": "",
           "prompt": "{{task.title}}\n\n{{task.description}}\n\nCritérios de aceite:\n{{task.acceptanceCriteria}}",
@@ -25,7 +25,7 @@
         "id": "review",
         "type": "agent",
         "label": "Revisar",
-        "position": { "x": 520, "y": 120 },
+        "position": { "x": 440, "y": 120 },
         "config": {
           "agentId": "",
           "prompt": "Revise as alterações feitas para a tarefa: {{task.title}}\n\nResumo do implementador:\n{{nodes.implement.output.text}}",
@@ -34,8 +34,8 @@
           "onInterrupt": "fail"
         }
       },
-      { "id": "approve", "type": "approval", "label": "Aprovação humana", "position": { "x": 780, "y": 120 }, "config": { "message": "Revise o diff e aprove as alterações.", "showDiff": true } },
-      { "id": "output", "type": "output", "label": "Concluído", "position": { "x": 1040, "y": 120 }, "config": { "requireAllInputsSucceeded": true } }
+      { "id": "approve", "type": "approval", "label": "Aprovação humana", "position": { "x": 660, "y": 120 }, "config": { "message": "Revise o diff e aprove as alterações.", "showDiff": true } },
+      { "id": "output", "type": "output", "label": "Concluído", "position": { "x": 880, "y": 120 }, "config": { "requireAllInputsSucceeded": true } }
     ],
     "edges": [
       { "id": "e1", "source": "input", "target": "implement", "sourceHandle": null },

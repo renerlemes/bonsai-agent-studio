@@ -16,7 +16,7 @@
     "typecheck": "turbo run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "runtime": "pnpm --filter @agent-studio/runtime start --",
+    "headless": "pnpm --filter @agent-studio/runtime start",
     "check": "pnpm typecheck && pnpm test"
   },
   "devDependencies": {

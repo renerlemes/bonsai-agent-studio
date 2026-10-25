@@ -1,0 +1,40 @@
+{
+  "name": "@agent-studio/desktop",
+  "productName": "Agent Studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent Studio — orquestração de agentes de IA",
+  "author": "Agent Studio",
+  "main": "dist/main/index.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build && node scripts/build-main.mjs",
+    "start": "electron .",
+    "smoke": "node scripts/smoke.mjs",
+    "dist:win": "pnpm build && electron-builder --win --config electron-builder.yml",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+  },
+  "devDependencies": {
+    "@agent-studio/agent-adapters": "workspace:*",
+    "@agent-studio/agent-runtime": "workspace:*",
+    "@agent-studio/config": "workspace:*",
+    "@agent-studio/contracts": "workspace:*",
+    "@agent-studio/integrations": "workspace:*",
+    "@agent-studio/orchestrator": "workspace:*",
+    "@agent-studio/persistence": "workspace:*",
+    "@agent-studio/tool-registry": "workspace:*",
+    "@agent-studio/workflow-engine": "workspace:*",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "@xyflow/react": "12.12.0",
+    "electron": "45.0.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.3.5",
+    "zod": "4.6.7"
+  }
+}

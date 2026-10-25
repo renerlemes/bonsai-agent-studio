@@ -1,0 +1,32 @@
+# Configuração do electron-builder (https://www.electron.build/configuration)
+# Todo o código (main, preload, renderer e pacotes do workspace) já está em bundle em dist/,
+# por isso nenhum node_modules é empacotado e não há módulos nativos para recompilar.
+appId: dev.agentstudio.desktop
+productName: Agent Studio
+copyright: Copyright © 2026 Agent Studio
+directories:
+  output: release
+files:
+  - dist/**/*
+  - package.json
+  - '!**/*.map'
+asar: true
+npmRebuild: false
+# Publicação/auto-update ainda não configurados (ver docs/DISTRIBUTION.md).
+publish: null
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: Agent-Studio-Setup-${version}-${arch}.${ext}
+  # Assinatura de código ainda não configurada (ver docs/DISTRIBUTION.md).
+  signAndEditExecutable: true
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Agent Studio
+  deleteAppDataOnUninstall: false

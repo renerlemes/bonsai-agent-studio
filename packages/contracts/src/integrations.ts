@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './domain';
+import { IdSchema, IsoDateSchema } from './entities';
 
 // ---------------------------------------------------------------------------
 // Adapters de agentes (CLIs)
@@ -9,6 +9,7 @@ export const AdapterCapabilitiesSchema = z.object({
   structuredOutput: z.boolean(),
   streaming: z.boolean(),
   modelSelection: z.boolean(),
+  /** Aceita responder a pedidos de entrada durante a execução (não se refere ao envio do prompt inicial por stdin). */
   stdinInput: z.boolean(),
   approvalRequests: z.boolean(),
   resume: z.boolean(),

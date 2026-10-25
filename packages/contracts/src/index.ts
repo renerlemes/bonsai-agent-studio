@@ -1,4 +1,4 @@
-export * from './domain';
+export * from './entities';
 export * from './workflow';
 export * from './execution';
 export * from './integrations';

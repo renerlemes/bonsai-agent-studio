@@ -52,6 +52,7 @@ export const IPC_CHANNELS = [
   'approvals.pending',
   'approvals.resolve',
   'adapters.status',
+  'integrations.providers',
   'integrations.list',
   'integrations.save',
   'integrations.delete',

@@ -468,7 +468,10 @@ export class WorkflowExecutor {
     } catch (err) {
       if (attemptAbort.signal.aborted && handlerPromise) {
         // Aguarda o handler liberar recursos (ex.: encerrar o processo filho) antes de finalizar o nó.
-        const grace = new Promise<void>((r) => setTimeout(r, this.opts.abortGraceMs ?? 10_000).unref?.());
+        const grace = new Promise<void>((r) => {
+          const timer: unknown = setTimeout(r, this.opts.abortGraceMs ?? 10_000);
+          (timer as { unref?: () => void }).unref?.();
+        });
         await Promise.race([handlerPromise.then(() => undefined, () => undefined), grace]);
       }
       if (attemptAbort.signal.aborted && attemptAbort.signal.reason instanceof TimeoutSignal) {

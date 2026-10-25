@@ -13,7 +13,7 @@ import {
   Task,
   TaskFilterSchema,
   UpdateProjectInputSchema,
-} from './domain';
+} from './entities';
 import {
   Approval,
   ChangedFile,
@@ -31,6 +31,7 @@ import {
   ImportTasksResult,
   IntegrationConnection,
   SaveConnectionInputSchema,
+  type TaskProviderId,
 } from './integrations';
 import { GlobalSettings, GlobalSettingsSchema, ProjectSettings, ProjectSettingsSchema } from './settings';
 import {
@@ -126,6 +127,7 @@ export const ipcContract = {
 
   'adapters.status': z.object({ refresh: z.boolean().default(false) }).default({ refresh: false }),
 
+  'integrations.providers': Empty,
   'integrations.list': Empty,
   'integrations.save': SaveConnectionInputSchema,
   'integrations.delete': ById,
@@ -136,6 +138,15 @@ export const ipcContract = {
   'templates.list': Empty,
   'templates.install': z.object({ kind: z.enum(['agent', 'skill', 'workflow']), id: z.string().min(1).max(100), projectId: IdSchema.nullable().default(null) }),
 } as const;
+
+export interface TaskProviderInfo {
+  id: TaskProviderId;
+  displayName: string;
+  docsUrl: string;
+  configFields: { key: string; label: string; placeholder: string; required: boolean }[];
+  secretLabel: string;
+  verifiedAgainstRealApi: boolean;
+}
 
 export interface TemplateInfo {
   id: string;
@@ -185,7 +196,8 @@ export interface IpcOutputs {
   'tasks.delete': { deleted: boolean };
   'tasks.link': Task;
   'runs.list': WorkflowRun[];
-  'runs.get': RunDetails;
+  /** `active` indica se a execução está viva no runtime (falso para execuções interrompidas). */
+  'runs.get': RunDetails & { active: boolean };
   'runs.events': RunEvent[];
   'runs.start': WorkflowRun;
   'runs.cancel': { cancelled: boolean };
@@ -193,6 +205,7 @@ export interface IpcOutputs {
   'approvals.pending': Approval[];
   'approvals.resolve': Approval;
   'adapters.status': AdapterStatus[];
+  'integrations.providers': TaskProviderInfo[];
   'integrations.list': IntegrationConnection[];
   'integrations.save': IntegrationConnection;
   'integrations.delete': { deleted: boolean };

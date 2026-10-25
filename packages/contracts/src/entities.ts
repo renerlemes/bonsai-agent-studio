@@ -57,7 +57,7 @@ export type AgentLimits = z.infer<typeof AgentLimitsSchema>;
 
 export const AgentPermissionPolicySchema = z.object({
   mode: PermissionModeSchema.default('read_only'),
-  /** Comandos/ferramentas que sempre exigem aprovaÁ„o humana antes da execuÁ„o. */
+  /** Comandos/ferramentas que sempre exigem aprova√ß√£o humana antes da execu√ß√£o. */
   requireApprovalForSensitive: z.boolean().default(true),
   allowNetwork: z.boolean().default(false),
 });
@@ -68,10 +68,10 @@ export const AgentDefinitionSchema = z.object({
   name: z.string().min(1).max(120),
   role: z.string().max(200).default(''),
   instructions: z.string().max(200_000).default(''),
-  /** Provedor do modelo (ex.: openai, anthropic, google). Informativo; quem executa È o adapter. */
+  /** Provedor do modelo (ex.: openai, anthropic, google). Informativo; quem executa √© o adapter. */
   provider: z.string().max(60).default(''),
   model: z.string().max(120).default(''),
-  /** Identificador do adapter de execuÁ„o (ex.: codex-cli, claude-code). */
+  /** Identificador do adapter de execu√ß√£o (ex.: codex-cli, claude-code). */
   adapterId: z.string().min(1).max(60),
   skillIds: z.array(IdSchema).default([]),
   toolIds: z.array(z.string().min(1).max(80)).default([]),
@@ -120,7 +120,7 @@ export const SaveSkillInputSchema = z
     projectId: IdSchema.nullable().default(null),
   })
   .refine((s) => (s.scope === 'project' ? s.projectId !== null : s.projectId === null), {
-    message: 'Skills de projeto exigem projectId; skills globais n„o podem ter projectId.',
+    message: 'Skills de projeto exigem projectId; skills globais n√£o podem ter projectId.',
   });
 export type SaveSkillInput = z.input<typeof SaveSkillInputSchema>;
 

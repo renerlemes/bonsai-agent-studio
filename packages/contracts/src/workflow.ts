@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './domain';
+import { IdSchema, IsoDateSchema } from './entities';
 
 export const WORKFLOW_SCHEMA_VERSION = 1 as const;
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './domain';
+import { IdSchema, IsoDateSchema } from './entities';
 import { WorkflowGraphSchema } from './workflow';
 
 /** Estado de execução (run e nó). Distinto do estado do processo do SO e do estado de negócio da tarefa. */
