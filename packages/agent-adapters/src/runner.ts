@@ -1,3 +1,6 @@
+import { existsSync, lstatSync, rmSync, unlinkSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { buildChildEnv, findExecutable, type ProcessResult, type ProcessSupervisor } from '@agent-studio/agent-runtime';
 import type { AdapterStatus, AuthState } from '@agent-studio/contracts';
 import type { AgentAdapter, AgentEvent, AgentInvocationRequest, ResultInterpretation } from './types';
@@ -144,6 +147,8 @@ export async function detectAdapter(
     guidance: [],
     capabilities: adapter.capabilities,
     docsUrl: adapter.docsUrl,
+    manageable: adapter.npmPackage !== null || adapter.nativeInstall !== null,
+    canLogin: (adapter.loginArgs?.length ?? 0) > 0,
     checkedAt: new Date().toISOString(),
   };
   const found = findExecutable(exe, env);
@@ -152,7 +157,7 @@ export async function detectAdapter(
   }
   const status: AdapterStatus = { ...base, installed: true, executablePath: found };
   if (!adapter.verifiedWithRealCli) {
-    status.problems.push('Adapter implementado a partir da documentação oficial; ainda não validado com esta versão instalada.');
+    status.problems.push('Implementado a partir da documentação oficial; ainda não validado com esta versão instalada.');
   }
   const version = await capture(supervisor, exe, adapter.versionArgs, 15_000, cwd, env);
   if (version.state === 'exited' && version.exitCode === 0) {
@@ -169,4 +174,327 @@ export async function detectAdapter(
     status.guidance.push(...adapter.authGuidance);
   }
   return status;
+}
+
+/** Nome de pacote npm (com escopo opcional). Recusa qualquer outra string antes de montar o argv. */
+const NPM_PACKAGE_NAME = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+
+/**
+ * Argumentos fixos do npm para instalar ou remover um pacote global.
+ * `npm uninstall` é o comando documentado em https://docs.npmjs.com/cli/v10/commands/npm-uninstall
+ */
+export function npmGlobalArgs(action: 'install' | 'remove', packageName: string): string[] {
+  if (!NPM_PACKAGE_NAME.test(packageName)) throw new Error(`Nome de pacote npm inválido: ${packageName}`);
+  return [action === 'install' ? 'install' : 'uninstall', '-g', packageName];
+}
+
+/**
+ * Instala ou remove o pacote npm global do adapter, sem shell.
+ * O nome do pacote vem do adapter, nunca da entrada do usuário.
+ */
+export async function manageNpmPackage(
+  adapter: AgentAdapter,
+  action: 'install' | 'remove',
+  supervisor: ProcessSupervisor,
+  opts: { env?: NodeJS.ProcessEnv; cwd?: string } = {},
+): Promise<{ ok: boolean; message: string }> {
+  if (!adapter.npmPackage) {
+    return { ok: false, message: `A instalação automática de ${adapter.displayName} ainda não está disponível. Siga a documentação oficial.` };
+  }
+  let args: string[];
+  try {
+    args = npmGlobalArgs(action, adapter.npmPackage);
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+  const lines: string[] = [];
+  let cwd = opts.cwd;
+  if (!cwd) {
+    try {
+      cwd = os.homedir();
+    } catch {
+      cwd = os.tmpdir();
+    }
+  }
+  const result = await supervisor.run(
+    {
+      executable: 'npm',
+      args,
+      cwd,
+      env: buildChildEnv(opts.env ?? process.env),
+      timeoutMs: 5 * 60 * 1000,
+      maxOutputBytes: 1024 * 1024,
+      label: `npm ${args.join(' ')}`,
+    },
+    {
+      onLine: (_stream, line) => {
+        lines.push(line);
+        if (lines.length > 30) lines.shift();
+      },
+    },
+  );
+  if (result.state === 'exited' && result.exitCode === 0) {
+    const verb = action === 'install' ? 'instalado' : 'removido';
+    return { ok: true, message: `${adapter.displayName} ${verb}.` };
+  }
+  if (result.state === 'failed_to_start' && /não encontrado/i.test(result.error ?? '')) {
+    return { ok: false, message: 'npm não encontrado no PATH. Instale o Node.js e tente de novo.' };
+  }
+  const detail = lines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(-4)
+    .join(' ');
+  const why = detail || result.error || result.reason || `npm terminou com código ${result.exitCode ?? 'desconhecido'}.`;
+  return { ok: false, message: why.slice(0, 400) };
+}
+
+/**
+ * Comando oficial do quickstart no Windows PowerShell.
+ * https://code.claude.com/docs/en/quickstart
+ * O script chama `Get-FileHash`. Esse cmdlet fica no módulo Microsoft.PowerShell.Utility
+ * e some quando o script roda só via `iex` sem o módulo já carregado.
+ */
+export const CLAUDE_NATIVE_INSTALL_COMMAND = 'irm https://claude.ai/install.ps1 | iex';
+
+/**
+ * Acrescenta `%USERPROFILE%\.local\bin` ao PATH do usuário se ainda não estiver lá.
+ * O instalador nativo deixa o `claude.exe` nessa pasta e não altera o PATH.
+ * https://code.claude.com/docs/en/troubleshoot-install
+ */
+export function claudeUserPathArgs(binDir: string): string[] {
+  const quoted = `'${binDir.replace(/'/g, "''")}'`;
+  const command = [
+    `$bin = ${quoted}`,
+    `$current = [Environment]::GetEnvironmentVariable('Path', 'User')`,
+    `if ($null -eq $current) { $current = '' }`,
+    `$present = @($current -split ';' | Where-Object { $_.TrimEnd('\\') -eq $bin.TrimEnd('\\') })`,
+    `if ($present.Count -eq 0) {`,
+    `  $parts = @($current -split ';' | Where-Object { $_ })`,
+    `  [Environment]::SetEnvironmentVariable('Path', ((@($parts) + $bin) -join ';'), 'User')`,
+    `}`,
+  ].join('; ');
+  return ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command];
+}
+
+export async function ensureClaudeOnUserPath(home: string, supervisor: ProcessSupervisor, env?: NodeJS.ProcessEnv): Promise<string | null> {
+  if (process.platform !== 'win32' || process.env.VITEST) return null;
+  if (path.resolve(home) !== path.resolve(os.homedir())) return null;
+  let executable: string;
+  try {
+    executable = claudeNativePaths(home).executable;
+  } catch {
+    return null;
+  }
+  if (!existsSync(executable)) return null;
+  const binDir = path.win32.dirname(executable);
+  const result = await supervisor.run(
+    {
+      executable: 'powershell',
+      args: claudeUserPathArgs(binDir),
+      cwd: home,
+      env: buildChildEnv(env ?? process.env),
+      timeoutMs: 20_000,
+      maxOutputBytes: 64 * 1024,
+      label: 'powershell claude-path',
+    },
+    {},
+  );
+  if (result.state === 'exited' && result.exitCode === 0) return null;
+  return result.error || result.reason || `Não foi possível incluir ${binDir} no PATH.`;
+}
+
+/**
+ * Argumentos fixos. O pipe roda dentro do PowerShell, com `shell: false` no processo.
+ * Testes não podem dar spawn nessa linha: o Defender classifica o quickstart como Trojan:Win32/Command.A!ml.
+ */
+export function claudeNativeInstallArgs(): string[] {
+  const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+  const modules = path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
+  const quoted = `'${modules.replace(/'/g, "''")}'`;
+  const command = [
+    `$env:PSModulePath = ${quoted} + ';' + $env:PSModulePath`,
+    'Import-Module Microsoft.PowerShell.Utility',
+    CLAUDE_NATIVE_INSTALL_COMMAND,
+  ].join('; ');
+  return ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command];
+}
+
+export interface ClaudeNativePaths {
+  executable: string;
+  dataDir: string;
+}
+
+/**
+ * Caminhos da desinstalação nativa no Windows.
+ * https://code.claude.com/docs/en/setup — Remove-Item de `.local\bin\claude.exe` e `.local\share\claude`.
+ */
+export function claudeNativePaths(home: string): ClaudeNativePaths {
+  const root = path.resolve(home);
+  const executable = path.resolve(root, '.local', 'bin', 'claude.exe');
+  const dataDir = path.resolve(root, '.local', 'share', 'claude');
+  const inside = (target: string) => {
+    const rel = path.relative(root, target);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  if (!inside(executable) || !inside(dataDir)) throw new Error('Caminho de desinstalação do Claude Code fora do diretório do usuário.');
+  return { executable, dataDir };
+}
+
+function removeInstallPath(target: string, recursive: boolean): boolean {
+  let info;
+  try {
+    info = lstatSync(target);
+  } catch {
+    return false;
+  }
+  if (info.isSymbolicLink()) {
+    unlinkSync(target);
+    return true;
+  }
+  rmSync(target, { recursive, force: true });
+  return true;
+}
+
+/** Apaga só os arquivos da instalação nativa documentada. Não mexe em `~/.claude`. */
+export function removeClaudeNativeFiles(home: string): string[] {
+  const { executable, dataDir } = claudeNativePaths(home);
+  const removed: string[] = [];
+  if (removeInstallPath(executable, false)) removed.push(executable);
+  if (removeInstallPath(dataDir, true)) removed.push(dataDir);
+  return removed;
+}
+
+/**
+ * Instala o Claude Code pelo comando do quickstart, ou remove a instalação nativa documentada.
+ * Não faz login.
+ */
+export async function manageClaudeNative(
+  action: 'install' | 'remove',
+  supervisor: ProcessSupervisor,
+  opts: { env?: NodeJS.ProcessEnv; cwd?: string; home?: string } = {},
+): Promise<{ ok: boolean; message: string; executablePath: string | null }> {
+  if (process.platform !== 'win32') {
+    return { ok: false, message: 'A instalação automática do Claude Code está disponível no Windows, pelo comando do quickstart.', executablePath: null };
+  }
+  const home = opts.home ?? os.homedir();
+  if (action === 'remove') {
+    try {
+      removeClaudeNativeFiles(home);
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err), executablePath: null };
+    }
+    return { ok: true, message: 'Claude Code removido.', executablePath: null };
+  }
+  const args = claudeNativeInstallArgs();
+  const lines: string[] = [];
+  let cwd = opts.cwd;
+  if (!cwd) {
+    try {
+      cwd = home;
+    } catch {
+      cwd = os.tmpdir();
+    }
+  }
+  const result = await supervisor.run(
+    {
+      executable: 'powershell',
+      args,
+      cwd,
+      env: buildChildEnv(opts.env ?? process.env),
+      timeoutMs: 5 * 60 * 1000,
+      maxOutputBytes: 1024 * 1024,
+      label: 'powershell claude-install',
+    },
+    {
+      onLine: (_stream, line) => {
+        lines.push(line);
+        if (lines.length > 30) lines.shift();
+      },
+    },
+  );
+  if (result.state === 'exited' && result.exitCode === 0) {
+    let executablePath: string | null = null;
+    try {
+      executablePath = claudeNativePaths(home).executable;
+    } catch {
+      executablePath = null;
+    }
+    const pathError = executablePath ? await ensureClaudeOnUserPath(home, supervisor, opts.env) : null;
+    const message = pathError
+      ? `Claude Code instalado, mas a pasta não entrou no PATH. ${pathError}`
+      : 'Claude Code instalado. Abra um terminal novo para usar o comando claude.';
+    return { ok: true, message, executablePath };
+  }
+  if (result.state === 'failed_to_start' && /não encontrado/i.test(result.error ?? '')) {
+    return { ok: false, message: 'PowerShell não encontrado no PATH.', executablePath: null };
+  }
+  const detail = lines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(-4)
+    .join(' ');
+  const why = detail || result.error || result.reason || `A instalação terminou com código ${result.exitCode ?? 'desconhecido'}.`;
+  const message = /Get-FileHash/i.test(why)
+    ? `O PowerShell não carregou Get-FileHash, exigido pelo instalador do Claude. ${why}`
+    : why;
+  return { ok: false, message: message.slice(0, 400), executablePath: null };
+}
+
+/**
+ * Inicia o login documentado da CLI (`codex login`, `claude auth login`).
+ * Não envia senha nem token. A confirmação fica na ferramenta.
+ */
+export async function loginWithCli(
+  adapter: AgentAdapter,
+  executable: string,
+  supervisor: ProcessSupervisor,
+  opts: { env?: NodeJS.ProcessEnv; cwd?: string; onLine?(line: string): void } = {},
+): Promise<{ ok: boolean; message: string }> {
+  if (!adapter.loginArgs || adapter.loginArgs.length === 0) {
+    return { ok: false, message: `A autenticação automática de ${adapter.displayName} ainda não está disponível.` };
+  }
+  const args = [...adapter.loginArgs];
+  const lines: string[] = [];
+  let cwd = opts.cwd;
+  if (!cwd) {
+    try {
+      cwd = os.homedir();
+    } catch {
+      cwd = os.tmpdir();
+    }
+  }
+  const result = await supervisor.run(
+    {
+      executable,
+      args,
+      cwd,
+      env: buildChildEnv(opts.env ?? process.env),
+      stdin: null,
+      timeoutMs: 5 * 60 * 1000,
+      maxOutputBytes: 256 * 1024,
+      label: `${executable} ${args.join(' ')}`,
+    },
+    {
+      onLine: (_stream, line) => {
+        const text = line.trim().slice(0, 2000);
+        if (!text) return;
+        lines.push(text);
+        if (lines.length > 30) lines.shift();
+        opts.onLine?.(text);
+      },
+    },
+  );
+  if (result.state === 'exited' && result.exitCode === 0) {
+    return { ok: true, message: 'Autenticação concluída.' };
+  }
+  if (result.state === 'failed_to_start' && /não encontrado/i.test(result.error ?? '')) {
+    return { ok: false, message: `${adapter.displayName} não encontrado no PATH.` };
+  }
+  if (result.state === 'timed_out') {
+    return { ok: false, message: 'O tempo para autenticar acabou. Tente de novo.' };
+  }
+  const detail = lines.slice(-4).join(' ');
+  const why = detail || result.error || result.reason || `O login terminou com código ${result.exitCode ?? 'desconhecido'}.`;
+  return { ok: false, message: why.slice(0, 400) };
 }

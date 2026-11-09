@@ -2,7 +2,7 @@ export interface PromptParts {
   agentName: string;
   role: string;
   instructions: string;
-  skills: Array<{ name: string; version: number; contentMd: string }>;
+  skills: Array<{ name: string; contentMd: string }>;
   task: string;
 }
 
@@ -16,7 +16,7 @@ export function composePrompt(p: PromptParts): string {
   sections.push(header);
   if (p.instructions.trim()) sections.push(`## Instruções\n\n${p.instructions.trim()}`);
   for (const s of p.skills) {
-    if (s.contentMd.trim()) sections.push(`## Skill: ${s.name} (v${s.version})\n\n${s.contentMd.trim()}`);
+    if (s.contentMd.trim()) sections.push(`## Skill: ${s.name}\n\n${s.contentMd.trim()}`);
   }
   sections.push(`## Tarefa\n\n${p.task.trim()}`);
   return sections.join('\n\n');

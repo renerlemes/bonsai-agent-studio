@@ -183,6 +183,23 @@ describe('WorkflowExecutor', () => {
     expect(store.runStatuses).toEqual(['STARTING', 'RUNNING', 'WAITING_APPROVAL', 'RUNNING', 'SUCCEEDED']);
   });
 
+  it('não estoura o tempo enquanto aguarda aprovação', async () => {
+    const g = graph([node('in', 'task_input'), node('a', 'command', { executable: 'git', timeoutMs: 1000 }), node('out', 'output')], [edge('in', 'a'), edge('a', 'out')]);
+    const { executor } = setup(g, {
+      command: async (ctx) => {
+        const decision = await ctx.requestApproval({ message: 'seguir?' });
+        if (!decision.approved) throw new NodeExecutionError('rejeitada', { retryable: false });
+        return { output: {} };
+      },
+    });
+    const done = executor.start();
+    while (executor.pendingApprovalIds().length === 0) await tick();
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(executor.status).toBe('WAITING_APPROVAL');
+    expect(executor.resolveApproval(executor.pendingApprovalIds()[0]!, 'approved', null)).toBe(true);
+    expect(await done).toBe('SUCCEEDED');
+  });
+
   it('falha quando a aprovação é rejeitada', async () => {
     const g = graph([node('in', 'task_input'), node('ok', 'approval'), node('out', 'output')], [edge('in', 'ok'), edge('ok', 'out')]);
     const { executor, store } = setup(g, {});

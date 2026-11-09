@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './entities';
+import { ColumnPermissionModeSchema, IdSchema, IsoDateSchema } from './entities';
 
 export const WORKFLOW_SCHEMA_VERSION = 1 as const;
 
@@ -29,6 +29,10 @@ export const AgentNodeConfigSchema = z.object({
   agentId: z.string().default(''),
   /** Prompt com placeholders: {{task.title}}, {{task.description}}, {{nodes.<id>.output.text}}. */
   prompt: z.string().max(200_000).default('{{task.title}}\n\n{{task.description}}'),
+  /** Vazio = modelo gravado no agente. Usado quando a coluna escolhe outro modelo. */
+  model: z.string().max(120).default(''),
+  /** `auto` usa a permissão gravada no agente. */
+  permissionMode: ColumnPermissionModeSchema.default('auto'),
   timeoutMs: z.number().int().min(1000).max(24 * 60 * 60 * 1000).nullable().default(null),
   retry: RetryPolicySchema.default({ maxRetries: 0, backoffMs: 1000 }),
   onInterrupt: InterruptPolicySchema.default('fail'),
@@ -128,7 +132,6 @@ export const WorkflowDefinitionSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(4000).default(''),
   projectId: IdSchema.nullable(),
-  currentVersion: z.number().int().min(1),
   graph: WorkflowGraphSchema,
   createdAt: IsoDateSchema,
   updatedAt: IsoDateSchema,
@@ -144,14 +147,7 @@ export const SaveWorkflowInputSchema = z.object({
 });
 export type SaveWorkflowInput = z.input<typeof SaveWorkflowInputSchema>;
 
-export const WorkflowVersionSummarySchema = z.object({
-  workflowId: IdSchema,
-  version: z.number().int(),
-  createdAt: IsoDateSchema,
-});
-export type WorkflowVersionSummary = z.infer<typeof WorkflowVersionSummarySchema>;
-
-/** Formato de exportação/importação (JSON versionado). */
+/** Formato de exportação/importação. */
 export const WorkflowExportSchema = z.object({
   kind: z.literal('agent-studio/workflow'),
   schemaVersion: z.literal(WORKFLOW_SCHEMA_VERSION),

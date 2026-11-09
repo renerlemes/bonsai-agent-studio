@@ -1,101 +1,14 @@
 import { useState } from 'react';
-import type { AdapterStatus, IntegrationConnection, TaskProviderInfo } from '@agent-studio/contracts';
+import type { IntegrationConnection, TaskProviderInfo } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, Empty, ErrorBanner, Field, InfoBanner, Loading, PageHeader, confirmAction, formatDate } from '../ui';
-
-const CAPABILITY_LABEL: Record<keyof AdapterStatus['capabilities'], string> = {
-  structuredOutput: 'Saída estruturada',
-  streaming: 'Streaming',
-  modelSelection: 'Seleção de modelo',
-  stdinInput: 'Entrada interativa durante a execução',
-  approvalRequests: 'Pedidos de aprovação',
-  resume: 'Retomar sessão',
-  cancel: 'Cancelamento',
-  sandboxModes: 'Modos de sandbox',
-};
+import { Badge, Button, Empty, EmptySelectOption, ErrorBanner, Field, InfoBanner, PageHeader, confirmAction, formatDate } from '../ui';
 
 export function IntegrationsPage() {
-  const adapters = useAsync(() => call('adapters.status', {}), []);
-  const action = useAction();
-  const refresh = () =>
-    action.run(async () => {
-      adapters.setData(await call('adapters.status', { refresh: true }));
-    });
-
   return (
     <div className="page">
-      <PageHeader title="Integrações" subtitle="CLIs de agentes detectadas neste computador e conexões com plataformas de tarefas." />
-      <section className="stack">
-        <div className="row between">
-          <h2>CLIs de agentes</h2>
-          <Button onClick={() => void refresh()} disabled={action.busy}>
-            {action.busy ? 'Verificando…' : 'Verificar novamente'}
-          </Button>
-        </div>
-        <InfoBanner>
-          O Agent Studio não instala CLIs nem faz login por você. Ele apenas detecta o executável, a versão e o estado de autenticação usando os comandos documentados por
-          cada ferramenta.
-        </InfoBanner>
-        <ErrorBanner message={adapters.error ?? action.error} onClose={action.clear} />
-        {adapters.loading && !adapters.data ? <Loading /> : null}
-        <div className="grid cols-2">
-          {adapters.data?.map((a) => (
-            <AdapterCard key={a.adapterId} status={a} />
-          ))}
-        </div>
-      </section>
+      <PageHeader title="Integrações" subtitle="Azure DevOps, Linear e Jira." />
       <TaskPlatforms />
-    </div>
-  );
-}
-
-function AdapterCard({ status: a }: { status: AdapterStatus }) {
-  return (
-    <div className="card stack">
-      <div className="row between">
-        <h3>{a.displayName}</h3>
-        <span className="row gap">
-          {a.installed ? <Badge tone="success">instalado</Badge> : <Badge>não encontrado</Badge>}
-          {a.installed ? (
-            <Badge tone={a.auth === 'authenticated' ? 'success' : a.auth === 'unauthenticated' ? 'danger' : 'warn'}>
-              {a.auth === 'authenticated' ? 'autenticado' : a.auth === 'unauthenticated' ? 'sem login' : 'login não verificado'}
-            </Badge>
-          ) : null}
-        </span>
-      </div>
-      <dl className="kv">
-        <dt>Executável</dt>
-        <dd className="mono small">{a.executablePath ?? '—'}</dd>
-        <dt>Versão</dt>
-        <dd className="mono small">{a.version ?? '—'}</dd>
-        <dt>Verificado em</dt>
-        <dd className="small">{formatDate(a.checkedAt)}</dd>
-      </dl>
-      {a.problems.length > 0 ? (
-        <ul className="problems">
-          {a.problems.map((p) => (
-            <li key={p}>{p}</li>
-          ))}
-        </ul>
-      ) : null}
-      {a.guidance.length > 0 ? (
-        <ul className="guidance muted small">
-          {a.guidance.map((g) => (
-            <li key={g}>{g}</li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="row gap wrap">
-        {Object.entries(a.capabilities).map(([k, v]) => (
-          <Badge key={k} tone={v ? 'info' : 'neutral'}>
-            {v ? '✓' : '✗'} {CAPABILITY_LABEL[k as keyof AdapterStatus['capabilities']]}
-          </Badge>
-        ))}
-      </div>
-      <a className="small" href={a.docsUrl} target="_blank" rel="noreferrer">
-        Documentação oficial
-      </a>
     </div>
   );
 }
@@ -108,10 +21,9 @@ function TaskPlatforms() {
 
   return (
     <section className="stack">
-      <h2>Plataformas de tarefas</h2>
       <InfoBanner>
         Nesta fase as integrações são <strong>somente leitura</strong>: testar conexão, listar projetos e importar tarefas. Tokens são cifrados pelo armazenamento seguro do
-        sistema operacional e nunca gravados em texto simples. Os adapters ainda não foram validados contra as APIs reais (sem credenciais neste ambiente).
+        sistema operacional e nunca gravados em texto simples. As integrações ainda não foram validadas contra as APIs reais (sem credenciais neste ambiente).
       </InfoBanner>
       {info.data && !info.data.secureStorageAvailable ? (
         <InfoBanner tone="warn">Armazenamento seguro do sistema indisponível: não é possível salvar credenciais.</InfoBanner>
@@ -167,19 +79,26 @@ function ConnectionForm({ provider, connection, onDone }: { provider: TaskProvid
     });
 
   return (
-    <div className="card stack">
+    <form
+      className="card stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (action.busy || !name.trim() || missing.length > 0 || needsSecret) return;
+        void save();
+      }}
+    >
       <h3>
         {connection ? 'Editar' : 'Nova'} conexão — {provider.displayName}
       </h3>
-      <Field label="Nome da conexão">
+      <Field label="Nome da conexão" required>
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
       </Field>
       {provider.configFields.map((f) => (
-        <Field key={f.key} label={`${f.label}${f.required ? '' : ' (opcional)'}`}>
+        <Field key={f.key} label={f.required ? f.label : `${f.label} (opcional)`} required={f.required}>
           <input value={config[f.key] ?? ''} placeholder={f.placeholder} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} />
         </Field>
       ))}
-      <Field label={provider.secretLabel} hint={connection?.hasSecret ? 'Já existe uma credencial salva. Preencha apenas para substituí-la.' : 'Será cifrada pelo sistema operacional.'}>
+      <Field label={provider.secretLabel} required={!connection?.hasSecret} hint={connection?.hasSecret ? 'Já existe uma credencial salva. Preencha apenas para substituí-la.' : 'Será cifrada pelo sistema operacional.'}>
         <input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
       </Field>
       <a className="small" href={provider.docsUrl} target="_blank" rel="noreferrer">
@@ -187,12 +106,12 @@ function ConnectionForm({ provider, connection, onDone }: { provider: TaskProvid
       </a>
       <ErrorBanner message={action.error} onClose={action.clear} />
       <div className="row gap">
-        <Button variant="primary" onClick={() => void save()} disabled={action.busy || !name.trim() || missing.length > 0 || needsSecret}>
+        <Button onClick={onDone}>Cancelar</Button>
+        <Button variant="primary" type="submit" disabled={action.busy || !name.trim() || missing.length > 0 || needsSecret}>
           Salvar
         </Button>
-        <Button onClick={onDone}>Cancelar</Button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -219,11 +138,16 @@ function ConnectionCard({ connection: c, provider, onEdit, onChanged }: { connec
       setMessage(`Importação: ${r.imported} nova(s), ${r.updated} atualizada(s)${r.errors.length ? `, ${r.errors.length} erro(s): ${r.errors.slice(0, 3).join('; ')}` : ''}.`);
     });
   const remove = () => {
-    if (!confirmAction(`Remover a conexão “${c.name}”? A credencial cifrada também será apagada. Tarefas já importadas permanecem.`)) return;
-    void action.run(async () => {
-      await call('integrations.delete', { id: c.id });
-      onChanged();
-    });
+    void (async () => {
+      const ok = await confirmAction(`A conexão “${c.name}” será removida. A credencial cifrada também será apagada. Tarefas já importadas permanecem.`, {
+        title: 'Excluir conexão',
+      });
+      if (!ok) return;
+      await action.run(async () => {
+        await call('integrations.delete', { id: c.id });
+        onChanged();
+      });
+    })();
   };
 
   return (
@@ -237,10 +161,10 @@ function ConnectionCard({ connection: c, provider, onEdit, onChanged }: { connec
         </div>
         <span className="row gap">
           <Badge tone={c.status === 'connected' ? 'success' : c.status === 'error' ? 'danger' : 'neutral'}>
-            {c.status === 'connected' ? 'conectado' : c.status === 'error' ? 'erro' : 'não testado'}
+            {c.status === 'connected' ? 'Conectado' : c.status === 'error' ? 'Erro' : 'Não testado'}
           </Badge>
-          <Badge>{c.hasSecret ? 'credencial salva' : 'sem credencial'}</Badge>
-          <Badge>somente leitura</Badge>
+          <Badge>{c.hasSecret ? 'Credencial salva' : 'Sem credencial'}</Badge>
+          <Badge>Somente leitura</Badge>
         </span>
       </div>
       {c.lastTestMessage ? <div className="muted small">Último teste: {c.lastTestMessage}</div> : null}
@@ -259,7 +183,8 @@ function ConnectionCard({ connection: c, provider, onEdit, onChanged }: { connec
       {projects ? (
         <div className="row gap wrap">
           <select value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Projeto externo">
-            <option value="">Todos os projetos</option>
+            <EmptySelectOption empty={projects.length === 0} />
+            {projects.length > 0 ? <option value="">Todos os projetos</option> : null}
             {projects.map((p) => (
               <option key={p.externalId} value={p.externalId}>
                 {p.key ? `${p.key} — ` : ''}

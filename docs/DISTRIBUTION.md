@@ -3,6 +3,7 @@
 ## Estado atual
 
 - `pnpm dist:win` gera `apps/desktop/release/Agent-Studio-Setup-<versão>-x64.exe` (NSIS, instalação por usuário, permite escolher a pasta) e `release/win-unpacked/`.
+- Cada instalador novo abre com o banco vazio. Na primeira execução ele apaga `agent-studio.db` em `%APPDATA%\Agent Studio` (a mesma pasta do `pnpm dev`) e grava o carimbo daquele build. Abrir de novo conserva os dados. O próximo `pnpm dist:win` gera outro carimbo.
 - O executável empacotado (asar) passou no smoke test: `node apps/desktop/scripts/smoke.mjs --packaged`.
 - **Não assinado**: o Windows SmartScreen mostrará aviso de editor desconhecido.
 - Ícone padrão do Electron (nenhum ícone definido ainda).
@@ -23,6 +24,12 @@
 3. Canal `latest` com `latest.yml` + `.blockmap` (já gerado pelo NSIS).
 4. A atualização só é aplicada com confirmação do usuário e sem execuções ativas (o `RuntimeService` expõe `activeRunIds()`).
 5. Referência: https://www.electron.build/auto-update
+
+## Release no GitHub
+
+- O workflow `.github/workflows/release.yml` só dispara manualmente (`workflow_dispatch`). Push na `main` não publica.
+- Gera, com a mesma versão (horário de Brasília + número da execução), Windows x64 e ARM64 (NSIS), Linux x64 (AppImage e deb) e macOS x64 e ARM64 (dmg e zip), e abre uma GitHub Release com esses arquivos.
+- Ainda não foi executado: o repositório remoto não está configurado. Os instaladores continuam sem assinatura.
 
 ## Plano: macOS e Linux
 

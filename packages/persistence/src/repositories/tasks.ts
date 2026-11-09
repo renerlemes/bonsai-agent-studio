@@ -10,25 +10,37 @@ import {
   type TaskStatus,
 } from '@agent-studio/contracts';
 import { NotFoundError, json, nowIso, strOrNull, type Row, type Sql } from '../sql';
+import { columnForStatus, ensureBoardColumns, statusForColumn } from './columns';
 import type { SQLInputValue } from 'node:sqlite';
+
+export type TaskColumnChange = {
+  task: Task;
+  fromColumnId: string | null;
+  toColumnId: string | null;
+};
 
 function toTask(r: Row): Task {
   return {
     id: String(r.id),
     source: r.source as Task['source'],
+    localNumber: r.local_number == null ? null : Number(r.local_number),
     externalTaskId: strOrNull(r.external_task_id),
     externalKey: strOrNull(r.external_key),
     title: String(r.title),
     description: String(r.description ?? ''),
     status: r.status as TaskStatus,
+    columnId: strOrNull(r.column_id),
     externalState: strOrNull(r.external_state),
-    priority: strOrNull(r.priority),
     assignee: strOrNull(r.assignee),
     labels: json<string[]>(r.labels_json, []),
     acceptanceCriteria: String(r.acceptance_criteria ?? ''),
     url: strOrNull(r.url),
     projectId: strOrNull(r.project_id),
     workflowId: strOrNull(r.workflow_id),
+    executionKind: r.execution_kind === 'workflow' || r.execution_kind === 'agent' ? r.execution_kind : null,
+    agentId: strOrNull(r.agent_id),
+    boardPosition: Number(r.board_position ?? 0),
+    statusResetAt: strOrNull(r.status_reset_at),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
   };
@@ -46,7 +58,15 @@ export function normalizeExternalState(state: string | null): TaskStatus {
 }
 
 export class TasksRepository {
+  /** Aviso de entrada ou saída de coluna. Quem abre o banco mostra a notificação. */
+  onColumnChange: ((change: TaskColumnChange) => void) | null = null;
+
   constructor(private readonly sql: Sql) {}
+
+  private emitColumnChange(fromColumnId: string | null, saved: Task): void {
+    if (fromColumnId === saved.columnId) return;
+    this.onColumnChange?.({ task: saved, fromColumnId, toColumnId: saved.columnId });
+  }
 
   list(filter: TaskFilter = {}): Task[] {
     const f = TaskFilterSchema.parse(filter);
@@ -61,6 +81,7 @@ export class TasksRepository {
       params.push(f.status);
     }
     if (f.projectId) {
+      ensureBoardColumns(this.sql, f.projectId);
       where.push('project_id = ?');
       params.push(f.projectId);
     }
@@ -84,58 +105,155 @@ export class TasksRepository {
     return t;
   }
 
+  /**
+   * Coluna explícita (diferente da atual) manda no estado das colunas padrão.
+   * Mudança só de estado, como a feita pelo orquestrador, leva a tarefa à coluna padrão daquele estado.
+   */
+  private place(current: Task | null, status: TaskStatus, projectId: string | null, requestedColumnId: string | null | undefined): { status: TaskStatus; columnId: string | null } {
+    if (!projectId) return { status, columnId: null };
+    const columns = ensureBoardColumns(this.sql, projectId);
+    const currentColumnId = current?.columnId ?? null;
+    const columnChanged = requestedColumnId !== undefined && requestedColumnId !== currentColumnId;
+    if (columnChanged) {
+      if (!requestedColumnId) return { status, columnId: null };
+      const column = columns.find((item) => item.id === requestedColumnId);
+      if (!column) throw new NotFoundError('Coluna', requestedColumnId);
+      return { status: statusForColumn(column) ?? status, columnId: column.id };
+    }
+    const statusChanged = !current || status !== current.status;
+    if (statusChanged || !currentColumnId) {
+      const match = columnForStatus(columns, status);
+      if (match) return { status, columnId: match.id };
+    }
+    if (currentColumnId && columns.some((column) => column.id === currentColumnId)) return { status, columnId: currentColumnId };
+    return { status, columnId: columns[0]?.id ?? null };
+  }
+
+  /** A coluna de destino pede para esconder o indicador da execução anterior. */
+  private clearStatusOnEntry(projectId: string | null, columnId: string | null, taskId: string, changed: boolean): void {
+    if (!changed || !projectId || !columnId) return;
+    const row = this.sql.get<{ clear_status: number | null }>('SELECT clear_status FROM board_columns WHERE id = ? AND project_id = ?', columnId, projectId);
+    if (Number(row?.clear_status) !== 1) return;
+    this.resetStatusIcon(taskId, nowIso());
+  }
+
+  /** Esconde o indicador das execuções já existentes. Uma execução nova continua aparecendo. */
+  resetStatusIcon(id: string, at: string): void {
+    const changed = this.sql.run('UPDATE tasks SET status_reset_at = ? WHERE id = ?', at, id);
+    if (changed.changes === 0) throw new NotFoundError('Tarefa', id);
+  }
+
+  /** Coloca a tarefa no índice pedido, ou no fim quando a coluna muda sem índice. */
+  private settle(taskId: string, columnId: string | null, index: number | undefined, columnChanged: boolean): void {
+    if (!columnId) return;
+    if (index === undefined && !columnChanged) return;
+    const siblings = this.sql
+      .all<{ id: string }>('SELECT id FROM tasks WHERE column_id = ? AND id <> ? ORDER BY board_position ASC, updated_at DESC, id ASC', columnId, taskId)
+      .map((row) => String(row.id));
+    const at = index === undefined ? siblings.length : Math.max(0, Math.min(index, siblings.length));
+    siblings.splice(at, 0, taskId);
+    siblings.forEach((id, position) => {
+      this.sql.run('UPDATE tasks SET board_position = ? WHERE id = ?', position, id);
+    });
+  }
+
   /** Salva tarefas locais. Tarefas importadas só podem ter projeto/workflow/estado local alterados. */
   save(input: SaveTaskInput): Task {
     const data = SaveTaskInputSchema.parse(input);
     const now = nowIso();
     const current = data.id ? this.find(data.id) : null;
+    const projectId = data.projectId === undefined ? (current?.projectId ?? null) : data.projectId;
+    // O schema preenche status com "todo" quando o campo falta. Numa atualização, isso não é uma mudança de estado.
+    const status = current && input.status === undefined ? current.status : data.status;
+    const placement = this.place(current, status, projectId, data.columnId);
+    const columnChanged = !current || placement.columnId !== current.columnId;
+    const workflowId = input.workflowId === undefined && current ? current.workflowId : data.workflowId;
+    const executionKind = input.executionKind === undefined && current ? current.executionKind : data.executionKind;
+    const agentId = input.agentId === undefined && current ? current.agentId : data.agentId;
     if (current && current.source !== 'local') {
-      this.sql.run('UPDATE tasks SET status = ?, project_id = ?, workflow_id = ?, updated_at = ? WHERE id = ?', data.status, data.projectId, data.workflowId, now, current.id);
-      return this.get(current.id);
-    }
-    if (current) {
       this.sql.run(
-        `UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, labels_json = ?, acceptance_criteria = ?, project_id = ?, workflow_id = ?, updated_at = ? WHERE id = ?`,
-        data.title,
-        data.description,
-        data.status,
-        data.priority,
-        JSON.stringify(data.labels),
-        data.acceptanceCriteria,
-        data.projectId,
-        data.workflowId,
+        'UPDATE tasks SET status = ?, column_id = ?, project_id = ?, workflow_id = ?, execution_kind = ?, agent_id = ?, updated_at = ? WHERE id = ?',
+        placement.status,
+        placement.columnId,
+        projectId,
+        workflowId,
+        executionKind,
+        agentId,
         now,
         current.id,
       );
-      return this.get(current.id);
+      this.settle(current.id, placement.columnId, data.boardIndex, columnChanged);
+      this.clearStatusOnEntry(projectId, placement.columnId, current.id, columnChanged);
+      const saved = this.get(current.id);
+      this.emitColumnChange(current.columnId, saved);
+      return saved;
+    }
+    if (current) {
+      this.sql.run(
+        `UPDATE tasks SET title = ?, description = ?, status = ?, column_id = ?, labels_json = ?, acceptance_criteria = ?, project_id = ?, workflow_id = ?, execution_kind = ?, agent_id = ?, updated_at = ? WHERE id = ?`,
+        data.title,
+        data.description,
+        placement.status,
+        placement.columnId,
+        JSON.stringify(data.labels),
+        data.acceptanceCriteria,
+        projectId,
+        workflowId,
+        executionKind,
+        agentId,
+        now,
+        current.id,
+      );
+      this.settle(current.id, placement.columnId, data.boardIndex, columnChanged);
+      this.clearStatusOnEntry(projectId, placement.columnId, current.id, columnChanged);
+      const saved = this.get(current.id);
+      this.emitColumnChange(current.columnId, saved);
+      return saved;
     }
     const id = data.id ?? randomUUID();
-    this.sql.run(
-      `INSERT INTO tasks (id, source, title, description, status, priority, labels_json, acceptance_criteria, project_id, workflow_id, created_at, updated_at)
-       VALUES (?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      data.title,
-      data.description,
-      data.status,
-      data.priority,
-      JSON.stringify(data.labels),
-      data.acceptanceCriteria,
-      data.projectId,
-      data.workflowId,
-      now,
-      now,
-    );
-    return this.get(id);
+    const created = this.sql.tx(() => {
+      const row = this.sql.get<{ n: number }>('SELECT COALESCE(MAX(local_number), 0) + 1 AS n FROM tasks');
+      const localNumber = Number(row?.n ?? 1);
+      this.sql.run(
+        `INSERT INTO tasks (id, source, local_number, title, description, status, column_id, labels_json, acceptance_criteria, project_id, workflow_id, execution_kind, agent_id, created_at, updated_at)
+         VALUES (?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        localNumber,
+        data.title,
+        data.description,
+        placement.status,
+        placement.columnId,
+        JSON.stringify(data.labels),
+        data.acceptanceCriteria,
+        projectId,
+        workflowId,
+        executionKind,
+        agentId,
+        now,
+        now,
+      );
+      this.settle(id, placement.columnId, data.boardIndex, true);
+      return this.get(id);
+    });
+    this.emitColumnChange(null, created);
+    return created;
   }
 
   link(id: string, projectId: string | null, workflowId: string | null): Task {
-    const r = this.sql.run('UPDATE tasks SET project_id = ?, workflow_id = ?, updated_at = ? WHERE id = ?', projectId, workflowId, nowIso(), id);
+    const current = this.get(id);
+    const placement = this.place(current, current.status, projectId, undefined);
+    const r = this.sql.run('UPDATE tasks SET project_id = ?, workflow_id = ?, column_id = ?, updated_at = ? WHERE id = ?', projectId, workflowId, placement.columnId, nowIso(), id);
     if (r.changes === 0) throw new NotFoundError('Tarefa', id);
-    return this.get(id);
+    const saved = this.get(id);
+    this.emitColumnChange(current.columnId, saved);
+    return saved;
   }
 
   delete(id: string): boolean {
-    return this.sql.run('DELETE FROM tasks WHERE id = ?', id).changes > 0;
+    const current = this.find(id);
+    const deleted = this.sql.run('DELETE FROM tasks WHERE id = ?', id).changes > 0;
+    if (deleted && current?.columnId) this.onColumnChange?.({ task: current, fromColumnId: current.columnId, toColumnId: null });
+    return deleted;
   }
 
   /** Importa/atualiza uma tarefa externa normalizada. Preserva associações locais. */
@@ -162,13 +280,12 @@ export class TasksRepository {
       const status = normalizeExternalState(t.state);
       if (task) {
         this.sql.run(
-          `UPDATE tasks SET external_key = ?, title = ?, description = ?, external_state = ?, status = ?, priority = ?, assignee = ?, labels_json = ?, acceptance_criteria = ?, url = ?, updated_at = ? WHERE id = ?`,
+          `UPDATE tasks SET external_key = ?, title = ?, description = ?, external_state = ?, status = ?, assignee = ?, labels_json = ?, acceptance_criteria = ?, url = ?, updated_at = ? WHERE id = ?`,
           t.key,
           t.title,
           t.description,
           t.state,
           status,
-          t.priority,
           t.assignee,
           JSON.stringify(t.labels),
           t.acceptanceCriteria,
@@ -178,8 +295,8 @@ export class TasksRepository {
         );
       } else {
         this.sql.run(
-          `INSERT INTO tasks (id, source, external_task_id, external_key, title, description, status, external_state, priority, assignee, labels_json, acceptance_criteria, url, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO tasks (id, source, external_task_id, external_key, title, description, status, external_state, assignee, labels_json, acceptance_criteria, url, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           randomUUID(),
           provider,
           extId,
@@ -188,7 +305,6 @@ export class TasksRepository {
           t.description,
           status,
           t.state,
-          t.priority,
           t.assignee,
           JSON.stringify(t.labels),
           t.acceptanceCriteria,

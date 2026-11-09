@@ -54,7 +54,7 @@ describe('Linear', () => {
     expect((await linearProvider.testConnection(ctx)).message).toContain('Ana');
     expect(calls[0]!.headers.Authorization).toBe('lin_api_xxx');
     const tasks = await linearProvider.listTasks(ctx, { limit: 10, projectExternalId: 'team-1' });
-    expect(tasks[0]!.task).toMatchObject({ key: 'ENG-7', priority: 'Alta', state: 'In Progress', labels: ['bug'], projectExternalId: 'team-1' });
+    expect(tasks[0]!.task).toMatchObject({ key: 'ENG-7', state: 'In Progress', labels: ['bug'], projectExternalId: 'team-1' });
     expect((calls[1]!.body as { variables: unknown }).variables).toEqual({ first: 10, filter: { team: { id: { eq: 'team-1' } } } });
   });
 
@@ -101,7 +101,6 @@ describe('Azure DevOps', () => {
       description: 'Implementar login',
       assignee: 'João',
       labels: ['auth', 'backend'],
-      priority: '1',
       acceptanceCriteria: '- Funciona',
       url: 'https://dev.azure.com/acme/Portal/_workitems/edit/42',
     });

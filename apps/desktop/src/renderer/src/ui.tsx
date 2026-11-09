@@ -1,5 +1,12 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import type { NodeStatus, RunStatus } from '@agent-studio/contracts';
+import type { TaskActivity } from './running-tasks';
+
+/** Select sem registros. O valor vazio deixa o texto visível no controle fechado. */
+export function EmptySelectOption({ empty }: { empty: boolean }) {
+  if (!empty) return null;
+  return <option value="">Nenhum registro...</option>;
+}
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
@@ -18,10 +25,17 @@ export function Button({ variant = 'secondary', className, ...rest }: ButtonHTML
   return <button type="button" className={`btn btn-${variant} ${className ?? ''}`} {...rest} />;
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Field({ label, hint, required = false, children }: { label: string; hint?: ReactNode; required?: boolean; children: ReactNode }) {
   return (
     <label className="field">
-      <span className="field-label">{label}</span>
+      <span className="field-label">
+        {label}
+        {required ? (
+          <span className="field-required" title="Obrigatório">
+            *<span className="field-required-text"> obrigatório</span>
+          </span>
+        ) : null}
+      </span>
       {children}
       {hint ? <span className="field-hint">{hint}</span> : null}
     </label>
@@ -61,6 +75,60 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 
 export function Loading() {
   return <div className="muted pad">Carregando…</div>;
+}
+
+const ACTIVITY_LABEL = {
+  running: 'Em execução',
+  approval: 'Aguardando aprovação',
+  error: 'Erro na execução',
+  success: 'Concluída com sucesso',
+} as const;
+
+/** Indicador da execução: spinner verde, triângulo amarelo ou ícone de erro. */
+export function TaskActivityMark({ activity, className }: { activity: TaskActivity; className?: string }) {
+  const label = ACTIVITY_LABEL[activity];
+  return (
+    <span className={`activity-mark is-${activity}${className ? ` ${className}` : ''}`} title={label} aria-label={label}>
+      {activity === 'running' ? <RunningIcon /> : activity === 'approval' ? <ApprovalIcon /> : activity === 'error' ? <ErrorIcon /> : <SuccessIcon />}
+    </span>
+  );
+}
+
+function RunningIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.7" opacity="0.28" />
+      <path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ApprovalIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 1.8 14.6 13.4H1.4L8 1.8z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M8 6.1v3.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="8" cy="11.2" r="0.7" fill="currentColor" />
+    </svg>
+  );
+}
+
+function ErrorIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M8 4.7v3.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="8" cy="11.2" r="0.75" fill="currentColor" />
+    </svg>
+  );
+}
+
+function SuccessIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3.1 8.3 6.4 11.5 12.9 4.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
 }
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warn' | 'danger';
@@ -103,14 +171,37 @@ export function statusTone(status: NodeStatus | RunStatus): Tone {
   }
 }
 
+export function statusLabel(status: NodeStatus | RunStatus): string {
+  return STATUS_LABEL[status];
+}
+
 export function StatusBadge({ status }: { status: NodeStatus | RunStatus }) {
-  return <Badge tone={statusTone(status)}>{STATUS_LABEL[status]}</Badge>;
+  return <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>;
 }
 
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('pt-BR');
+}
+
+export function formatRelative(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const time = new Date(iso).getTime();
+  if (Number.isNaN(time)) return iso;
+  const days = Math.floor((Date.now() - time) / 86_400_000);
+  if (days <= 0) return 'hoje';
+  if (days === 1) return 'ontem';
+  if (days < 7) return `há ${days} dias`;
+  if (days < 14) return 'semana passada';
+  if (days < 30) {
+    const weeks = Math.floor(days / 7);
+    return weeks === 1 ? 'há 1 semana' : `há ${weeks} semanas`;
+  }
+  const months = Math.floor(days / 30);
+  if (months < 12) return months === 1 ? 'há 1 mês' : `há ${months} meses`;
+  const years = Math.floor(months / 12);
+  return years === 1 ? 'há 1 ano' : `há ${years} anos`;
 }
 
 export function formatDuration(startIso: string | null, endIso: string | null): string {
@@ -135,8 +226,109 @@ export function Tabs<T extends string>({ value, options, onChange }: { value: T;
   );
 }
 
-/** Confirmação nativa (diálogo modal do Chromium) para ações destrutivas. */
-export const confirmAction = (message: string): boolean => window.confirm(message);
+interface ConfirmRequest {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  resolve(ok: boolean): void;
+}
+
+const CONFIRM_SLOT = '__agentStudioConfirm';
+
+type ConfirmFn = (request: ConfirmRequest) => void;
+
+/** O registro fica na janela: um reload do módulo não pode zerar a confirmação enquanto o diálogo ainda está montado. */
+function confirmSlot(): { current: ConfirmFn | null } {
+  const host = window as Window & { [CONFIRM_SLOT]?: { current: ConfirmFn | null } };
+  host[CONFIRM_SLOT] ??= { current: null };
+  return host[CONFIRM_SLOT];
+}
+
+/** Diálogo de confirmação das ações de excluir. */
+export function confirmAction(message: string, options?: { title?: string; confirmLabel?: string }): Promise<boolean> {
+  return new Promise((resolve) => {
+    const request: ConfirmRequest = {
+      title: options?.title ?? 'Excluir',
+      message,
+      confirmLabel: options?.confirmLabel ?? 'Excluir',
+      resolve,
+    };
+    const open = confirmSlot().current;
+    if (!open) {
+      resolve(false);
+      return;
+    }
+    open(request);
+  });
+}
+
+export function ConfirmDialogHost() {
+  const [request, setRequest] = useState<ConfirmRequest | null>(null);
+  const setRequestRef = useRef(setRequest);
+  setRequestRef.current = setRequest;
+  const publishRef = useRef<ConfirmFn | null>(null);
+  if (!publishRef.current) publishRef.current = (next) => setRequestRef.current(next);
+  confirmSlot().current = publishRef.current;
+  useEffect(() => {
+    const mine = publishRef.current;
+    const slot = confirmSlot();
+    slot.current = mine;
+    return () => {
+      if (slot.current === mine) slot.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (!request) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        request.resolve(false);
+        setRequest(null);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [request]);
+  if (!request) return null;
+  const close = (ok: boolean) => {
+    request.resolve(ok);
+    setRequest(null);
+  };
+  return (
+    <div className="confirm-backdrop confirm-host" onMouseDown={() => close(false)}>
+      <div
+        className="confirm-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        data-testid="confirm-dialog"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="confirm-head">
+          <span className="confirm-warn" aria-hidden>
+            <svg viewBox="0 0 24 24" width="22" height="22">
+              <path d="M12 3.2 21.2 20H2.8L12 3.2z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+              <path d="M12 9.2v5.2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              <circle cx="12" cy="17.2" r="0.9" fill="currentColor" />
+            </svg>
+          </span>
+          <h2 id="confirm-title">{request.title}</h2>
+          <button type="button" className="confirm-close" aria-label="Fechar" onClick={() => close(false)}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        <p className="confirm-body">{request.message}</p>
+        <div className="confirm-actions">
+          <Button onClick={() => close(false)}>Cancelar</Button>
+          <Button variant="danger" onClick={() => close(true)}>
+            {request.confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Baixa um JSON pelo mecanismo de download do Chromium (o Electron pergunta onde salvar). */
 export function downloadJson(filename: string, data: unknown): void {

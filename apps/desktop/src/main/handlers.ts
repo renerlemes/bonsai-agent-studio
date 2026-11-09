@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import path from 'node:path';
 import type { AppInfo, IpcChannel, IpcOutputs, IpcParsedInput } from '@agent-studio/contracts';
 import { TASK_PROVIDERS } from '@agent-studio/integrations';
 import {
@@ -14,12 +15,17 @@ import {
   type TaskSyncService,
 } from '@agent-studio/orchestrator';
 import type { AgentStudioDatabase } from '@agent-studio/persistence';
+import { authorizeMcp, oauthAccessExpired, probeMcp, refreshMcpGrant, McpOAuthGrants, type McpOAuthGrant } from '@agent-studio/agent-runtime';
 import { validateWorkflow } from '@agent-studio/workflow-engine';
 
 /** Recursos dependentes do Electron, injetados para manter os handlers testáveis sem Electron. */
 export interface HostPlatform {
   appInfo(): Omit<AppInfo, 'sqliteVersion' | 'secureStorageAvailable'>;
   pickFolder(): Promise<string | null>;
+  /** Abre uma pasta no gerenciador de arquivos do sistema. */
+  openPath(path: string): Promise<void>;
+  /** Abre o navegador na página de autorização OAuth do MCP. */
+  openExternal(url: string): Promise<void>;
 }
 
 export interface HandlerDeps {
@@ -34,6 +40,31 @@ export type Handlers = {
 };
 
 export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Handlers {
+  const oauthGrants = new McpOAuthGrants();
+  const rememberGrant = (grant: McpOAuthGrant) => {
+    runtime.redactor.addSecret(grant.accessToken);
+    runtime.redactor.addSecret(grant.refreshToken);
+    runtime.redactor.addSecret(grant.clientSecret);
+  };
+  const oauthAccessToken = async (oauthGrantId?: string, serverId?: string): Promise<string> => {
+    if (oauthGrantId) {
+      const grant = oauthGrants.peek(oauthGrantId);
+      if (!grant) throw new Error('A autenticação expirou. Autentique de novo no navegador.');
+      if (!oauthAccessExpired(grant.expiresAt)) return grant.accessToken;
+      const next = await refreshMcpGrant(grant);
+      rememberGrant(next);
+      oauthGrants.replace(oauthGrantId, next);
+      return next.accessToken;
+    }
+    if (!serverId) throw new Error('Autentique no navegador antes de testar.');
+    const stored = await db.mcps.oauthCredential(serverId);
+    if (!stored) throw new Error('Autentique no navegador antes de testar.');
+    if (!oauthAccessExpired(stored.expiresAt)) return stored.accessToken;
+    const next = await refreshMcpGrant(stored);
+    rememberGrant(next);
+    await db.mcps.saveOauthCredential(serverId, next);
+    return next.accessToken;
+  };
   const assertDirectory = (p: string): void => {
     let isDir = false;
     try {
@@ -68,6 +99,12 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
       sqliteVersion: db.sqliteVersion(),
       secureStorageAvailable: await db.secrets.isAvailable(),
     }),
+    'app.openDataFolder': async () => {
+      const databasePath = platform.appInfo().databasePath;
+      if (!path.isAbsolute(databasePath)) throw new Error('A pasta do banco de dados não está disponível.');
+      await platform.openPath(path.dirname(databasePath));
+      return { opened: true };
+    },
     'dialog.pickFolder': () => platform.pickFolder(),
     'dashboard.summary': () => {
       const projects = db.projects.list();
@@ -84,6 +121,14 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
       };
     },
 
+    'database.clear': () => {
+      const busy = db.runs.listActive().find((run) => runtime.isActive(run.id));
+      if (busy) {
+        throw new RuntimeError('Há execuções ativas. Cancele-as antes de limpar o banco.', 'PROJECT_BUSY');
+      }
+      db.clearProjectData();
+      return { cleared: true };
+    },
     'settings.get': () => db.settings.getGlobal(),
     'settings.save': (input) => {
       const saved = db.settings.saveGlobal(input);
@@ -101,9 +146,14 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
       if (hasActiveRuns(id)) {
         throw new RuntimeError('Há execuções ativas neste projeto. Cancele-as antes de remover.', 'PROJECT_BUSY');
       }
+      db.mcps.forgetForProjects([id]);
       return { deleted: db.projects.delete(id) };
     },
     'projects.open': ({ id }) => db.projects.touchOpened(id),
+    'projects.openFolder': async ({ id }) => {
+      await platform.openPath(db.projects.get(id).path);
+      return { opened: true };
+    },
     'projects.repositories': async ({ id }) => {
       const project = db.projects.get(id);
       assertDirectory(project.path);
@@ -116,6 +166,16 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
     'projects.acceptFile': ({ id, path }) => reviewAction('review.accept', id, path),
     'projects.rejectFile': ({ id, path }) => reviewAction('review.reject', id, path),
     'projects.audit': ({ id, limit }) => db.audit.list(id, limit),
+    'groups.list': () => db.groups.list(),
+    'groups.save': (input) => db.groups.save(input),
+    'groups.delete': ({ id }) => {
+      const busy = db.projects.list().find((p) => p.groupId === id && hasActiveRuns(p.id));
+      if (busy) {
+        throw new RuntimeError(`Há execuções ativas em “${busy.name}”. Cancele-as antes de remover o grupo.`, 'PROJECT_BUSY');
+      }
+      db.mcps.forgetForProjects(db.projects.list().filter((project) => project.groupId === id).map((project) => project.id));
+      return { deleted: db.groups.delete(id) };
+    },
 
     'agents.list': ({ projectId }) => db.agents.list(projectId),
     'agents.save': (input) => db.agents.save(input),
@@ -125,10 +185,37 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
     'skills.list': ({ projectId }) => db.skills.list(projectId),
     'skills.save': (input) => db.skills.save(input),
     'skills.delete': ({ id }) => ({ deleted: db.skills.delete(id) }),
-    'skills.versions': ({ id }) => db.skills.versions(id),
+
+    'mcps.list': ({ projectId }) => db.mcps.list(projectId),
+    'mcps.save': async (input) => {
+      if (input.bearerToken) runtime.redactor.addSecret(input.bearerToken);
+      const grant = input.auth === 'oauth' && input.oauthGrantId ? oauthGrants.peek(input.oauthGrantId) : undefined;
+      if (input.auth === 'oauth' && input.oauthGrantId && !grant) throw new Error('A autenticação expirou. Autentique de novo no navegador.');
+      if (grant) rememberGrant(grant);
+      const saved = await db.mcps.save(input, grant ?? undefined);
+      if (input.oauthGrantId) oauthGrants.consume(input.oauthGrantId);
+      return saved;
+    },
+    'mcps.delete': async ({ id }) => ({ deleted: await db.mcps.delete(id) }),
+    'mcps.test': async (input) => {
+      if (input.bearerToken) runtime.redactor.addSecret(input.bearerToken);
+      const headers = { ...input.headers };
+      if (input.transport !== 'stdio' && input.auth === 'bearer') headers.Authorization = `Bearer ${input.bearerToken.trim()}`;
+      if (input.transport !== 'stdio' && input.auth === 'oauth') {
+        const token = await oauthAccessToken(input.oauthGrantId, input.serverId);
+        runtime.redactor.addSecret(token);
+        headers.Authorization = `Bearer ${token}`;
+      }
+      return probeMcp({ ...input, headers });
+    },
+    'mcps.authorize': async ({ url, clientId }) => {
+      const grant = await authorizeMcp({ url, clientId }, (target) => platform.openExternal(target));
+      rememberGrant(grant);
+      return { grantId: oauthGrants.put(grant), clientId: grant.clientId };
+    },
 
     'workflows.list': () => db.workflows.list(),
-    'workflows.get': ({ id, version }) => db.workflows.get(id, version),
+    'workflows.get': ({ id }) => db.workflows.get(id),
     'workflows.save': (input) => db.workflows.save(input),
     'workflows.delete': ({ id }) => ({ deleted: db.workflows.delete(id) }),
     'workflows.validate': ({ graph }) => {
@@ -139,7 +226,6 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
         allowCommandNodes: security.allowCommandNodes,
       });
     },
-    'workflows.versions': ({ id }) => db.workflows.versions(id),
     'workflows.export': ({ id }) => {
       const wf = db.workflows.get(id);
       return { kind: 'agent-studio/workflow', schemaVersion: 1, name: wf.name, description: wf.description, graph: wf.graph };
@@ -148,9 +234,23 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
       db.workflows.save({ name: data.name, description: data.description, projectId, graph: data.graph }),
 
     'tasks.list': (filter) => db.tasks.list(filter),
-    'tasks.save': (input) => db.tasks.save(input),
+    'tasks.save': (input) => {
+      const previousColumnId = input.id ? (db.tasks.find(input.id)?.columnId ?? null) : null;
+      const activeBefore = input.id ? new Set(runtime.activeTaskRunIds(input.id)) : null;
+      const saved = db.tasks.save(input);
+      if (input.id && saved.columnId !== previousColumnId) {
+        if (activeBefore) runtime.cancelTaskRuns(saved.id, activeBefore);
+        return db.tasks.get(saved.id);
+      }
+      return saved;
+    },
     'tasks.delete': ({ id }) => ({ deleted: db.tasks.delete(id) }),
     'tasks.link': ({ id, projectId, workflowId }) => db.tasks.link(id, projectId, workflowId),
+    'columns.list': ({ projectId }) => db.columns.list(projectId),
+    'columns.create': ({ projectId, name }) => db.columns.create(projectId, name),
+    'columns.update': (input) => db.columns.update(input),
+    'columns.delete': ({ id }) => ({ deleted: db.columns.delete(id) }),
+    'columns.reorder': ({ projectId, ids }) => db.columns.reorder(projectId, ids),
 
     'runs.list': ({ limit }) => db.runs.list(limit),
     'runs.get': ({ id }) => ({ run: db.runs.get(id), nodes: db.runs.nodeRuns(id), approvals: db.runs.approvals(id), active: runtime.isActive(id) }),
@@ -158,10 +258,14 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
     'runs.start': (input) => runtime.startRun(input),
     'runs.cancel': ({ id }) => ({ cancelled: runtime.cancelRun(id) }),
     'runs.resume': ({ id }) => runtime.resumeRun(id),
+    'runs.clear': ({ projectId }) => runtime.clearProjectRuns(projectId),
     'approvals.pending': () => db.runs.pendingApprovals(),
     'approvals.resolve': ({ approvalId, decision, comment }) => runtime.resolveApproval(approvalId, decision, comment ?? null),
 
     'adapters.status': ({ refresh }) => runtime.adapterStatuses(refresh),
+    'adapters.install': ({ adapterId }) => runtime.manageAdapter(adapterId, 'install'),
+    'adapters.remove': ({ adapterId }) => runtime.manageAdapter(adapterId, 'remove'),
+    'adapters.login': ({ adapterId }) => runtime.loginAdapter(adapterId),
 
     'integrations.providers': () =>
       Object.values(TASK_PROVIDERS).map((p) => ({

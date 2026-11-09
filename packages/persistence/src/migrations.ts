@@ -4,6 +4,10 @@ export interface Migration {
   version: number;
   name: string;
   sql: string;
+  /** Recria uma tabela referenciada por outras. O pragma fica fora da transação. */
+  foreignKeys?: false;
+  /** Roda antes do SQL. Serve para um campo acrescentado numa migration que o banco já tinha aplicado. */
+  apply?: (db: DatabaseSync) => void;
 }
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -254,6 +258,263 @@ CREATE TABLE audit_log (
 CREATE INDEX idx_audit_created ON audit_log(created_at);
 `,
   },
+  {
+    version: 3,
+    name: 'project_groups',
+    sql: `
+CREATE TABLE project_groups (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+ALTER TABLE projects ADD COLUMN group_id TEXT REFERENCES project_groups(id) ON DELETE SET NULL;
+CREATE INDEX idx_projects_group ON projects(group_id);
+`,
+  },
+  {
+    version: 4,
+    name: 'task_local_number',
+    sql: `
+ALTER TABLE tasks ADD COLUMN local_number INTEGER;
+UPDATE tasks
+SET local_number = (
+  SELECT n FROM (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY created_at, id) AS n
+    FROM tasks
+    WHERE source = 'local'
+  ) numbered
+  WHERE numbered.id = tasks.id
+)
+WHERE source = 'local';
+CREATE UNIQUE INDEX idx_tasks_local_number ON tasks(local_number) WHERE local_number IS NOT NULL;
+`,
+  },
+  {
+    version: 5,
+    name: 'board_columns',
+    sql: `
+CREATE TABLE board_columns (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_board_columns_project ON board_columns(project_id, position);
+ALTER TABLE tasks ADD COLUMN column_id TEXT REFERENCES board_columns(id) ON DELETE SET NULL;
+CREATE INDEX idx_tasks_column ON tasks(column_id);
+`,
+  },
+  {
+    version: 6,
+    name: 'board_column_settings',
+    sql: `
+ALTER TABLE board_columns ADD COLUMN description TEXT NOT NULL DEFAULT '';
+ALTER TABLE board_columns ADD COLUMN icon TEXT NOT NULL DEFAULT 'circle';
+ALTER TABLE board_columns ADD COLUMN color TEXT NOT NULL DEFAULT '#8b98a8';
+ALTER TABLE board_columns ADD COLUMN backlog INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE board_columns ADD COLUMN start_agent INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE board_columns ADD COLUMN agent_id TEXT REFERENCES agent_definitions(id) ON DELETE SET NULL;
+ALTER TABLE board_columns ADD COLUMN model TEXT NOT NULL DEFAULT '';
+ALTER TABLE board_columns ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'auto';
+ALTER TABLE board_columns ADD COLUMN handoff_context INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE board_columns ADD COLUMN status_key TEXT;
+UPDATE board_columns SET backlog = 1 WHERE name = 'Backlog' COLLATE NOCASE;
+UPDATE board_columns SET status_key = name WHERE name IN ('Backlog', 'Planejamento', 'Executando', 'Testes', 'Concluída');
+UPDATE board_columns SET icon = 'list', color = '#5b8cff' WHERE name = 'Planejamento';
+UPDATE board_columns SET icon = 'terminal', color = '#f97316' WHERE name = 'Executando';
+UPDATE board_columns SET icon = 'bug', color = '#3fb97a' WHERE name = 'Testes';
+UPDATE board_columns SET icon = 'check', color = '#14b8a6' WHERE name = 'Concluída';
+`,
+  },
+  {
+    version: 7,
+    name: 'task_board_position',
+    sql: `
+ALTER TABLE tasks ADD COLUMN board_position INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET board_position = (
+  SELECT COUNT(*) FROM tasks AS earlier
+  WHERE earlier.column_id IS tasks.column_id
+    AND (
+      earlier.updated_at > tasks.updated_at
+      OR (earlier.updated_at = tasks.updated_at AND earlier.id < tasks.id)
+    )
+);
+`,
+  },
+  {
+    version: 8,
+    name: 'drop_skill_versions',
+    sql: `DROP TABLE skill_versions;`,
+  },
+  {
+    version: 9,
+    name: 'drop_skill_version',
+    sql: `ALTER TABLE skill_definitions DROP COLUMN version;`,
+  },
+  {
+    version: 10,
+    name: 'drop_skill_tags',
+    sql: `ALTER TABLE skill_definitions DROP COLUMN tags_json;`,
+  },
+  {
+    version: 11,
+    name: 'hidden_workflows',
+    sql: `ALTER TABLE workflow_definitions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;`,
+  },
+  {
+    version: 12,
+    name: 'mcp_servers',
+    sql: `
+CREATE TABLE mcp_servers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  transport TEXT NOT NULL CHECK (transport IN ('stdio', 'http')),
+  command TEXT NOT NULL DEFAULT '',
+  args_json TEXT NOT NULL DEFAULT '[]',
+  url TEXT NOT NULL DEFAULT '',
+  scope TEXT NOT NULL CHECK (scope IN ('global', 'project')),
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  secret_ref TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK ((scope = 'global' AND project_id IS NULL) OR (scope = 'project' AND project_id IS NOT NULL))
+);
+CREATE INDEX idx_mcp_servers_scope ON mcp_servers(scope, project_id);
+`,
+  },
+  {
+    version: 13,
+    name: 'agent_mcps',
+    sql: `
+CREATE TABLE agent_mcps (
+  agent_id TEXT NOT NULL REFERENCES agent_definitions(id) ON DELETE CASCADE,
+  mcp_id TEXT NOT NULL REFERENCES mcp_servers(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (agent_id, mcp_id)
+);
+`,
+  },
+  {
+    version: 14,
+    name: 'task_status_reset',
+    sql: `ALTER TABLE tasks ADD COLUMN status_reset_at TEXT;`,
+  },
+  {
+    version: 15,
+    name: 'column_automations',
+    sql: `ALTER TABLE board_columns ADD COLUMN automations_json TEXT NOT NULL DEFAULT '[]';`,
+  },
+  {
+    version: 16,
+    name: 'drop_workflow_versions',
+    foreignKeys: false,
+    sql: `
+ALTER TABLE workflow_definitions ADD COLUMN graph_json TEXT NOT NULL DEFAULT '{}';
+UPDATE workflow_definitions
+SET graph_json = (
+  SELECT graph_json FROM workflow_versions
+  WHERE workflow_id = workflow_definitions.id AND version = workflow_definitions.current_version
+)
+WHERE EXISTS (
+  SELECT 1 FROM workflow_versions
+  WHERE workflow_id = workflow_definitions.id AND version = workflow_definitions.current_version
+);
+
+CREATE TABLE workflow_runs_next (
+  id TEXT PRIMARY KEY,
+  workflow_id TEXT NOT NULL REFERENCES workflow_definitions(id) ON DELETE CASCADE,
+  workflow_name TEXT NOT NULL,
+  graph_json TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  status TEXT NOT NULL,
+  input_json TEXT NOT NULL DEFAULT '{}',
+  error TEXT,
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT
+);
+INSERT INTO workflow_runs_next (id, workflow_id, workflow_name, graph_json, project_id, task_id, status, input_json, error, created_at, started_at, finished_at)
+SELECT id, workflow_id, workflow_name, graph_json, project_id, task_id, status, input_json, error, created_at, started_at, finished_at
+FROM workflow_runs;
+DROP TABLE workflow_runs;
+ALTER TABLE workflow_runs_next RENAME TO workflow_runs;
+CREATE INDEX idx_runs_status ON workflow_runs(status);
+CREATE INDEX idx_runs_created ON workflow_runs(created_at);
+
+DROP TABLE workflow_versions;
+ALTER TABLE workflow_definitions DROP COLUMN current_version;
+`,
+  },
+  {
+    version: 17,
+    name: 'mcp_transport_sse',
+    foreignKeys: false,
+    sql: `
+CREATE TABLE mcp_servers_next (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  transport TEXT NOT NULL CHECK (transport IN ('stdio', 'http', 'sse')),
+  command TEXT NOT NULL DEFAULT '',
+  args_json TEXT NOT NULL DEFAULT '[]',
+  url TEXT NOT NULL DEFAULT '',
+  scope TEXT NOT NULL CHECK (scope IN ('global', 'project')),
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  secret_ref TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK ((scope = 'global' AND project_id IS NULL) OR (scope = 'project' AND project_id IS NOT NULL))
+);
+INSERT INTO mcp_servers_next (id, name, description, transport, command, args_json, url, scope, project_id, secret_ref, created_at, updated_at)
+SELECT id, name, description, transport, command, args_json, url, scope, project_id, secret_ref, created_at, updated_at
+FROM mcp_servers;
+DROP TABLE mcp_servers;
+ALTER TABLE mcp_servers_next RENAME TO mcp_servers;
+CREATE INDEX idx_mcp_servers_scope ON mcp_servers(scope, project_id);
+`,
+  },
+  {
+    version: 21,
+    name: 'board_column_status_key',
+    sql: `UPDATE board_columns SET status_key = name WHERE status_key IS NULL AND name IN ('Backlog', 'Planejamento', 'Executando', 'Testes', 'Concluída');`,
+    apply(db) {
+      const columns = db.prepare('PRAGMA table_info(board_columns)').all() as Array<{ name: string }>;
+      if (!columns.some((column) => column.name === 'status_key')) db.exec('ALTER TABLE board_columns ADD COLUMN status_key TEXT');
+    },
+  },
+  {
+    version: 22,
+    name: 'drop_task_priority',
+    foreignKeys: false,
+    sql: `ALTER TABLE tasks DROP COLUMN priority;`,
+  },
+  {
+    version: 20,
+    name: 'column_clear_status',
+    sql: `ALTER TABLE board_columns ADD COLUMN clear_status INTEGER NOT NULL DEFAULT 0;`,
+  },
+  {
+    version: 19,
+    name: 'task_execution',
+    sql: `
+ALTER TABLE tasks ADD COLUMN execution_kind TEXT;
+ALTER TABLE tasks ADD COLUMN agent_id TEXT REFERENCES agent_definitions(id) ON DELETE SET NULL;
+UPDATE tasks SET execution_kind = 'workflow' WHERE workflow_id IS NOT NULL AND execution_kind IS NULL;
+`,
+  },
+  {
+    version: 18,
+    name: 'mcp_auth',
+    sql: `
+ALTER TABLE mcp_servers ADD COLUMN auth TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE mcp_servers ADD COLUMN oauth_client_id TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {
@@ -268,15 +529,19 @@ export function runMigrations(db: DatabaseSync, migrations: readonly Migration[]
   const ran: number[] = [];
   for (const m of [...migrations].sort((a, b) => a.version - b.version)) {
     if (applied.has(m.version)) continue;
+    if (m.foreignKeys === false) db.exec('PRAGMA foreign_keys = OFF');
     db.exec('BEGIN');
     try {
-      db.exec(m.sql);
+      if (m.apply) m.apply(db);
+      if (m.sql.trim()) db.exec(m.sql);
       db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, new Date().toISOString());
       db.exec('COMMIT');
       ran.push(m.version);
     } catch (err) {
       db.exec('ROLLBACK');
       throw new Error(`Falha na migration ${m.version} (${m.name}): ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (m.foreignKeys === false) db.exec('PRAGMA foreign_keys = ON');
     }
   }
   return ran;

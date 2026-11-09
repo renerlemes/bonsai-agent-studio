@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@agent-studio/contracts';
-import { defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
+import { defaultInterpret, obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
 
 /**
  * Claude Code — modo headless (`claude -p`).
@@ -7,6 +7,8 @@ import { defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEven
  * - Lê o prompt do stdin em modo não interativo.
  * - `--output-format stream-json --verbose`: JSONL com mensagens `system` (init, api_retry), `assistant`, `user`, `result`.
  * - `--permission-mode` (ex.: acceptEdits) e `--model`.
+ * Login: `claude auth login`. Estado: `claude auth status` (código 0 autenticado, 1 sem conta).
+ * https://code.claude.com/docs/en/cli-reference
  */
 const PERMISSION_MODE: Record<PermissionMode, string | null> = {
   // Sem modo explícito: no modo -p ações não pré-aprovadas são negadas (somente leitura na prática).
@@ -32,11 +34,20 @@ export const claudeAdapter: AgentAdapter = {
     sandboxModes: true,
   },
   versionArgs: ['--version'],
-  authCheck: null,
-  installGuidance: ['Instale o Claude Code seguindo https://code.claude.com/docs/en/setup.'],
-  authGuidance: ['Execute `claude` em um terminal e conclua o login. O estado de autenticação só é confirmado na primeira execução.'],
+  authCheck: {
+    args: ['auth', 'status'],
+    interpret: (exitCode) => (exitCode === 0 ? 'authenticated' : exitCode === null ? 'unknown' : 'unauthenticated'),
+  },
+  installGuidance: [
+    'No Windows, o quickstart recomenda `irm https://claude.ai/install.ps1 | iex` (https://code.claude.com/docs/en/quickstart). A remoção nativa está em https://code.claude.com/docs/en/setup.',
+  ],
+  authGuidance: ['Autenticar executa `claude auth login`. A confirmação da conta abre no navegador. O Agent Studio não vê a senha nem grava o token.'],
+  npmPackage: null,
+  nativeInstall: 'claude-code',
+  loginArgs: ['auth', 'login'],
 
   buildInvocation(req) {
+    rejectUnsupportedMcp(this.displayName, req.mcpServers);
     const args = ['-p', '--output-format', 'stream-json', '--verbose'];
     const mode = PERMISSION_MODE[req.permission];
     if (mode) args.push('--permission-mode', mode);

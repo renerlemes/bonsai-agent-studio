@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,7 +57,6 @@ describe('RuntimeService (ponta a ponta com dublê do Codex)', () => {
     const { id: workflowId } = installTemplate(db, 'workflow', 'implement-review-approve');
     const task = db.tasks.save({ title: 'Criar arquivo', description: 'TAREFA: criar WRITE_FILE:feito.txt' });
     const run = service.startRun({ workflowId, projectId: project.id, taskId: task.id });
-    expect(run.workflowVersion).toBe(1);
 
     await waitFor(db, run.id, (s) => s === 'WAITING_APPROVAL' || s === 'FAILED');
     expect(db.runs.get(run.id).status).toBe('WAITING_APPROVAL');
@@ -86,6 +85,291 @@ describe('RuntimeService (ponta a ponta com dublê do Codex)', () => {
     expect(stderr.some((l) => l.includes('sandbox=workspace-write'))).toBe(true);
     expect(stderr.some((l) => l.includes('sandbox=read-only'))).toBe(true);
     expect(db.tasks.get(task.id).status).toBe('in_review');
+  });
+
+  it('pede aprovação quando o Codex recusa a pasta e continua depois de aprovar', async () => {
+    const { db, service, project, projectDir } = setup();
+    const executing = db.columns.list(project.id).find((column) => column.statusKey === 'Executando');
+    const done = db.columns.list(project.id).find((column) => column.statusKey === 'Concluída');
+    expect(executing && done).toBeTruthy();
+    const agent = db.agents.save({
+      name: 'Dev',
+      adapterId: 'codex-cli',
+      projectId: project.id,
+      limits: { timeoutMs: 60_000, maxRetries: 0, maxOutputBytes: 1_000_000 },
+      permissions: { mode: 'workspace_write', requireApprovalForSensitive: true, allowNetwork: false },
+    });
+    db.columns.update({
+      id: executing!.id,
+      name: executing!.name,
+      description: executing!.description,
+      icon: executing!.icon,
+      color: executing!.color,
+      startAgent: true,
+      agentId: agent.id,
+      model: '',
+      permissionMode: 'auto',
+      handoffContext: false,
+      clearStatus: false,
+      automations: [{ id: 'move-approval', trigger: 'task_completed', action: 'move_to_column', enabled: true, statusEnabled: true, status: 'approval', message: '', title: '', body: '', targetColumnId: done!.id }],
+    });
+    const task = db.tasks.save({
+      title: 'Criar arquivo',
+      description: 'UNTRUSTED\nTAREFA: criar WRITE_FILE:liberado.txt',
+      projectId: project.id,
+      columnId: executing!.id,
+    });
+    const run = service.startColumnAgent(task.id);
+    expect(await waitFor(db, run!.id, (status) => status === 'WAITING_APPROVAL' || status === 'FAILED')).toBe('WAITING_APPROVAL');
+    const [approval] = db.runs.pendingApprovals();
+    expect(approval?.kind).toBe('directory_trust');
+    expect(approval?.message).toContain(projectDir);
+    expect(db.tasks.get(task.id).columnId).toBe(executing!.id);
+    expect(existsSync(path.join(projectDir, 'liberado.txt'))).toBe(false);
+    service.resolveApproval(approval!.id, 'approved', null);
+    expect(await waitFor(db, run!.id, (status) => status === 'SUCCEEDED' || status === 'FAILED')).toBe('SUCCEEDED');
+    expect(existsSync(path.join(projectDir, 'liberado.txt'))).toBe(true);
+    const started = db.runs.events(run!.id).filter((event) => event.type === 'process.started');
+    const argsOf = (index: number) => (Array.isArray(started[index]?.payload.args) ? started[index]!.payload.args : []);
+    expect(argsOf(0)).not.toContain('--skip-git-repo-check');
+    expect(argsOf(1)).toContain('--skip-git-repo-check');
+  });
+
+  it('segue direto quando o .git não é um repositório', async () => {
+    const projectDir = path.join(tmp, `proj-nogit-${++counter}`);
+    mkdirSync(path.join(projectDir, '.git'), { recursive: true });
+    const db = AgentStudioDatabase.open({ filename: ':memory:', cipher });
+    const service = new RuntimeService({ db, baseEnv });
+    const project = db.projects.create({ name: 'SemGit', path: projectDir });
+    const executing = db.columns.list(project.id).find((column) => column.statusKey === 'Executando');
+    expect(executing).toBeTruthy();
+    const agent = db.agents.save({
+      name: 'Dev',
+      adapterId: 'codex-cli',
+      projectId: project.id,
+      limits: { timeoutMs: 60_000, maxRetries: 0, maxOutputBytes: 1_000_000 },
+      permissions: { mode: 'workspace_write', requireApprovalForSensitive: true, allowNetwork: false },
+    });
+    db.columns.update({
+      id: executing!.id,
+      name: executing!.name,
+      description: executing!.description,
+      icon: executing!.icon,
+      color: executing!.color,
+      startAgent: true,
+      agentId: agent.id,
+      model: '',
+      permissionMode: 'auto',
+      handoffContext: false,
+      clearStatus: false,
+      automations: [],
+    });
+    const task = db.tasks.save({
+      title: 'Criar arquivo',
+      description: 'UNTRUSTED\nTAREFA: criar WRITE_FILE:comum.txt',
+      projectId: project.id,
+      columnId: executing!.id,
+    });
+    const run = service.startColumnAgent(task.id);
+    expect(await waitFor(db, run!.id, (status) => status === 'SUCCEEDED' || status === 'FAILED' || status === 'WAITING_APPROVAL')).toBe('SUCCEEDED');
+    expect(existsSync(path.join(projectDir, 'comum.txt'))).toBe(true);
+    const started = db.runs.events(run!.id).filter((event) => event.type === 'process.started');
+    expect(started).toHaveLength(1);
+    expect(Array.isArray(started[0]?.payload.args) ? started[0]!.payload.args : []).toContain('--skip-git-repo-check');
+    expect(db.runs.events(run!.id).some((event) => event.type === 'log' && String(event.payload.message).includes('Não foi possível consultar o git'))).toBe(false);
+  });
+
+  it('encerra a execução quando a pasta recusada pelo Codex não é aprovada', async () => {
+    const { db, service, project, projectDir } = setup();
+    const executing = db.columns.list(project.id).find((column) => column.statusKey === 'Executando');
+    expect(executing).toBeTruthy();
+    const agent = db.agents.save({
+      name: 'Dev',
+      adapterId: 'codex-cli',
+      projectId: project.id,
+      limits: { timeoutMs: 60_000, maxRetries: 0, maxOutputBytes: 1_000_000 },
+      permissions: { mode: 'workspace_write', requireApprovalForSensitive: true, allowNetwork: false },
+    });
+    db.columns.update({
+      id: executing!.id,
+      name: executing!.name,
+      description: executing!.description,
+      icon: executing!.icon,
+      color: executing!.color,
+      startAgent: true,
+      agentId: agent.id,
+      model: '',
+      permissionMode: 'auto',
+      handoffContext: false,
+      clearStatus: false,
+      automations: [],
+    });
+    const task = db.tasks.save({
+      title: 'Criar arquivo',
+      description: 'UNTRUSTED\nTAREFA: criar WRITE_FILE:negado.txt',
+      projectId: project.id,
+      columnId: executing!.id,
+    });
+    const run = service.startColumnAgent(task.id);
+    expect(await waitFor(db, run!.id, (status) => status === 'WAITING_APPROVAL' || status === 'FAILED')).toBe('WAITING_APPROVAL');
+    const [approval] = db.runs.pendingApprovals();
+    service.resolveApproval(approval!.id, 'rejected', null);
+    expect(await waitFor(db, run!.id, (status) => status === 'SUCCEEDED' || status === 'FAILED')).toBe('FAILED');
+    expect(existsSync(path.join(projectDir, 'negado.txt'))).toBe(false);
+  });
+
+  it('inicia o agente marcado na coluna quando a tarefa entra nela e deixa o cartão nessa coluna', async () => {
+    const { db, service, project, projectDir } = setup();
+    const executing = db.columns.list(project.id).find((column) => column.statusKey === 'Executando');
+    expect(executing).toBeTruthy();
+    const parked = db.tasks.save({ title: 'Espera', description: 'ainda não', projectId: project.id });
+    expect(service.startColumnAgent(parked.id)).toBeNull();
+    const agent = db.agents.save({
+      name: 'Dev',
+      adapterId: 'codex-cli',
+      projectId: project.id,
+      limits: { timeoutMs: 60_000, maxRetries: 0, maxOutputBytes: 1_000_000 },
+      permissions: { mode: 'workspace_write', requireApprovalForSensitive: true, allowNetwork: false },
+    });
+    db.columns.update({
+      id: executing!.id,
+      name: executing!.name,
+      description: executing!.description,
+      icon: executing!.icon,
+      color: executing!.color,
+      startAgent: true,
+      agentId: agent.id,
+      model: '',
+      permissionMode: 'auto',
+      handoffContext: false,
+      clearStatus: false,
+      automations: [],
+    });
+    const task = db.tasks.save({
+      title: 'Criar arquivo',
+      description: 'TAREFA: criar WRITE_FILE:coluna.txt',
+      projectId: project.id,
+      columnId: executing!.id,
+    });
+    const run = service.startColumnAgent(task.id);
+    expect(run?.taskId).toBe(task.id);
+    expect(db.workflows.list().some((workflow) => workflow.id.startsWith('column-agent:'))).toBe(false);
+    expect(await waitFor(db, run!.id, (status) => status === 'SUCCEEDED' || status === 'FAILED')).toBe('SUCCEEDED');
+    expect(existsSync(path.join(projectDir, 'coluna.txt'))).toBe(true);
+    expect(db.tasks.get(task.id).columnId).toBe(executing!.id);
+  });
+
+  it('move a tarefa para a coluna escolhida quando o agente desta coluna conclui', async () => {
+    const { db, service, project } = setup();
+    const executing = db.columns.list(project.id).find((column) => column.statusKey === 'Executando');
+    const done = db.columns.list(project.id).find((column) => column.statusKey === 'Concluída');
+    expect(executing && done).toBeTruthy();
+    const agent = db.agents.save({
+      name: 'Dev',
+      adapterId: 'codex-cli',
+      projectId: project.id,
+      limits: { timeoutMs: 60_000, maxRetries: 0, maxOutputBytes: 1_000_000 },
+      permissions: { mode: 'workspace_write', requireApprovalForSensitive: true, allowNetwork: false },
+    });
+    db.columns.update({
+      id: executing!.id,
+      name: executing!.name,
+      description: executing!.description,
+      icon: executing!.icon,
+      color: executing!.color,
+      startAgent: true,
+      agentId: agent.id,
+      model: '',
+      permissionMode: 'auto',
+      handoffContext: false,
+      clearStatus: false,
+      automations: [{ id: 'move-1', trigger: 'task_completed', action: 'move_to_column', enabled: true, statusEnabled: true, status: 'success', message: '', title: '', body: '', targetColumnId: done!.id }],
+    });
+    const task = db.tasks.save({
+      title: 'Criar arquivo',
+      description: 'TAREFA: criar WRITE_FILE:coluna.txt',
+      projectId: project.id,
+      columnId: executing!.id,
+    });
+    const run = service.startColumnAgent(task.id);
+    expect(await waitFor(db, run!.id, (status) => status === 'SUCCEEDED' || status === 'FAILED')).toBe('SUCCEEDED');
+    expect(db.tasks.get(task.id)).toMatchObject({ columnId: done!.id, status: 'done' });
+  });
+
+  it('não move a tarefa quando a automação exige sucesso e o agente falha', async () => {
+    const { db, service, project } = setup();
+    const executing = db.columns.list(project.id).find((column) => column.statusKey === 'Executando');
+    const done = db.columns.list(project.id).find((column) => column.statusKey === 'Concluída');
+    expect(executing && done).toBeTruthy();
+    const agent = db.agents.save({
+      name: 'Dev',
+      adapterId: 'codex-cli',
+      projectId: project.id,
+      limits: { timeoutMs: 60_000, maxRetries: 0, maxOutputBytes: 1_000_000 },
+      permissions: { mode: 'workspace_write', requireApprovalForSensitive: true, allowNetwork: false },
+    });
+    db.columns.update({
+      id: executing!.id,
+      name: executing!.name,
+      description: executing!.description,
+      icon: executing!.icon,
+      color: executing!.color,
+      startAgent: true,
+      agentId: agent.id,
+      model: '',
+      permissionMode: 'auto',
+      handoffContext: false,
+      clearStatus: false,
+      automations: [{ id: 'move-success', trigger: 'task_completed', action: 'move_to_column', enabled: true, statusEnabled: false, status: 'success', message: '', title: '', body: '', targetColumnId: done!.id }],
+    });
+    const task = db.tasks.save({
+      title: 'Falhar',
+      description: 'FAIL',
+      projectId: project.id,
+      columnId: executing!.id,
+    });
+    const run = service.startColumnAgent(task.id);
+    expect(await waitFor(db, run!.id, (status) => status === 'SUCCEEDED' || status === 'FAILED')).toBe('FAILED');
+    expect(db.tasks.get(task.id).columnId).toBe(executing!.id);
+  });
+
+  it('cancela a execução da tarefa quando ela sai da coluna', async () => {
+    const { db, service, project } = setup();
+    const executing = db.columns.list(project.id).find((column) => column.statusKey === 'Executando');
+    expect(executing).toBeTruthy();
+    const agent = db.agents.save({
+      name: 'Dev',
+      adapterId: 'codex-cli',
+      projectId: project.id,
+      limits: { timeoutMs: 60_000, maxRetries: 0, maxOutputBytes: 1_000_000 },
+      permissions: { mode: 'workspace_write', requireApprovalForSensitive: true, allowNetwork: false },
+    });
+    db.columns.update({
+      id: executing!.id,
+      name: executing!.name,
+      description: executing!.description,
+      icon: executing!.icon,
+      color: executing!.color,
+      startAgent: true,
+      agentId: agent.id,
+      model: '',
+      permissionMode: 'auto',
+      handoffContext: false,
+      clearStatus: false,
+      automations: [],
+    });
+    const task = db.tasks.save({
+      title: 'Demorada',
+      description: 'SLEEP',
+      projectId: project.id,
+      columnId: executing!.id,
+    });
+    const run = service.startColumnAgent(task.id);
+    expect(run).toBeTruthy();
+    for (let i = 0; i < 200 && !db.runs.events(run!.id).some((event) => event.type === 'process.started'); i++) await new Promise((r) => setTimeout(r, 25));
+    service.cancelTaskRuns(task.id);
+    expect(await waitFor(db, run!.id, (status) => status === 'CANCELLED' || status === 'FAILED' || status === 'SUCCEEDED')).toBe('CANCELLED');
+    expect(db.tasks.get(task.id).columnId).toBe(executing!.id);
   });
 
   it('falha quando o agente falha e registra o motivo', async () => {
@@ -185,7 +469,7 @@ describe('RuntimeService (ponta a ponta com dublê do Codex)', () => {
     const { db, project } = setup();
     const { id: workflowId } = installTemplate(db, 'workflow', 'implement-review-approve');
     const wf = db.workflows.get(workflowId);
-    const run = db.runs.create({ workflowId, workflowName: wf.name, workflowVersion: 1, graph: wf.graph, projectId: project.id, taskId: null, input: { task: { id: null, title: 'x', description: '', acceptanceCriteria: '', labels: [] }, project: { id: project.id, name: project.name, path: project.path } } });
+    const run = db.runs.create({ workflowId, workflowName: wf.name, graph: wf.graph, projectId: project.id, taskId: null, input: { task: { id: null, title: 'x', description: '', acceptanceCriteria: '', labels: [] }, project: { id: project.id, name: project.name, path: project.path } } });
     db.runs.setStatus(run.id, 'RUNNING');
     db.runs.saveNode(run.id, 'input', 'task_input', { status: 'SUCCEEDED', attempt: 1, output: {}, error: null, exitCode: null, startedAt: null, finishedAt: null });
     db.runs.saveNode(run.id, 'implement', 'agent', { status: 'RUNNING', attempt: 1, output: null, error: null, exitCode: null, startedAt: null, finishedAt: null });
@@ -199,7 +483,7 @@ describe('RuntimeService (ponta a ponta com dublê do Codex)', () => {
     const { db, project } = setup();
     const { id: workflowId } = installTemplate(db, 'workflow', 'implement-review-approve');
     const wf = db.workflows.get(workflowId);
-    const run = db.runs.create({ workflowId, workflowName: wf.name, workflowVersion: 1, graph: wf.graph, projectId: project.id, taskId: null, input: {} });
+    const run = db.runs.create({ workflowId, workflowName: wf.name, graph: wf.graph, projectId: project.id, taskId: null, input: {} });
     db.runs.setStatus(run.id, 'RUNNING');
     const service = new RuntimeService({ db, baseEnv });
     expect(service.cancelRun(run.id)).toBe(true);

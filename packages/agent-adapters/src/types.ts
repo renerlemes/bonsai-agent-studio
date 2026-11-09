@@ -1,5 +1,17 @@
 import type { AdapterCapabilities, AuthState, PermissionMode } from '@agent-studio/contracts';
 
+/** Servidor MCP já resolvido para uma execução. O token não entra nos argumentos da CLI. */
+export interface AgentMcpServer {
+  name: string;
+  transport: 'stdio' | 'http' | 'sse';
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  url: string;
+  headers: Record<string, string>;
+  bearerToken: string;
+}
+
 export interface AgentInvocationRequest {
   /** Prompt final (instruções + skills + tarefa). */
   prompt: string;
@@ -9,6 +21,15 @@ export interface AgentInvocationRequest {
   permission: PermissionMode;
   allowNetwork: boolean;
   isGitRepo: boolean;
+  /** O Codex recebe `--skip-git-repo-check` mesmo quando a pasta tem `.git`. */
+  skipGitRepoCheck?: boolean;
+  /** MCPs do projeto em execução. Vazio quando o projeto não tem nenhum. */
+  mcpServers?: AgentMcpServer[];
+}
+
+/** O assistente ainda não tem como receber MCP. A execução deve falhar em vez de ignorar a configuração. */
+export function rejectUnsupportedMcp(adapterName: string, servers: AgentMcpServer[] | undefined): void {
+  if (servers && servers.length > 0) throw new Error(`${adapterName} ainda não recebe os servidores MCP do projeto.`);
 }
 
 export interface Invocation {
@@ -70,6 +91,18 @@ export interface AgentAdapter {
   authCheck: AuthCheck | null;
   installGuidance: string[];
   authGuidance: string[];
+  /**
+   * Pacote npm global já citado em `installGuidance`.
+   * Null quando o comando oficial de instalação ainda não está registrado neste adapter.
+   */
+  npmPackage: string | null;
+  /**
+   * Instalador nativo documentado, quando não é um pacote npm.
+   * `claude-code` usa o comando do quickstart no Windows: https://code.claude.com/docs/en/quickstart
+   */
+  nativeInstall: 'claude-code' | null;
+  /** Argumentos fixos de login já documentados. Null quando o aplicativo não inicia o login. */
+  loginArgs: readonly string[] | null;
   buildInvocation(req: AgentInvocationRequest): Invocation;
   createParser(): OutputParser;
   interpretResult(summary: RunSummary): ResultInterpretation;

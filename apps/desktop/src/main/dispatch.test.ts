@@ -21,9 +21,11 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
   let db: AgentStudioDatabase;
   let runtime: RuntimeService;
   let handlers: Handlers;
+  let opened: string[];
   const invoke = (channel: unknown, input?: unknown) => dispatch(handlers, runtime.redactor, channel, input);
 
   beforeEach(() => {
+    opened = [];
     dir = mkdtempSync(path.join(os.tmpdir(), 'as-ipc-'));
     db = AgentStudioDatabase.open({ filename: ':memory:', cipher: testCipher });
     runtime = new RuntimeService({ db });
@@ -32,8 +34,12 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
       runtime,
       sync: new TaskSyncService(db, runtime.redactor),
       platform: {
-        appInfo: () => ({ version: '0.0.0', electron: 'x', node: process.versions.node, chrome: 'x', platform: process.platform, dataDir: dir, databasePath: ':memory:' }),
+        appInfo: () => ({ version: '0.0.0', electron: 'x', node: process.versions.node, chrome: 'x', platform: process.platform, dataDir: dir, databasePath: path.join(dir, 'agent-studio.db') }),
         pickFolder: async () => dir,
+        openPath: async (folder) => {
+          opened.push(folder);
+        },
+        openExternal: async () => {},
       },
     });
   });
@@ -57,6 +63,7 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
   it('cadastra projeto, persiste configurações e recusa pasta inexistente', async () => {
     const created = await invoke('projects.create', { name: 'P', path: dir });
     expect(created.ok).toBe(true);
+    if (!created.ok) return;
     const missing = await invoke('projects.create', { name: 'X', path: path.join(dir, 'nao-existe') });
     expect(missing).toMatchObject({ ok: false, error: { code: 'PROJECT_PATH_MISSING' } });
 
@@ -71,6 +78,10 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
     const info = await invoke('app.info', {});
     expect(info).toMatchObject({ ok: true, data: { secureStorageAvailable: true } });
     expect(await invoke('dialog.pickFolder', {})).toEqual({ ok: true, data: dir });
+    const project = created.data as { id: string; path: string };
+    expect(await invoke('projects.openFolder', { id: project.id })).toEqual({ ok: true, data: { opened: true } });
+    expect(await invoke('app.openDataFolder', {})).toEqual({ ok: true, data: { opened: true } });
+    expect(opened).toEqual([project.path, dir]);
   });
 
   it('instala template, valida, exporta e importa workflow', async () => {

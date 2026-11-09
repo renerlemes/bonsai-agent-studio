@@ -1,12 +1,14 @@
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BrowserWindow, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron';
+import { BrowserWindow, Notification, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron';
 import { IPC_EVENT_CHANNEL_PREFIX, IPC_INVOKE_CHANNEL } from '@agent-studio/contracts/ipc-constants';
 import type { IpcEventName, IpcEvents } from '@agent-studio/contracts';
-import { RuntimeService, TaskSyncService } from '@agent-studio/orchestrator';
+import { RuntimeService, TaskSyncService, ensureDefaultAgents, ensureDefaultSkills } from '@agent-studio/orchestrator';
 import { AgentStudioDatabase, type SecretCipher } from '@agent-studio/persistence';
 import { dispatch } from './dispatch';
 import { createHandlers } from './handlers';
+import { readBuildStamp, resetDatabaseForNewBuild } from './installer-database';
 import { runSmoke } from './smoke';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL ?? null;
@@ -14,7 +16,24 @@ const SMOKE_OUT = process.env.AGENT_STUDIO_SMOKE_OUT ?? null;
 const rendererIndex = path.join(__dirname, '..', 'renderer', 'index.html');
 const rendererBase = DEV_URL ?? pathToFileURL(path.dirname(rendererIndex)).href + '/';
 
+const APP_USER_MODEL_ID = 'dev.agentstudio.desktop';
+
 if (process.env.AGENT_STUDIO_DATA_DIR) app.setPath('userData', path.resolve(process.env.AGENT_STUDIO_DATA_DIR));
+if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
+
+/** O Windows usa o nome do atalho do Menu Iniciar com o mesmo AppUserModelID. Sem ele, a notificação mostra Electron. */
+function ensureWindowsNotificationName(): void {
+  if (process.platform !== 'win32' || app.isPackaged || SMOKE_OUT) return;
+  const shortcutPath = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Agent Studio.lnk');
+  const created = shell.writeShortcutLink(shortcutPath, 'replace', {
+    target: process.execPath,
+    args: app.getAppPath(),
+    cwd: app.getAppPath(),
+    description: 'Agent Studio',
+    appUserModelId: APP_USER_MODEL_ID,
+  });
+  if (!created) console.warn('[agent-studio] Não foi possível registrar o nome Agent Studio na notificação do Windows.');
+}
 
 /** Cifra baseada no armazenamento seguro do SO (DPAPI no Windows, Keychain no macOS, libsecret no Linux). */
 const safeStorageCipher: SecretCipher = {
@@ -29,6 +48,33 @@ const safeStorageCipher: SecretCipher = {
 let db: AgentStudioDatabase | null = null;
 let runtime: RuntimeService | null = null;
 let mainWindow: BrowserWindow | null = null;
+let lastLoginUrl = '';
+
+/** Só abre o https que o login do Codex ou do Claude imprime. */
+function loginUrl(line: string): string | null {
+  const match = line.match(/https:\/\/[^\s<>"']+/);
+  if (!match) return null;
+  try {
+    const url = new URL(match[0].replace(/[),.;]+$/, ''));
+    if (url.protocol !== 'https:') return null;
+    const host = url.hostname.toLowerCase();
+    const allowed =
+      host === 'auth.openai.com' ||
+      host === 'chatgpt.com' ||
+      host === 'platform.openai.com' ||
+      host === 'openai.com' ||
+      host === 'claude.ai' ||
+      host.endsWith('.claude.ai') ||
+      host === 'claude.com' ||
+      host.endsWith('.claude.com') ||
+      host === 'anthropic.com' ||
+      host.endsWith('.anthropic.com');
+    if (!allowed) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
 
 function broadcast<E extends IpcEventName>(event: E, payload: IpcEvents[E]): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -80,19 +126,55 @@ function createWindow(): BrowserWindow {
 }
 
 async function bootstrap(): Promise<void> {
+  ensureWindowsNotificationName();
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   app.on('web-contents-created', (_e, contents) => hardenWebContents(contents));
 
   const dataDir = app.getPath('userData');
   const databasePath = path.join(dataDir, 'agent-studio.db');
+  mkdirSync(dataDir, { recursive: true });
+  if (app.isPackaged) {
+    resetDatabaseForNewBuild(databasePath, readBuildStamp(path.join(app.getAppPath(), 'build-stamp.json')), path.join(dataDir, 'installer-build.json'));
+  }
   db = AgentStudioDatabase.open({ filename: databasePath, cipher: safeStorageCipher });
+  ensureDefaultSkills(db);
+  ensureDefaultAgents(db);
   const rt = new RuntimeService({
     db,
     onEvent: (event) => broadcast('run.event', event),
-    onRunUpdated: (runId, status) => broadcast('run.updated', { runId, status }),
+    onRunUpdated: (runId, status, moved) => broadcast('run.updated', { runId, status, taskId: moved?.taskId ?? null, columnId: moved?.columnId ?? null }),
+    onDesktopNotice: (notice) => {
+      if (SMOKE_OUT || !Notification.isSupported()) return;
+      try {
+        new Notification({ title: notice.title, body: notice.body }).show();
+      } catch {
+        // A notificação não desfaz a automação.
+      }
+    },
+    onLoginLine: (adapterId, line) => {
+      broadcast('adapter.login', { adapterId, line });
+      const url = loginUrl(line);
+      if (url && url !== lastLoginUrl) {
+        lastLoginUrl = url;
+        void shell.openExternal(url);
+      }
+    },
   });
   runtime = rt;
+  let columnChangeDepth = 0;
+  db.tasks.onColumnChange = (change) => {
+    if (SMOKE_OUT || columnChangeDepth > 8) return;
+    columnChangeDepth += 1;
+    try {
+      if (change.fromColumnId) rt.runColumnChangeAutomations(change.task.id, change.fromColumnId, 'task_left');
+      if (change.toColumnId) rt.runColumnChangeAutomations(change.task.id, change.toColumnId, 'task_entered');
+    } catch {
+      // A automação não desfaz a mudança de coluna.
+    } finally {
+      columnChangeDepth -= 1;
+    }
+  };
   const sync = new TaskSyncService(db, rt.redactor);
   const interrupted = rt.recoverInterrupted();
   if (interrupted.length > 0) console.warn(`[agent-studio] ${interrupted.length} execução(ões) interrompida(s) aguardando decisão do usuário.`);
@@ -115,6 +197,18 @@ async function bootstrap(): Promise<void> {
         const options: Electron.OpenDialogOptions = { properties: ['openDirectory'], title: 'Selecionar pasta do projeto' };
         const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
         return result.canceled ? null : (result.filePaths[0] ?? null);
+      },
+      openPath: async (folder) => {
+        const error = await shell.openPath(folder);
+        if (error) throw new Error(error);
+      },
+      openExternal: async (url) => {
+        const parsed = new URL(url);
+        const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+        if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback)) {
+          throw new Error('Só é possível abrir um endereço https de autorização.');
+        }
+        await shell.openExternal(url);
       },
     },
   });

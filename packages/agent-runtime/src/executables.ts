@@ -16,7 +16,7 @@ export class UnsupportedLauncherError extends Error {
   constructor(file: string) {
     super(
       `Não foi possível executar "${file}" sem shell. Arquivos .cmd/.bat só são suportados quando são shims do npm/pnpm ` +
-        'apontando para um script Node ou .exe. Configure o caminho do executável real nas configurações.',
+        'apontando para um script Node ou .exe. O executável real precisa estar no PATH.',
     );
     this.name = 'UnsupportedLauncherError';
   }

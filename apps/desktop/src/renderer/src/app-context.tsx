@@ -1,7 +1,10 @@
 import { createContext, useContext } from 'react';
-import type { Project } from '@agent-studio/contracts';
+import type { Project, ProjectGroup } from '@agent-studio/contracts';
 
-export type PageId = 'dashboard' | 'projects' | 'tasks' | 'agents' | 'skills' | 'workflows' | 'runs' | 'integrations' | 'settings';
+export type PageId = 'dashboard' | 'board' | 'projects' | 'tasks' | 'agents' | 'skills' | 'mcp' | 'workflows' | 'runs' | 'assistants' | 'integrations' | 'settings';
+
+/** Quadro ou lista na tela do projeto. Vale só nesta sessão. */
+export type BoardView = 'board' | 'list';
 
 export interface NavTarget {
   page: PageId;
@@ -11,11 +14,19 @@ export interface NavTarget {
 
 export interface AppContextValue {
   projects: Project[];
+  groups: ProjectGroup[];
   currentProject: Project | null;
   selectProject(id: string | null): Promise<void>;
   reloadProjects(): Promise<void>;
+  reloadGroups(): Promise<void>;
   navigate(target: NavTarget): void;
   target: NavTarget;
+  /** Padrão oculto. Ligado, a barra volta a listar as seções do projeto. */
+  showProjectTopMenu: boolean;
+  setShowProjectTopMenu(value: boolean): void;
+  boardView: BoardView;
+  setBoardView(view: BoardView): void;
+  pendingApprovals: number;
 }
 
 export const AppContext = createContext<AppContextValue | null>(null);

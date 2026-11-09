@@ -6,6 +6,8 @@ export interface StudioNodeData extends Record<string, unknown> {
   label: string;
   config: Record<string, unknown>;
   issues: ValidationIssue[];
+  /** Nó em execução neste momento. Não entra no grafo salvo. */
+  running?: boolean;
 }
 export type StudioNode = Node<StudioNodeData, 'studio'>;
 export type StudioEdge = Edge;
@@ -17,7 +19,7 @@ export interface ConnectionLike {
 
 export const NODE_META: Record<NodeType, { label: string; description: string; icon: string }> = {
   task_input: { label: 'Entrada da tarefa', description: 'Ponto de partida: dados da tarefa e do projeto.', icon: '⬇' },
-  agent: { label: 'Agente', description: 'Executa um agente configurado (CLI) com um prompt.', icon: '◉' },
+  agent: { label: 'Agente', description: 'Executa um agente configurado com um assistente e um prompt.', icon: '◉' },
   command: { label: 'Comando', description: 'Executa um executável permitido, sem shell.', icon: '›_' },
   condition: { label: 'Condição', description: 'Desvia o fluxo para “sim” ou “não”.', icon: '◇' },
   approval: { label: 'Aprovação', description: 'Pausa até uma decisão humana.', icon: '✋' },

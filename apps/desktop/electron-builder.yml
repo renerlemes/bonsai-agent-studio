@@ -9,19 +9,35 @@ directories:
 files:
   - dist/**/*
   - package.json
+  - build-stamp.json
   - '!**/*.map'
 asar: true
 npmRebuild: false
 # Publicação/auto-update ainda não configurados (ver docs/DISTRIBUTION.md).
 publish: null
 win:
-  target:
-    - target: nsis
-      arch:
-        - x64
+  # Sem arch fixa: `electron-builder --win` usa a da máquina. O workflow passa `--x64 --arm64`.
+  target: nsis
   artifactName: Agent-Studio-Setup-${version}-${arch}.${ext}
   # Assinatura de código ainda não configurada (ver docs/DISTRIBUTION.md).
   signAndEditExecutable: true
+linux:
+  target:
+    - AppImage
+    - deb
+  artifactName: Agent-Studio-${version}-linux-${arch}.${ext}
+  executableName: agent-studio
+  maintainer: Agent Studio
+  category: Development
+mac:
+  target:
+    - dmg
+    - zip
+  artifactName: Agent-Studio-${version}-mac-${arch}.${ext}
+  category: public.app-category.developer-tools
+  # Sem certificado Apple. O workflow também define CSC_IDENTITY_AUTO_DISCOVERY=false.
+  identity: null
+  gatekeeperAssess: false
 nsis:
   oneClick: false
   perMachine: false

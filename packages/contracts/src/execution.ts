@@ -94,7 +94,6 @@ export const WorkflowRunSchema = z.object({
   id: IdSchema,
   workflowId: IdSchema,
   workflowName: z.string(),
-  workflowVersion: z.number().int(),
   graph: WorkflowGraphSchema,
   projectId: IdSchema,
   taskId: IdSchema.nullable(),
@@ -104,6 +103,11 @@ export const WorkflowRunSchema = z.object({
   createdAt: IsoDateSchema,
   startedAt: IsoDateSchema.nullable(),
   finishedAt: IsoDateSchema.nullable(),
+  /**
+   * Status mostrado na interface. Pode divergir do gravado quando o agente
+   * concluiu o processo com sucesso, mas o texto final reporta erro ou aprovação.
+   */
+  displayStatus: RunStatusSchema,
 });
 export type WorkflowRun = z.infer<typeof WorkflowRunSchema>;
 
@@ -129,7 +133,7 @@ export const ApprovalSchema = z.object({
   id: IdSchema,
   runId: IdSchema,
   nodeId: z.string(),
-  kind: z.enum(['workflow_node', 'sensitive_command', 'agent_request']),
+  kind: z.enum(['workflow_node', 'sensitive_command', 'agent_request', 'directory_trust']),
   message: z.string(),
   details: z.record(z.string(), z.unknown()),
   status: ApprovalStatusSchema,
@@ -170,6 +174,26 @@ export const ChangedFileSchema = z.object({
   staged: z.boolean(),
 });
 export type ChangedFile = z.infer<typeof ChangedFileSchema>;
+
+export type AgentReportOutcome = 'ok' | 'error' | 'approval';
+
+const REPORTED_ERROR = /(ocorreu um erro|deu( um)? erro|erro durante a execução|execução falhou|a execução falhou|falha na execução|não foi possível (concluir|executar)|não está disponível nesta sessão|execution failed)/i;
+
+function negated(sample: string, index: number): boolean {
+  return /\bn[aã]o\s*$/i.test(sample.slice(Math.max(0, index - 12), index));
+}
+
+/** Lê o trecho final da resposta do agente. Não interpreta o meio de uma resposta longa. */
+export function classifyAgentReport(text: string): AgentReportOutcome {
+  const sample = text.trim().slice(-800).replace(/\s+/g, ' ');
+  if (!sample) return 'ok';
+  const approvalRequest = /(precis\w*|necessit\w*|aguard\w*|solicit\w*|pede|pedindo|pedido|waiting|needs?|required).{0,60}aprova/gi;
+  for (const match of sample.matchAll(approvalRequest)) {
+    if (match.index != null && !negated(sample, match.index)) return 'approval';
+  }
+  if (REPORTED_ERROR.test(sample)) return 'error';
+  return 'ok';
+}
 
 export const AuditEntrySchema = z.object({
   id: z.number().int(),

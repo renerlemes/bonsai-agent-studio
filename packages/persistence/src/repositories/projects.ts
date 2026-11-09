@@ -10,6 +10,7 @@ import {
   type UpdateProjectInput,
 } from '@agent-studio/contracts';
 import { ConflictError, NotFoundError, json, nowIso, strOrNull, type Row, type Sql } from '../sql';
+import { ensureBoardColumns } from './columns';
 
 function toProject(r: Row): Project {
   return {
@@ -17,6 +18,7 @@ function toProject(r: Row): Project {
     name: String(r.name),
     path: String(r.path),
     description: String(r.description ?? ''),
+    groupId: strOrNull(r.group_id),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
     lastOpenedAt: strOrNull(r.last_opened_at),
@@ -49,28 +51,41 @@ export class ProjectsRepository {
     if (this.sql.get('SELECT id FROM projects WHERE path = ?', normalized)) {
       throw new ConflictError(`Já existe um projeto para a pasta ${normalized}`);
     }
+    const groupId = data.groupId ?? null;
+    this.assertGroup(groupId);
     const id = randomUUID();
     const now = nowIso();
     this.sql.run(
-      'INSERT INTO projects (id, name, path, description, created_at, updated_at, last_opened_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO projects (id, name, path, description, group_id, created_at, updated_at, last_opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       id,
       data.name,
       normalized,
       data.description ?? '',
+      groupId,
       now,
       now,
       now,
     );
+    ensureBoardColumns(this.sql, id);
     return this.get(id);
+  }
+
+  private assertGroup(groupId: string | null): void {
+    if (groupId && !this.sql.get('SELECT id FROM project_groups WHERE id = ?', groupId)) {
+      throw new NotFoundError('Grupo', groupId);
+    }
   }
 
   update(input: UpdateProjectInput): Project {
     const data = UpdateProjectInputSchema.parse(input);
     const current = this.get(data.id);
+    const groupId = data.groupId === undefined ? current.groupId : data.groupId;
+    this.assertGroup(groupId);
     this.sql.run(
-      'UPDATE projects SET name = ?, description = ?, updated_at = ? WHERE id = ?',
+      'UPDATE projects SET name = ?, description = ?, group_id = ?, updated_at = ? WHERE id = ?',
       data.name ?? current.name,
       data.description ?? current.description,
+      groupId,
       nowIso(),
       data.id,
     );

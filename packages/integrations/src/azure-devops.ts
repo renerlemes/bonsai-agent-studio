@@ -23,7 +23,6 @@ const FIELDS = [
   'System.TeamProject',
   'System.ChangedDate',
   'System.WorkItemType',
-  'Microsoft.VSTS.Common.Priority',
   'Microsoft.VSTS.Common.AcceptanceCriteria',
 ];
 
@@ -86,7 +85,6 @@ export const azureDevOpsProvider: TaskProvider = {
           title: asStr(f['System.Title']) ?? '(sem título)',
           description: htmlToText(asStr(f['System.Description'])),
           state: asStr(f['System.State']),
-          priority: f['Microsoft.VSTS.Common.Priority'] !== undefined ? String(f['Microsoft.VSTS.Common.Priority']) : null,
           assignee: asStr(asObj(f['System.AssignedTo']).displayName) ?? asStr(f['System.AssignedTo']),
           labels: (asStr(f['System.Tags']) ?? '')
             .split(';')

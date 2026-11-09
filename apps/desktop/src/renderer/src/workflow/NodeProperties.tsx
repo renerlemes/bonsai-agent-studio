@@ -1,5 +1,5 @@
 import type { AgentDefinition, ConditionOperator } from '@agent-studio/contracts';
-import { Button, Field, InfoBanner } from '../ui';
+import { EmptySelectOption, Field, InfoBanner } from '../ui';
 import { NODE_META, type StudioNode } from './graph';
 
 const OPERATORS: { id: ConditionOperator; label: string }[] = [
@@ -23,7 +23,6 @@ interface Props {
   node: StudioNode;
   agents: AgentDefinition[];
   onChange(patch: { label?: string; config?: Record<string, unknown> }): void;
-  onDelete(): void;
 }
 
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
@@ -33,24 +32,23 @@ const retryOf = (c: Record<string, unknown>) => {
   return { maxRetries: num(r.maxRetries, 0), backoffMs: num(r.backoffMs, 1000) };
 };
 
-export function NodeProperties({ node, agents, onChange, onDelete }: Props) {
+export function NodeProperties({ node, agents, onChange }: Props) {
   const { nodeType, config: c, label } = node.data;
   const set = (patch: Record<string, unknown>) => onChange({ config: { ...c, ...patch } });
   const retry = retryOf(c);
 
   return (
     <div className="stack">
-      <div className="row between">
+      <div className="wf-node-intro">
         <h3>{NODE_META[nodeType].label}</h3>
-        <span className="mono small muted">{node.id}</span>
+        <p className="muted small">{NODE_META[nodeType].description}</p>
       </div>
-      <p className="muted small">{NODE_META[nodeType].description}</p>
       <Field label="Rótulo">
         <input value={label} onChange={(e) => onChange({ label: e.target.value })} maxLength={120} />
       </Field>
 
       {nodeType === 'task_input' ? (
-        <fieldset className="checks">
+        <fieldset className="checks checks-col">
           <legend className="field-label">Campos obrigatórios da tarefa</legend>
           {REQUIRED_FIELDS.map((f) => {
             const list = Array.isArray(c.requiredFields) ? (c.requiredFields as string[]) : [];
@@ -66,19 +64,21 @@ export function NodeProperties({ node, agents, onChange, onDelete }: Props) {
 
       {nodeType === 'agent' ? (
         <>
-          <Field label="Agente">
-            <select value={str(c.agentId)} onChange={(e) => set({ agentId: e.target.value })}>
-              <option value="">— selecione —</option>
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} ({a.adapterId})
+          <Field label="Agente" required>
+            <select className="wf-agent-select" value={agents.some((agent) => agent.id === str(c.agentId)) ? str(c.agentId) : ''} onChange={(e) => set({ agentId: e.target.value })}>
+              <EmptySelectOption empty={agents.length === 0} />
+              {agents.length > 0 ? <option value=""></option> : null}
+              {agents.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {agent.name}
                 </option>
               ))}
             </select>
           </Field>
-          {agents.length === 0 ? <InfoBanner tone="warn">Nenhum agente cadastrado. Crie um em Agentes.</InfoBanner> : null}
+          {agents.length === 0 ? <InfoBanner tone="warn">Nenhum agente cadastrado neste projeto. Crie um em Agentes.</InfoBanner> : null}
           <Field
             label="Prompt"
+            required
             hint={
               <>
                 Variáveis: <span className="mono">{'{{task.title}}'}</span>, <span className="mono">{'{{task.description}}'}</span>,{' '}
@@ -102,7 +102,7 @@ export function NodeProperties({ node, agents, onChange, onDelete }: Props) {
       {nodeType === 'command' ? (
         <>
           <InfoBanner>Executado sem shell. O executável precisa estar na lista de permitidos e o diretório fica restrito ao projeto.</InfoBanner>
-          <Field label="Executável">
+          <Field label="Executável" required>
             <input className="mono" value={str(c.executable)} onChange={(e) => set({ executable: e.target.value.trim() })} placeholder="ex.: pnpm" />
           </Field>
           <Field label="Argumentos" hint="Um por linha (cada linha vira um argumento literal).">
@@ -158,7 +158,7 @@ export function NodeProperties({ node, agents, onChange, onDelete }: Props) {
 
       {nodeType === 'condition' ? (
         <>
-          <Field label="Valor (caminho no contexto)" hint="ex.: nodes.build.output.exitCode, task.labels, nodes.revisor.output.text">
+          <Field label="Valor (caminho no contexto)" required hint="ex.: nodes.build.output.exitCode, task.labels, nodes.revisor.output.text">
             <input className="mono" value={str(c.left)} onChange={(e) => set({ left: e.target.value })} />
           </Field>
           <Field label="Operador">
@@ -206,11 +206,6 @@ export function NodeProperties({ node, agents, onChange, onDelete }: Props) {
           ))}
         </ul>
       ) : null}
-      <div>
-        <Button variant="danger" onClick={onDelete}>
-          Remover nó
-        </Button>
-      </div>
     </div>
   );
 }

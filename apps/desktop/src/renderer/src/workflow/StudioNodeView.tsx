@@ -1,5 +1,11 @@
+import { createContext, useContext } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { NODE_META, type StudioNode } from './graph';
+
+export const DeleteNodeContext = createContext<{ editing: boolean; deleteNode(id: string): void }>({
+  editing: false,
+  deleteNode: () => {},
+});
 
 function summary(data: StudioNode['data']): string {
   const c = data.config;
@@ -18,13 +24,29 @@ function summary(data: StudioNode['data']): string {
   }
 }
 
-export function StudioNodeView({ data, selected }: NodeProps<StudioNode>) {
+export function StudioNodeView({ id, data, selected }: NodeProps<StudioNode>) {
+  const { editing, deleteNode } = useContext(DeleteNodeContext);
   const meta = NODE_META[data.nodeType];
   const errors = data.issues.filter((i) => i.severity === 'error').length;
   const warnings = data.issues.length - errors;
   return (
-    <div className={`wf-node wf-${data.nodeType} ${selected ? 'selected' : ''} ${errors ? 'has-error' : warnings ? 'has-warning' : ''}`} title={data.issues.map((i) => i.message).join('\n')}>
+    <div className={`wf-node wf-${data.nodeType} ${selected ? 'selected' : ''} ${data.running ? 'is-running' : ''} ${errors ? 'has-error' : warnings ? 'has-warning' : ''}`} title={data.issues.map((i) => i.message).join('\n')}>
       {data.nodeType !== 'task_input' ? <Handle type="target" position={Position.Left} /> : null}
+      {editing ? (
+        <button
+          type="button"
+          className="task-icon danger wf-node-delete nodrag nopan"
+          aria-label="Excluir nó"
+          title="Excluir"
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            deleteNode(id);
+          }}
+        >
+          <TrashIcon />
+        </button>
+      ) : null}
       <div className="wf-node-head">
         <span className="wf-icon">{meta.icon}</span>
         <span className="wf-title ellipsis">{data.label || meta.label}</span>
@@ -46,5 +68,13 @@ export function StudioNodeView({ data, selected }: NodeProps<StudioNode>) {
         <Handle type="source" position={Position.Right} />
       ) : null}
     </div>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

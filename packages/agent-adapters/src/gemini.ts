@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@agent-studio/contracts';
-import { obj, safeJson, str, type AgentAdapter, type AgentEvent, type RunSummary } from './types';
+import { obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent, type RunSummary } from './types';
 
 /**
  * Gemini CLI — modo headless.
@@ -41,8 +41,12 @@ export const geminiAdapter: AgentAdapter = {
   authCheck: null,
   installGuidance: ['Instale o Gemini CLI seguindo https://github.com/google-gemini/gemini-cli (ex.: `npm install -g @google/gemini-cli`).'],
   authGuidance: ['Execute `gemini` em um terminal e conclua a autenticação (conta Google ou GEMINI_API_KEY).'],
+  npmPackage: '@google/gemini-cli',
+  nativeInstall: null,
+  loginArgs: null,
 
   buildInvocation(req) {
+    rejectUnsupportedMcp(this.displayName, req.mcpServers);
     const args = ['--output-format', 'stream-json', '--approval-mode', APPROVAL_MODE[req.permission]];
     if (req.model) args.push('--model', req.model);
     return { args, stdin: req.prompt, env: {}, envAllow: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] };

@@ -1,0 +1,14 @@
+---
+description: Ao terminar um pedido, não rodar testes e responder só com um resumo curto
+alwaysApply: true
+---
+
+# Encerramento de cada pedido
+
+Ao concluir uma instrução do usuário:
+
+- Não rode `pnpm test`, `pnpm typecheck`, `pnpm build` nem o smoke, salvo se o usuário pedir essa verificação.
+- Não alongue a resposta com plano, lista de arquivos ou relato do que foi testado.
+- Informe apenas um resumo curto do que foi feito.
+
+Exemplo: "O botão Importar Tarefas ficou oculto. Adicionar Tarefa continua no menu."

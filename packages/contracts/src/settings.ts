@@ -24,7 +24,9 @@ export type SecurityPolicy = z.infer<typeof SecurityPolicySchema>;
 
 export const GlobalSettingsSchema = z.object({
   schemaVersion: z.literal(1).default(1),
-  theme: z.enum(['dark', 'light']).default('dark'),
+  theme: z.enum(['dark', 'light', 'system']).default('dark'),
+  /** Com um projeto selecionado, a barra lista as seções. Desmarcado, ficam o Dashboard e o título. */
+  showProjectTopMenu: z.boolean().default(false),
   security: SecurityPolicySchema.default(SecurityPolicySchema.parse({})),
   defaultAdapterId: z.string().default('codex-cli'),
   /** Caminhos explícitos de executáveis por adapter (opcional). */

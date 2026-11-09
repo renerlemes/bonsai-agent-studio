@@ -10,7 +10,6 @@ export const SKILL_TEMPLATES: Record<string, Omit<SaveSkillInput, 'scope' | 'pro
   'code-review': {
     name: 'Revisão de código',
     description: 'Checklist de revisão aplicado antes de concluir uma alteração.',
-    tags: ['qualidade'],
     contentMd: [
       '# Revisão de código',
       '',
@@ -95,27 +94,39 @@ export const WORKFLOW_TEMPLATES: Record<string, WorkflowExport & { agentTemplate
 };
 
 export function listTemplates(): TemplateInfo[] {
-  return [
-    ...Object.entries(WORKFLOW_TEMPLATES).map(([id, t]) => ({ id, kind: 'workflow' as const, name: t.name, description: t.description })),
-    ...Object.entries(AGENT_TEMPLATES).map(([id, t]) => ({ id, kind: 'agent' as const, name: t.name, description: t.role ?? '' })),
-    ...Object.entries(SKILL_TEMPLATES).map(([id, t]) => ({ id, kind: 'skill' as const, name: t.name, description: t.description ?? '' })),
-  ];
+  return [...Object.entries(WORKFLOW_TEMPLATES).map(([id, t]) => ({ id, kind: 'workflow' as const, name: t.name, description: t.description }))];
 }
 
 function installSkill(db: AgentStudioDatabase, id: string): string {
   const t = SKILL_TEMPLATES[id];
   if (!t) throw new Error(`Template de skill desconhecido: ${id}`);
-  const existing = db.skills.list().find((s) => s.name === t.name && s.scope === 'global');
-  return existing?.id ?? db.skills.save({ ...t, scope: 'global', projectId: null }).id;
+  const byId = db.skills.find(id);
+  if (byId) return byId.id;
+  const byName = db.skills.list().find((s) => s.name === t.name && s.scope === 'global');
+  if (byName) return byName.id;
+  return db.skills.save({ ...t, id, scope: 'global', projectId: null }).id;
 }
 
 function installAgent(db: AgentStudioDatabase, id: string): string {
   const t = AGENT_TEMPLATES[id];
   if (!t) throw new Error(`Template de agente desconhecido: ${id}`);
-  const existing = db.agents.list().find((a) => a.name === t.name);
-  if (existing) return existing.id;
+  const byId = db.agents.find(id);
+  if (byId) return byId.id;
+  const byName = db.agents.list().find((agent) => agent.projectId === null && agent.name === t.name);
+  if (byName) return byName.id;
   const { skillTemplates, ...agent } = t;
-  return db.agents.save({ ...agent, skillIds: skillTemplates.map((s) => installSkill(db, s)) }).id;
+  return db.agents.save({ ...agent, id, skillIds: skillTemplates.map((skill) => installSkill(db, skill)) }).id;
+}
+
+/** Garante as skills globais de partida. Não altera uma skill já existente com o mesmo id ou nome. */
+export function ensureDefaultSkills(db: AgentStudioDatabase): void {
+  for (const id of Object.keys(SKILL_TEMPLATES)) installSkill(db, id);
+}
+
+/** Garante os agentes globais de partida. Não altera um agente já existente com o mesmo id ou nome. */
+export function ensureDefaultAgents(db: AgentStudioDatabase): void {
+  ensureDefaultSkills(db);
+  for (const id of Object.keys(AGENT_TEMPLATES)) installAgent(db, id);
 }
 
 /** Instala um template (e suas dependências) e retorna o ID criado. */
@@ -124,7 +135,15 @@ export function installTemplate(db: AgentStudioDatabase, kind: TemplateInfo['kin
   if (kind === 'agent') return { id: installAgent(db, id) };
   const t = WORKFLOW_TEMPLATES[id];
   if (!t) throw new Error(`Template de workflow desconhecido: ${id}`);
-  const agentIds = Object.fromEntries(Object.entries(t.agentTemplates).map(([nodeId, tpl]) => [nodeId, installAgent(db, tpl)]));
+  ensureDefaultAgents(db);
+  const agents = db.agents.list().filter((agent) => agent.projectId === null);
+  const agentIds = Object.fromEntries(
+    Object.entries(t.agentTemplates).map(([nodeId, templateId]) => {
+      const template = AGENT_TEMPLATES[templateId];
+      const listed = agents.find((agent) => agent.id === templateId) ?? agents.find((agent) => agent.name === template?.name);
+      return [nodeId, listed?.id ?? installAgent(db, templateId)];
+    }),
+  );
   const graph = {
     ...t.graph,
     nodes: t.graph.nodes.map((n) => (agentIds[n.id] ? { ...n, config: { ...n.config, agentId: agentIds[n.id] } } : n)),

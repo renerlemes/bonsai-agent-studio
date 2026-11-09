@@ -17,6 +17,9 @@ export class AgentsRepository {
       .all<{ skill_id: string }>('SELECT skill_id FROM agent_skills WHERE agent_id = ? ORDER BY position', id)
       .map((s) => s.skill_id);
     const toolIds = this.sql.all<{ tool_id: string }>('SELECT tool_id FROM agent_tools WHERE agent_id = ? ORDER BY tool_id', id).map((t) => t.tool_id);
+    const mcpIds = this.sql
+      .all<{ mcp_id: string }>('SELECT mcp_id FROM agent_mcps WHERE agent_id = ? ORDER BY position', id)
+      .map((row) => row.mcp_id);
     return {
       id,
       name: String(r.name),
@@ -26,6 +29,7 @@ export class AgentsRepository {
       model: String(r.model ?? ''),
       adapterId: String(r.adapter_id),
       skillIds,
+      mcpIds,
       toolIds,
       limits: AgentLimitsSchema.parse(json(r.limits_json, {})),
       permissions: AgentPermissionPolicySchema.parse(json(r.permissions_json, {})),
@@ -96,6 +100,10 @@ export class AgentsRepository {
       this.sql.run('DELETE FROM agent_skills WHERE agent_id = ?', id);
       [...new Set(data.skillIds)].forEach((skillId, position) => {
         this.sql.run('INSERT INTO agent_skills (agent_id, skill_id, position) VALUES (?, ?, ?)', id, skillId, position);
+      });
+      this.sql.run('DELETE FROM agent_mcps WHERE agent_id = ?', id);
+      [...new Set(data.mcpIds)].forEach((mcpId, position) => {
+        this.sql.run('INSERT INTO agent_mcps (agent_id, mcp_id, position) VALUES (?, ?, ?)', id, mcpId, position);
       });
       this.sql.run('DELETE FROM agent_tools WHERE agent_id = ?', id);
       for (const toolId of new Set(data.toolIds)) {

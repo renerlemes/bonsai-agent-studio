@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { TERMINAL_RUN_STATUSES, WorkflowExportSchema, type RunEvent, type RunStatus } from '@agent-studio/contracts';
-import { RuntimeService } from '@agent-studio/orchestrator';
+import { RuntimeService, ensureDefaultAgents, ensureDefaultSkills } from '@agent-studio/orchestrator';
 import { AgentStudioDatabase } from '@agent-studio/persistence';
 import { validateWorkflow } from '@agent-studio/workflow-engine';
 
@@ -122,6 +122,10 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     return 1;
   }
   const db = AgentStudioDatabase.open({ filename: command === 'status' ? ':memory:' : dbPath, cipher: null });
+  if (command !== 'status') {
+    ensureDefaultSkills(db);
+    ensureDefaultAgents(db);
+  }
   const listeners: RuntimeListeners = { onEvent: () => undefined, onRunUpdated: () => undefined };
   const runtime = new RuntimeService({
     db,
@@ -148,13 +152,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       }
       case 'workflows': {
         const list = db.workflows.list();
-        print(list, () => (list.length ? list.forEach((w) => io.out(`${w.id}  ${w.name} (v${w.currentVersion})`)) : io.out('Nenhum workflow.')));
+        print(list, () => (list.length ? list.forEach((w) => io.out(`${w.id}  ${w.name}`)) : io.out('Nenhum workflow.')));
         return 0;
       }
       case 'runs': {
         const limit = Math.min(500, Math.max(1, Number(values.limit ?? 20) || 20));
         const list = db.runs.list(limit);
-        print(list, () => (list.length ? list.forEach((r) => io.out(`${r.id}  ${r.status.padEnd(16)} ${r.workflowName} v${r.workflowVersion}  ${r.createdAt}`)) : io.out('Nenhuma execução.')));
+        print(list, () => (list.length ? list.forEach((r) => io.out(`${r.id}  ${r.status.padEnd(16)} ${r.workflowName}  ${r.createdAt}`)) : io.out('Nenhuma execução.')));
         return 0;
       }
       case 'run':

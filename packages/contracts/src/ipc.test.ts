@@ -23,6 +23,7 @@ describe('configurações e estados', () => {
     expect(s.security.redactSecretsInLogs).toBe(true);
     expect(s.security.maxAgentPermission).toBe('workspace_write');
     expect(s.theme).toBe('dark');
+    expect(s.showProjectTopMenu).toBe(false);
   });
 
   it('estados terminais não têm transições de saída', () => {

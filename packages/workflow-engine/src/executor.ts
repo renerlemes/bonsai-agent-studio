@@ -161,6 +161,7 @@ export class WorkflowExecutor {
   private readonly incoming = new Map<string, WorkflowEdge[]>();
   private readonly inFlight = new Set<string>();
   private readonly approvalWaiters = new Map<string, (d: { approved: boolean; comment: string | null }) => void>();
+  private readonly attemptTimeouts = new Map<string, { handle: ReturnType<typeof setTimeout> | null; startedAt: number; remainingMs: number; fire: () => void }>();
   private readonly abort = new AbortController();
   private readonly now: () => string;
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -445,7 +446,7 @@ export class WorkflowExecutor {
     const attemptAbort = new AbortController();
     const onRunAbort = () => attemptAbort.abort(this.abort.signal.reason);
     this.abort.signal.addEventListener('abort', onRunAbort, { once: true });
-    const timer = timeoutMs !== null ? setTimeout(() => attemptAbort.abort(new TimeoutSignal()), timeoutMs) : null;
+    this.armAttemptTimeout(rt.node.id, timeoutMs, () => attemptAbort.abort(new TimeoutSignal()));
 
     this.setNodeStatus(rt, 'STARTING', { startedAt: this.now(), finishedAt: null, error: null });
     this.setNodeStatus(rt, 'RUNNING');
@@ -492,9 +493,40 @@ export class WorkflowExecutor {
       });
       return { retryable: e ? e.retryable : true };
     } finally {
-      if (timer) clearTimeout(timer);
+      this.disarmAttemptTimeout(rt.node.id);
       this.abort.signal.removeEventListener('abort', onRunAbort);
     }
+  }
+
+  /** O tempo do nó para enquanto a execução espera uma decisão. */
+  private armAttemptTimeout(nodeId: string, timeoutMs: number | null, fire: () => void): void {
+    this.disarmAttemptTimeout(nodeId);
+    if (timeoutMs === null) return;
+    const entry = { handle: null as ReturnType<typeof setTimeout> | null, startedAt: Date.now(), remainingMs: timeoutMs, fire };
+    entry.handle = setTimeout(fire, timeoutMs);
+    this.attemptTimeouts.set(nodeId, entry);
+  }
+
+  private pauseAttemptTimeout(nodeId: string): void {
+    const timer = this.attemptTimeouts.get(nodeId);
+    if (!timer?.handle) return;
+    clearTimeout(timer.handle);
+    timer.handle = null;
+    timer.remainingMs = Math.max(0, timer.remainingMs - (Date.now() - timer.startedAt));
+  }
+
+  private resumeAttemptTimeout(nodeId: string): void {
+    const timer = this.attemptTimeouts.get(nodeId);
+    if (!timer || timer.handle) return;
+    timer.startedAt = Date.now();
+    timer.handle = setTimeout(timer.fire, timer.remainingMs);
+  }
+
+  private disarmAttemptTimeout(nodeId: string): void {
+    const timer = this.attemptTimeouts.get(nodeId);
+    if (!timer) return;
+    if (timer.handle) clearTimeout(timer.handle);
+    this.attemptTimeouts.delete(nodeId);
   }
 
   private buildContext(rt: NodeRuntime, signal: AbortSignal): NodeHandlerContext {
@@ -526,7 +558,8 @@ export class WorkflowExecutor {
     }
     const id = approvalId;
     if (rt.machine.canTransition('WAITING_APPROVAL')) this.setNodeStatus(rt, 'WAITING_APPROVAL');
-    return new Promise((resolve, reject) => {
+    this.pauseAttemptTimeout(rt.node.id);
+    return new Promise<{ approved: boolean; comment: string | null }>((resolve, reject) => {
       const onAbort = () => {
         this.approvalWaiters.delete(id);
         reject(signal.reason);
@@ -538,6 +571,8 @@ export class WorkflowExecutor {
         if (rt.machine.state === 'WAITING_APPROVAL') this.setNodeStatus(rt, 'RUNNING');
         resolve(d);
       });
+    }).finally(() => {
+      if (!signal.aborted) this.resumeAttemptTimeout(rt.node.id);
     });
   }
 

@@ -11,8 +11,6 @@ async function gql(ctx: ProviderContext, query: string, variables: Record<string
   return asObj(body.data);
 }
 
-const PRIORITY = ['Sem prioridade', 'Urgente', 'Alta', 'Média', 'Baixa'];
-
 export const linearProvider: TaskProvider = {
   id: 'linear',
   displayName: 'Linear',
@@ -47,7 +45,7 @@ export const linearProvider: TaskProvider = {
       `query Issues($first: Int!, $filter: IssueFilter) {
         issues(first: $first, filter: $filter, orderBy: updatedAt) {
           nodes {
-            id identifier title description url priority updatedAt
+            id identifier title description url updatedAt
             state { name type }
             assignee { name }
             labels { nodes { name } }
@@ -59,7 +57,6 @@ export const linearProvider: TaskProvider = {
     );
     return asArr(asObj(data.issues).nodes).map((n) => {
       const i = asObj(n);
-      const priority = typeof i.priority === 'number' ? (PRIORITY[i.priority] ?? String(i.priority)) : null;
       return {
         raw: i,
         task: {
@@ -68,7 +65,6 @@ export const linearProvider: TaskProvider = {
           title: asStr(i.title) ?? '(sem título)',
           description: asStr(i.description) ?? '',
           state: asStr(asObj(i.state).name),
-          priority,
           assignee: asStr(asObj(i.assignee).name),
           labels: asArr(asObj(i.labels).nodes).map((l) => asStr(asObj(l).name) ?? '').filter(Boolean),
           projectExternalId: asStr(asObj(i.team).id),

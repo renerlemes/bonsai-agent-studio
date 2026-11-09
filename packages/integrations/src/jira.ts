@@ -60,7 +60,7 @@ export const jiraProvider: TaskProvider = {
       await requestJson(ctx, `${base}/rest/api/3/search/jql`, {
         method: 'POST',
         headers: headers(ctx),
-        body: JSON.stringify({ jql, maxResults: opts.limit, fields: ['summary', 'description', 'status', 'priority', 'assignee', 'labels', 'project', 'updated'] }),
+        body: JSON.stringify({ jql, maxResults: opts.limit, fields: ['summary', 'description', 'status', 'assignee', 'labels', 'project', 'updated'] }),
       }),
     );
     return asArr(data.issues).map((v) => {
@@ -75,7 +75,6 @@ export const jiraProvider: TaskProvider = {
           title: asStr(f.summary) ?? '(sem título)',
           description: adfToText(f.description).trim(),
           state: asStr(asObj(f.status).name),
-          priority: asStr(asObj(f.priority).name),
           assignee: asStr(asObj(f.assignee).displayName),
           labels: asArr(f.labels).map((l) => asStr(l) ?? '').filter(Boolean),
           projectExternalId: asStr(asObj(f.project).id),

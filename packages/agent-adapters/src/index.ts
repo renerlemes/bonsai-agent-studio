@@ -1,5 +1,5 @@
 import { claudeAdapter } from './claude';
-import { codexAdapter } from './codex';
+import { codexAdapter, codexRejectedUntrustedDirectory } from './codex';
 import { geminiAdapter } from './gemini';
 import { opencodeAdapter } from './opencode';
 import type { AgentAdapter } from './types';
@@ -7,7 +7,7 @@ import type { AgentAdapter } from './types';
 export * from './types';
 export * from './runner';
 export * from './prompt';
-export { codexAdapter, claudeAdapter, geminiAdapter, opencodeAdapter };
+export { codexAdapter, claudeAdapter, geminiAdapter, opencodeAdapter, codexRejectedUntrustedDirectory };
 
 /** Ordem de prioridade definida no roadmap. */
 export const ADAPTERS: readonly AgentAdapter[] = [codexAdapter, claudeAdapter, geminiAdapter, opencodeAdapter];

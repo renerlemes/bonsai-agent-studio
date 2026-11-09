@@ -4,10 +4,10 @@ Regras permanentes para qualquer pessoa ou agente que trabalhe neste repositóri
 
 ## Forma de trabalho
 
-1. Implemente, execute, teste, corrija e avance. Não entregue apenas planos.
-2. Não afirme que uma funcionalidade está pronta sem executá-la ou testá-la adequadamente. Registre o que foi testado em `docs/PROGRESS.md`.
+1. Implemente, corrija e avance. Não entregue apenas planos.
+2. Não afirme que a suíte passou se ela não foi executada. Registre em `docs/PROGRESS.md` só o que foi de fato testado.
 3. Mantenha `docs/ROADMAP.md`, `docs/PROGRESS.md` e `docs/ARCHITECTURE.md` atualizados com o estado real.
-4. Antes de concluir uma mudança: `pnpm typecheck` e `pnpm test` devem passar. Mudanças no app desktop: rode também `pnpm build` e `pnpm --filter @agent-studio/desktop smoke`.
+4. Ao terminar um pedido, não rode `pnpm test`, `pnpm typecheck`, `pnpm build` nem o smoke, salvo pedido explícito. A resposta final é um resumo curto do que foi feito.
 5. Não invente comandos, parâmetros ou protocolos de CLIs/APIs. Consulte a documentação oficial e cite o link no adapter (`docsUrl`). Marque `verifiedWithRealCli`/`verifiedAgainstRealApi` como `true` somente após validar com a ferramenta real.
 6. Não use dados fictícios como se fossem reais. Dublês de teste (ex.: `packages/testing/fixtures/fake-codex.mjs`) devem ser identificados como tais e usados apenas em testes.
 7. Não deixe botões que aparentem funcionar sem implementar sua ação. Funcionalidade ausente deve aparecer como indisponível ou explicada na interface.

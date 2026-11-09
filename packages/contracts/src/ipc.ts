@@ -4,12 +4,21 @@ import {
   CreateProjectInputSchema,
   IdSchema,
   Project,
+  ProjectGroup,
   RepositoryInfo,
+  SaveProjectGroupInputSchema,
   SaveAgentInputSchema,
   SaveSkillInputSchema,
+  SaveMcpInputSchema,
+  McpTestInputSchema,
+  McpTestResult,
+  McpAuthorizeInputSchema,
+  McpAuthorizeResult,
   SaveTaskInputSchema,
   SkillDefinition,
-  SkillVersion,
+  McpServer,
+  BoardColumn,
+  UpdateBoardColumnInputSchema,
   Task,
   TaskFilterSchema,
   UpdateProjectInputSchema,
@@ -42,7 +51,6 @@ import {
   WorkflowExport,
   WorkflowExportSchema,
   WorkflowGraphSchema,
-  WorkflowVersionSummary,
 } from './workflow';
 
 const ById = z.object({ id: IdSchema });
@@ -76,8 +84,10 @@ export interface DashboardSummary {
  */
 export const ipcContract = {
   'app.info': Empty,
+  'app.openDataFolder': Empty,
   'dialog.pickFolder': Empty,
   'dashboard.summary': Empty,
+  'database.clear': Empty,
 
   'settings.get': Empty,
   'settings.save': GlobalSettingsSchema,
@@ -87,6 +97,7 @@ export const ipcContract = {
   'projects.update': UpdateProjectInputSchema,
   'projects.delete': ById,
   'projects.open': ById,
+  'projects.openFolder': ById,
   'projects.repositories': ById,
   'projects.getSettings': ById,
   'projects.saveSettings': z.object({ id: IdSchema, settings: ProjectSettingsSchema }),
@@ -95,6 +106,9 @@ export const ipcContract = {
   'projects.acceptFile': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
   'projects.rejectFile': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
   'projects.audit': z.object({ id: IdSchema, limit: z.number().int().min(1).max(500).default(50) }),
+  'groups.list': Empty,
+  'groups.save': SaveProjectGroupInputSchema,
+  'groups.delete': ById,
 
   'agents.list': z.object({ projectId: IdSchema.optional() }).default({}),
   'agents.save': SaveAgentInputSchema,
@@ -104,14 +118,18 @@ export const ipcContract = {
   'skills.list': z.object({ projectId: IdSchema.optional() }).default({}),
   'skills.save': SaveSkillInputSchema,
   'skills.delete': ById,
-  'skills.versions': ById,
+
+  'mcps.list': z.object({ projectId: IdSchema.optional() }).default({}),
+  'mcps.save': SaveMcpInputSchema,
+  'mcps.delete': ById,
+  'mcps.test': McpTestInputSchema,
+  'mcps.authorize': McpAuthorizeInputSchema,
 
   'workflows.list': Empty,
-  'workflows.get': z.object({ id: IdSchema, version: z.number().int().optional() }),
+  'workflows.get': ById,
   'workflows.save': SaveWorkflowInputSchema,
   'workflows.delete': ById,
   'workflows.validate': z.object({ graph: WorkflowGraphSchema }),
-  'workflows.versions': ById,
   'workflows.export': ById,
   'workflows.import': z.object({ data: WorkflowExportSchema, projectId: IdSchema.nullable().default(null) }),
 
@@ -119,6 +137,11 @@ export const ipcContract = {
   'tasks.save': SaveTaskInputSchema,
   'tasks.delete': ById,
   'tasks.link': z.object({ id: IdSchema, projectId: IdSchema.nullable(), workflowId: IdSchema.nullable() }),
+  'columns.list': z.object({ projectId: IdSchema }),
+  'columns.create': z.object({ projectId: IdSchema, name: z.string().trim().min(1).max(80) }),
+  'columns.update': UpdateBoardColumnInputSchema,
+  'columns.delete': ById,
+  'columns.reorder': z.object({ projectId: IdSchema, ids: z.array(IdSchema).min(1).max(50) }),
 
   'runs.list': z.object({ limit: z.number().int().min(1).max(500).default(100) }).default({ limit: 100 }),
   'runs.get': ById,
@@ -126,10 +149,14 @@ export const ipcContract = {
   'runs.start': StartRunInputSchema,
   'runs.cancel': ById,
   'runs.resume': ById,
+  'runs.clear': z.object({ projectId: IdSchema }),
   'approvals.pending': Empty,
   'approvals.resolve': ResolveApprovalInputSchema,
 
   'adapters.status': z.object({ refresh: z.boolean().default(false) }).default({ refresh: false }),
+  'adapters.install': z.object({ adapterId: z.string().trim().min(1).max(80) }),
+  'adapters.remove': z.object({ adapterId: z.string().trim().min(1).max(80) }),
+  'adapters.login': z.object({ adapterId: z.string().trim().min(1).max(80) }),
 
   'integrations.providers': Empty,
   'integrations.list': Empty,
@@ -165,8 +192,10 @@ export type IpcParsedInput<C extends IpcChannel> = z.output<(typeof ipcContract)
 
 export interface IpcOutputs {
   'app.info': AppInfo;
+  'app.openDataFolder': { opened: true };
   'dialog.pickFolder': string | null;
   'dashboard.summary': DashboardSummary;
+  'database.clear': { cleared: true };
   'settings.get': GlobalSettings;
   'settings.save': GlobalSettings;
   'projects.list': Project[];
@@ -174,6 +203,7 @@ export interface IpcOutputs {
   'projects.update': Project;
   'projects.delete': { deleted: boolean };
   'projects.open': Project;
+  'projects.openFolder': { opened: true };
   'projects.repositories': RepositoryInfo[];
   'projects.getSettings': ProjectSettings;
   'projects.saveSettings': ProjectSettings;
@@ -182,6 +212,9 @@ export interface IpcOutputs {
   'projects.acceptFile': { path: string };
   'projects.rejectFile': { path: string };
   'projects.audit': AuditEntry[];
+  'groups.list': ProjectGroup[];
+  'groups.save': ProjectGroup;
+  'groups.delete': { deleted: boolean };
   'agents.list': AgentDefinition[];
   'agents.save': AgentDefinition;
   'agents.duplicate': AgentDefinition;
@@ -189,19 +222,27 @@ export interface IpcOutputs {
   'skills.list': SkillDefinition[];
   'skills.save': SkillDefinition;
   'skills.delete': { deleted: boolean };
-  'skills.versions': SkillVersion[];
+  'mcps.list': McpServer[];
+  'mcps.save': McpServer;
+  'mcps.delete': { deleted: boolean };
+  'mcps.test': McpTestResult;
+  'mcps.authorize': McpAuthorizeResult;
   'workflows.list': WorkflowDefinition[];
   'workflows.get': WorkflowDefinition;
   'workflows.save': WorkflowDefinition;
   'workflows.delete': { deleted: boolean };
   'workflows.validate': ValidationResult;
-  'workflows.versions': WorkflowVersionSummary[];
   'workflows.export': WorkflowExport;
   'workflows.import': WorkflowDefinition;
   'tasks.list': Task[];
   'tasks.save': Task;
   'tasks.delete': { deleted: boolean };
   'tasks.link': Task;
+  'columns.list': BoardColumn[];
+  'columns.create': BoardColumn;
+  'columns.update': BoardColumn;
+  'columns.delete': { deleted: boolean };
+  'columns.reorder': BoardColumn[];
   'runs.list': WorkflowRun[];
   /** `active` indica se a execução está viva no runtime (falso para execuções interrompidas). */
   'runs.get': RunDetails & { active: boolean };
@@ -209,9 +250,13 @@ export interface IpcOutputs {
   'runs.start': WorkflowRun;
   'runs.cancel': { cancelled: boolean };
   'runs.resume': WorkflowRun;
+  'runs.clear': { deleted: number };
   'approvals.pending': Approval[];
   'approvals.resolve': Approval;
   'adapters.status': AdapterStatus[];
+  'adapters.install': { ok: boolean; message: string };
+  'adapters.remove': { ok: boolean; message: string };
+  'adapters.login': { ok: boolean; message: string };
   'integrations.providers': TaskProviderInfo[];
   'integrations.list': IntegrationConnection[];
   'integrations.save': IntegrationConnection;
@@ -228,7 +273,8 @@ export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: { message
 /** Eventos enviados do processo principal para a interface. */
 export interface IpcEvents {
   'run.event': RunEvent;
-  'run.updated': { runId: string; status: string };
+  'run.updated': { runId: string; status: string; taskId: string | null; columnId: string | null };
+  'adapter.login': { adapterId: string; line: string };
 }
 export type IpcEventName = keyof IpcEvents;
 

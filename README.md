@@ -12,7 +12,7 @@ Aplicativo desktop (Windows primeiro; macOS e Linux depois) para criar agentes d
 - Node.js **24** ou superior (`node --version`)
 - pnpm **12** (`npm i -g pnpm`; o projeto declara `packageManager: pnpm@12.15.0`)
 - Git (opcional, necessário para revisão de alterações)
-- Para executar agentes: a CLI correspondente instalada **e autenticada por você** (o Agent Studio não instala CLIs nem faz login)
+- Para executar agentes: a CLI correspondente instalada e autenticada por você. Em Assistentes, Codex CLI e Gemini CLI instalam pelo npm, e o Claude Code pelo instalador nativo do Windows ([quickstart](https://code.claude.com/docs/en/quickstart)), que inclui `%USERPROFILE%\.local\bin` no PATH do usuário, sem terminal. No Codex e no Claude Code, Autenticar executa `codex login` e `claude auth login`. A confirmação da conta abre no navegador. OpenCode segue a documentação oficial. O Agent Studio não vê a senha nem grava o token.
 
 ## Instalação
 

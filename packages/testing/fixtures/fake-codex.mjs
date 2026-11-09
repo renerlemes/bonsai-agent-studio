@@ -6,6 +6,7 @@
 //   FAIL               emite turn.failed e sai com código 1
 //   SLEEP              fica bloqueado (para testar timeout/cancelamento)
 //   EXIT0_WITH_ERROR   emite evento "error" mas sai com código 0
+//   UNTRUSTED          sem --skip-git-repo-check, imprime a recusa do Codex e sai com código 1
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -33,6 +34,10 @@ let prompt = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (d) => (prompt += d));
 process.stdin.on('end', async () => {
+  if (prompt.includes('UNTRUSTED') && !args.includes('--skip-git-repo-check')) {
+    console.error('Not inside a trusted directory and --skip-git-repo-check was not specified.');
+    process.exit(1);
+  }
   out({ type: 'thread.started', thread_id: 'fake-thread-0001' });
   out({ type: 'turn.started' });
   console.error(`fake-codex: sandbox=${sandbox} cwd=${cwd}`);

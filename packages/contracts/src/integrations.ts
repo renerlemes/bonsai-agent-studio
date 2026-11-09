@@ -33,6 +33,10 @@ export const AdapterStatusSchema = z.object({
   guidance: z.array(z.string()),
   capabilities: AdapterCapabilitiesSchema,
   docsUrl: z.string(),
+  /** A instalação e a remoção automáticas estão disponíveis para esta CLI. */
+  manageable: z.boolean(),
+  /** O aplicativo pode iniciar o login desta CLI. */
+  canLogin: z.boolean(),
   checkedAt: IsoDateSchema,
 });
 export type AdapterStatus = z.infer<typeof AdapterStatusSchema>;
@@ -90,7 +94,6 @@ export const NormalizedExternalTaskSchema = z.object({
   title: z.string(),
   description: z.string(),
   state: z.string().nullable(),
-  priority: z.string().nullable(),
   assignee: z.string().nullable(),
   labels: z.array(z.string()),
   projectExternalId: z.string().nullable(),

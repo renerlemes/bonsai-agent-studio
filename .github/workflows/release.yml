@@ -1,0 +1,127 @@
+name: Release - GitHub
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release-github
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.generate.outputs.version }}
+    steps:
+      - name: Version - Generate
+        id: generate
+        shell: pwsh
+        run: |
+          $brazilNow = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(-3))
+          $timestamp = $brazilNow.ToString('yyyyMMddHHmmss')
+          $VERSION_APP = "$timestamp.${{ github.run_number }}.${{ github.run_attempt }}"
+          "version=$VERSION_APP" >> $env:GITHUB_OUTPUT
+          Write-Host "Generated Version: $VERSION_APP"
+
+  build:
+    name: Build - ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            runner: windows-latest
+            args: --win --x64 --arm64
+          - name: Linux
+            runner: ubuntu-latest
+            args: --linux --x64
+          - name: macOS
+            runner: macos-latest
+            args: --mac --x64 --arm64
+    env:
+      VERSION_APP: ${{ needs.version.outputs.version }}
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - name: Git - Checkout
+        uses: actions/checkout@v6
+
+      - name: Pnpm - Setup
+        uses: pnpm/action-setup@v4
+
+      - name: Node - Setup
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Pnpm - Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Linux - Dependencies
+        if: matrix.name == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+
+      - name: Version - Update package.json
+        shell: pwsh
+        run: |
+          node -e "const fs=require('node:fs'); const p='apps/desktop/package.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); j.version=process.env.VERSION_APP; fs.writeFileSync(p, JSON.stringify(j, null, 2)+'\n');"
+          Write-Host "package.json version: $env:VERSION_APP"
+
+      - name: Electron - Compile
+        run: pnpm --filter @agent-studio/desktop build
+
+      - name: Electron - Build stamp
+        run: node apps/desktop/scripts/write-build-stamp.mjs
+
+      - name: Electron - Build
+        run: pnpm --filter @agent-studio/desktop exec electron-builder -- ${{ matrix.args }} --publish never --config electron-builder.yml
+
+      - name: Artifacts - Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ matrix.name }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+          retention-days: 1
+          if-no-files-found: error
+
+  release:
+    name: Release - GitHub
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Artifacts - Download
+        uses: actions/download-artifact@v8
+        with:
+          pattern: build-*
+          path: artifacts
+
+      - name: Release - Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_APP: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION_APP" artifacts/build-*/* \
+            --title "Agent Studio $VERSION_APP" \
+            --notes "Release manual. Windows x64 e ARM64, Linux x64 (AppImage e deb), macOS x64 e ARM64. Instaladores não assinados."
+
+      - name: Artifacts - Delete
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/artifacts \
+            --jq '.artifacts[] | select(.name | startswith("build-")) | select(.workflow_run.id == ${{ github.run_id }}) | .id' \
+            | xargs -r -I {} gh api -X DELETE repos/${{ github.repository }}/actions/artifacts/{}

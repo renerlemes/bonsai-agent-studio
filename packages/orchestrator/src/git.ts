@@ -8,20 +8,38 @@ export function isGitRepo(dir: string): boolean {
   return existsSync(path.join(dir, '.git'));
 }
 
+/** O Git aceita a pasta como árvore de trabalho. Um `.git` vazio ou inválido não conta. */
+export async function gitRecognizesWorkTree(supervisor: ProcessSupervisor, dir: string): Promise<boolean> {
+  if (!isGitRepo(dir)) return false;
+  const r = await git(supervisor, dir, ['rev-parse', '--is-inside-work-tree']);
+  return r.ok && r.lines.some((line) => line.trim() === 'true');
+}
+
 async function git(supervisor: ProcessSupervisor, cwd: string, args: string[], maxOutputBytes = 5 * 1024 * 1024): Promise<{ ok: boolean; lines: string[]; error: string | null }> {
   const lines: string[] = [];
+  const stderr: string[] = [];
   const r = await supervisor.run(
     { executable: 'git', args: ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args], cwd, env: buildChildEnv(process.env), timeoutMs: 30_000, maxOutputBytes, label: `git ${args[0]}` },
-    { onLine: (s, l) => s === 'stdout' && lines.push(l) },
+    {
+      onLine: (s, l) => {
+        if (s === 'stdout') lines.push(l);
+        else if (l.trim()) stderr.push(l);
+      },
+    },
   );
-  return { ok: r.state === 'exited' && r.exitCode === 0, lines, error: r.error ?? (r.exitCode !== 0 ? `git saiu com código ${r.exitCode}` : null) };
+  const detail = stderr.join('\n').trim();
+  const failed = r.error ?? (r.exitCode !== 0 ? `git saiu com código ${r.exitCode}${detail ? `: ${detail}` : ''}` : null);
+  return { ok: r.state === 'exited' && r.exitCode === 0, lines, error: failed };
 }
 
 /** Arquivos alterados segundo `git status --porcelain`. */
 export async function changedFiles(supervisor: ProcessSupervisor, projectPath: string): Promise<{ isGitRepo: boolean; files: ChangedFile[] }> {
   if (!isGitRepo(projectPath)) return { isGitRepo: false, files: [] };
   const r = await git(supervisor, projectPath, ['status', '--porcelain=v1', '--untracked-files=all']);
-  if (!r.ok) throw new Error(`Falha ao consultar o git: ${r.error ?? 'erro desconhecido'}`);
+  if (!r.ok) {
+    if (r.error?.includes('not a git repository')) return { isGitRepo: false, files: [] };
+    throw new Error(`Falha ao consultar o git: ${r.error ?? 'erro desconhecido'}`);
+  }
   const unquote = (p: string): string => p.replace(/^"|"$/g, '');
   const files = r.lines
     .filter((l) => l.length > 3)

@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@agent-studio/contracts';
-import { defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
+import { defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEvent, type AgentMcpServer } from './types';
 
 /**
  * Codex CLI — modo não interativo (`codex exec`).
@@ -7,8 +7,17 @@ import { defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEven
  * - `--json`: stdout vira JSONL (thread.started, turn.started, turn.completed, turn.failed, item.*, error)
  * - `-` como PROMPT: lê o prompt do stdin
  * - `--sandbox read-only|workspace-write|danger-full-access`, `--cd`, `--model`, `--skip-git-repo-check`
+ * - sem `--skip-git-repo-check`, `codex exec` sai com código 1 se não achar `.git` a partir do diretório de trabalho
+ * - `-c key=value` cobre `mcp_servers` só nesta execução: https://developers.openai.com/codex/config-reference
  * - `codex login status`: exit 0 quando autenticado
  */
+/** Frase fixa do `codex exec` quando `get_git_repo_root` não acha um `.git`. */
+export const CODEX_UNTRUSTED_DIRECTORY = 'Not inside a trusted directory and --skip-git-repo-check was not specified.';
+
+export function codexRejectedUntrustedDirectory(lines: readonly string[]): boolean {
+  return lines.some((line) => line.includes(CODEX_UNTRUSTED_DIRECTORY));
+}
+
 const SANDBOX: Record<PermissionMode, string> = {
   read_only: 'read-only',
   workspace_write: 'workspace-write',
@@ -37,14 +46,19 @@ export const codexAdapter: AgentAdapter = {
     interpret: (exitCode) => (exitCode === 0 ? 'authenticated' : exitCode === null ? 'unknown' : 'unauthenticated'),
   },
   installGuidance: ['Instale o Codex CLI seguindo https://developers.openai.com/codex/cli (ex.: `npm install -g @openai/codex`).'],
-  authGuidance: ['Execute `codex login` em um terminal para autenticar (ChatGPT ou chave de API). O Agent Studio não faz login por você.'],
+  authGuidance: ['Autenticar executa `codex login`. A confirmação da conta abre no navegador. O Agent Studio não vê a senha nem grava o token.'],
+  npmPackage: '@openai/codex',
+  nativeInstall: null,
+  loginArgs: ['login'],
 
   buildInvocation(req) {
+    const mcp = codexMcpOverrides(req.mcpServers ?? []);
     const args = ['exec', '--json', '--color', 'never', '--sandbox', SANDBOX[req.permission], '--cd', req.cwd];
     if (req.model) args.push('--model', req.model);
-    if (!req.isGitRepo) args.push('--skip-git-repo-check');
+    if (req.skipGitRepoCheck || !req.isGitRepo) args.push('--skip-git-repo-check');
+    for (const override of mcp.args) args.push('-c', override);
     args.push('-');
-    return { args, stdin: req.prompt, env: {}, envAllow: ['OPENAI_API_KEY', 'CODEX_API_KEY'] };
+    return { args, stdin: req.prompt, env: mcp.env, envAllow: ['OPENAI_API_KEY', 'CODEX_API_KEY'] };
   },
 
   createParser() {
@@ -120,6 +134,77 @@ function codexItem(type: string, item: Record<string, unknown>): AgentEvent[] {
     default:
       return completed ? [{ kind: 'log', stream: 'stdout', text: `[${itemType}] ${truncate(JSON.stringify(item), 500)}` }] : [];
   }
+}
+
+/**
+ * Traduz os MCPs do agente para `-c mcp_servers.*`.
+ * O token fica numa variável de ambiente (`bearer_token_env_var` / `env_vars`), nunca no argumento.
+ * https://developers.openai.com/codex/config-reference
+ */
+export function codexMcpOverrides(servers: AgentMcpServer[]): { args: string[]; env: Record<string, string> } {
+  const args: string[] = [];
+  const env: Record<string, string> = {};
+  const used = new Set<string>();
+  servers.forEach((server, index) => {
+    const key = mcpConfigKey(server.name, used);
+    // O `-c` faz merge com o config.toml. A chave `railway` de um stdio já
+    // existente receberia `url` e o Codex recusa: "url is not supported for stdio".
+    const prefix = `mcp_servers.agent_studio_${key}`;
+    args.push(`${prefix}.enabled=true`, `${prefix}.required=true`);
+    if (server.transport === 'sse') throw new Error(`O Codex CLI não aceita o transporte SSE de “${server.name}”. Cadastre esse MCP como HTTP.`);
+    if (server.transport === 'stdio') {
+      if (!server.command.trim()) throw new Error(`Informe o executável do MCP “${server.name}”.`);
+      args.push(`${prefix}.command=${tomlString(server.command.trim())}`);
+      if (server.args.length > 0) args.push(`${prefix}.args=${tomlArray(server.args)}`);
+      const names = Object.entries(server.env).map(([name, value], envIndex) => {
+        const envName = `AGENT_STUDIO_MCP_${index}_ENV_${envIndex}`;
+        env[envName] = value;
+        return envName;
+      });
+      if (names.length > 0) args.push(`${prefix}.env_vars=${tomlArray(names)}`);
+      return;
+    }
+    if (!/^https?:\/\//i.test(server.url.trim())) throw new Error(`Informe a URL do MCP “${server.name}”.`);
+    args.push(`${prefix}.url=${tomlString(server.url.trim())}`);
+    if (server.bearerToken) {
+      const envName = `AGENT_STUDIO_MCP_${index}_BEARER`;
+      env[envName] = server.bearerToken;
+      args.push(`${prefix}.bearer_token_env_var=${tomlString(envName)}`);
+    }
+    const headers: Record<string, string> = {};
+    for (const [header, value] of Object.entries(server.headers)) {
+      if (server.bearerToken && header.toLowerCase() === 'authorization') continue;
+      const envName = `AGENT_STUDIO_MCP_${index}_HDR_${Object.keys(headers).length}`;
+      env[envName] = value;
+      headers[header] = envName;
+    }
+    if (Object.keys(headers).length > 0) args.push(`${prefix}.env_http_headers=${tomlInlineTable(headers)}`);
+  });
+  return { args, env };
+}
+
+function mcpConfigKey(name: string, used: Set<string>): string {
+  const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'mcp';
+  let key = base;
+  let n = 2;
+  while (used.has(key)) {
+    key = `${base}-${n}`;
+    n += 1;
+  }
+  used.add(key);
+  return key;
+}
+
+function tomlString(value: string): string {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+function tomlArray(values: string[]): string {
+  return `[${values.map(tomlString).join(', ')}]`;
+}
+
+function tomlInlineTable(entries: Record<string, string>): string {
+  return `{ ${Object.entries(entries).map(([key, value]) => `${tomlString(key)} = ${tomlString(value)}`).join(', ')} }`;
 }
 
 function truncate(s: string, max = 4000): string {

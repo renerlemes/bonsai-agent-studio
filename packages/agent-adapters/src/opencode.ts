@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@agent-studio/contracts';
-import { defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
+import { defaultInterpret, obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
 
 /**
  * OpenCode — `opencode run`.
@@ -38,9 +38,13 @@ export const opencodeAdapter: AgentAdapter = {
     interpret: (exitCode, output) => (exitCode !== 0 ? 'unknown' : /\b0 credentials\b/i.test(output) ? 'unauthenticated' : 'authenticated'),
   },
   installGuidance: ['Instale o OpenCode seguindo https://opencode.ai/docs/ .'],
+  npmPackage: null,
+  nativeInstall: null,
+  loginArgs: null,
   authGuidance: ['Execute `opencode auth login` em um terminal para configurar um provedor.'],
 
   buildInvocation(req) {
+    rejectUnsupportedMcp(this.displayName, req.mcpServers);
     const args = ['run', '--format', 'json', '--dir', req.cwd];
     if (req.model) args.push('--model', req.model);
     args.push(req.prompt);
