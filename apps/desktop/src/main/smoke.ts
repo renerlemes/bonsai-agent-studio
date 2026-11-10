@@ -43,7 +43,7 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
     );
 
     const navLabels = () => [...document.querySelectorAll('[data-testid="nav-item"]')].map((n) => n.getAttribute('data-label'));
-    const projectNav = ['Board', 'Tarefas', 'Agentes', 'Skills', 'MCP', 'Workflows', 'Execuções', 'Configurações'];
+    const projectNav = ['Board', 'Tarefas', 'Integrações', 'Agentes', 'Skills', 'MCP', 'Workflows', 'Execuções', 'Configurações'];
     const initialNav = navLabels();
     check('sem projeto: menu superior vazio', initialNav.length === 0, initialNav);
     check('sem projeto: seções do projeto ocultas', projectNav.every((label) => !initialNav.includes(label)));
@@ -81,8 +81,8 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       settingsNav(),
     );
     check(
-      'configurações: Biblioteca com Agentes, Skills e MCP globais',
-      settingsKickers()[1] === 'Biblioteca' && settingsNav().slice(6).join('|') === 'Agentes|Skills|MCP',
+      'configurações: Biblioteca com Agentes, Skills, MCP e Integrações',
+      settingsKickers()[1] === 'Biblioteca' && settingsNav().slice(6).join('|') === 'Agentes|Integrações|MCP|Skills',
       settingsKickers(),
     );
     check('configurações: Aparência é a página inicial', !!(await waitFor(() => {
@@ -177,12 +177,12 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       const projectSections = () => [...document.querySelectorAll('[data-testid="project-settings-nav"]')].map((item) => item.textContent.trim());
       check(
         'projeto: menu em ordem alfabética',
-        projectSections().join('|') === 'Agentes|Execuções|Geral|MCP|Skills|Workflows',
+        projectSections().join('|') === 'Agentes|Execuções|Geral|Integrações|MCP|Skills|Workflows',
         projectSections(),
       );
-      const sectionTitle = { agents: 'Agentes', skills: 'Skills', mcp: 'MCP', workflows: 'Workflows', runs: 'Execuções' };
+      const sectionTitle = { agents: 'Agentes', skills: 'Skills', mcp: 'MCP', workflows: 'Workflows', runs: 'Execuções', integrations: 'Integrações' };
       for (const id of Object.keys(sectionTitle)) {
-        document.querySelector(`[data-testid="project-settings-nav"][data-section="${id}"]`)?.click();
+        document.querySelector('[data-testid="project-settings-nav"][data-section="' + id + '"]')?.click();
         const heading = await waitFor(() => {
           const title = document.querySelector('[data-testid="page-title"]');
           return title && title.textContent.trim() === sectionTitle[id] ? title : null;

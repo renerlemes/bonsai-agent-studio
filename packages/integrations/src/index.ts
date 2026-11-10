@@ -6,6 +6,7 @@ import type { TaskProvider } from './types';
 
 export * from './types';
 export { linearProvider, azureDevOpsProvider, jiraProvider };
+export { azureProjectName, azureSprintBacklog, azureTeamAreas, azureTeamSprints, azureTeams, azureUpdateWorkItemState, azureWorkItemStates, azureWorkItemsByIds } from './azure-devops';
 export { adfToText } from './jira';
 
 export const TASK_PROVIDERS: Readonly<Record<TaskProviderId, TaskProvider>> = {

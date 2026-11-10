@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -492,6 +492,34 @@ describe('AgentStudioDatabase', () => {
     expect(db.audit.list()).toEqual([]);
     expect(db.settings.getGlobal().theme).toBe('light');
     expect(await db.secrets.get(secret)).toBe('token-que-fica');
+  });
+
+  it('exporta uma cópia e importa no lugar do banco aberto', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'as-db-'));
+    dirs.push(dir);
+    const file = path.join(dir, 'agent-studio.db');
+    const copy = path.join(dir, 'copia.db');
+    const db = AgentStudioDatabase.open({ filename: file, cipher: fakeCipher });
+    const project = db.projects.create({ name: 'Origem', path: dir });
+    await db.exportTo(copy);
+    db.projects.create({ name: 'Depois', path: path.join(dir, 'outro') });
+    await expect(db.exportTo(file)).rejects.toThrow(/em uso/);
+    await expect(db.replaceWith(file)).rejects.toThrow(/em uso/);
+    writeFileSync(path.join(dir, 'vazio.db'), 'isso nao e um sqlite');
+    await expect(db.replaceWith(path.join(dir, 'vazio.db'))).rejects.toThrow(/não é um banco/);
+    await db.replaceWith(copy);
+    expect(db.projects.list().map((item) => item.name)).toEqual(['Origem']);
+    expect(db.projects.get(project.id).name).toBe('Origem');
+    db.close();
+
+    const opened = AgentStudioDatabase.open({ filename: copy });
+    expect(opened.projects.get(project.id).name).toBe('Origem');
+    opened.sql.run(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (999, 'future', ?)`, new Date().toISOString());
+    opened.close();
+    const current = AgentStudioDatabase.open({ filename: file, cipher: fakeCipher });
+    await expect(current.replaceWith(copy)).rejects.toThrow(/mais nova/);
+    expect(current.projects.get(project.id).name).toBe('Origem');
+    current.close();
   });
 
   it('normaliza estados externos', () => {

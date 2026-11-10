@@ -100,6 +100,10 @@ export const NormalizedExternalTaskSchema = z.object({
   acceptanceCriteria: z.string(),
   url: z.string().nullable(),
   updatedAt: z.string().nullable(),
+  workItemType: z.string().nullable().optional(),
+  parentExternalId: z.string().nullable().optional(),
+  /** Ordem do backlog. No Azure DevOps é Microsoft.VSTS.Common.StackRank. */
+  order: z.number().nullable().optional(),
 });
 export type NormalizedExternalTask = z.infer<typeof NormalizedExternalTaskSchema>;
 
@@ -123,3 +127,58 @@ export const ImportTasksResultSchema = z.object({
   errors: z.array(z.string()),
 });
 export type ImportTasksResult = z.infer<typeof ImportTasksResultSchema>;
+
+/** Vínculo de um projeto local com uma conexão já salva. O token continua na conexão. */
+export const AzureTeamSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+export type AzureTeam = z.infer<typeof AzureTeamSchema>;
+
+export const AzureIterationSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  path: z.string(),
+});
+export type AzureIteration = z.infer<typeof AzureIterationSchema>;
+
+export const ProjectIntegrationBindingSchema = z.object({
+  projectId: IdSchema,
+  connectionId: IdSchema,
+  externalProjectId: z.string().nullable(),
+  teamId: z.string().nullable(),
+  iterationId: z.string().nullable(),
+  /** Coluna local → estado do Azure. Coluna ausente não altera o work item. */
+  columnStates: z.record(z.string(), z.string()),
+  /** Coluna que recebe a tarefa na importação. Nula mantém a coluna do estado correspondente. */
+  importColumnId: IdSchema.nullable(),
+  pushState: z.boolean(),
+});
+export type ProjectIntegrationBinding = z.infer<typeof ProjectIntegrationBindingSchema>;
+
+export const SaveProjectIntegrationBindingSchema = z.object({
+  projectId: IdSchema,
+  connectionId: IdSchema,
+  externalProjectId: z.string().trim().min(1).max(200).nullable(),
+  teamId: z.string().trim().min(1).max(80).nullable().default(null),
+  iterationId: z.string().trim().min(1).max(80).nullable().default(null),
+  columnStates: z.record(z.string().max(80), z.string().trim().min(1).max(80)).default({}),
+  importColumnId: IdSchema.nullable().default(null),
+  pushState: z.boolean().default(false),
+});
+export type SaveProjectIntegrationBinding = z.output<typeof SaveProjectIntegrationBindingSchema>;
+
+export const ListWorkItemsInputSchema = z.object({
+  connectionId: IdSchema,
+  externalProjectId: z.string().trim().min(1).max(200),
+  teamId: z.string().trim().min(1).max(80),
+  iterationId: z.string().trim().min(1).max(80),
+  limit: z.number().int().min(1).max(200).default(100),
+});
+export type ListWorkItemsInput = z.input<typeof ListWorkItemsInputSchema>;
+
+export const ImportSelectedTasksInputSchema = z.object({
+  projectId: IdSchema,
+  externalIds: z.array(z.string().trim().min(1).max(40)).min(1).max(100),
+});
+export type ImportSelectedTasksInput = z.input<typeof ImportSelectedTasksInputSchema>;

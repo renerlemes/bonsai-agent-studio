@@ -589,6 +589,68 @@ describe('TaskSyncService', () => {
     expect(sync.delete(conn.id)).toBe(true);
     expect(db.sql.all('SELECT * FROM secrets')).toHaveLength(0);
   });
+
+  it('importa os work items escolhidos para a coluna do estado e só então atualiza o Azure', async () => {
+    const db = AgentStudioDatabase.open({ filename: ':memory:', cipher });
+    const service = new RuntimeService({ db, baseEnv });
+    const project = db.projects.create({ name: 'Portal local', path: path.join(tmp, `azure-${++counter}`) });
+    const executing = db.columns.list(project.id).find((column) => column.statusKey === 'Executando');
+    const done = db.columns.list(project.id).find((column) => column.statusKey === 'Concluída');
+    expect(executing && done).toBeTruthy();
+    let patched: unknown = null;
+    const fetchMock: FetchLike = async (url, init) => {
+      const text = String(url);
+      const body = init?.method === 'PATCH' ? JSON.parse(init.body ?? 'null') : null;
+      if (init?.method === 'PATCH') patched = body;
+      const data = text.includes('/_apis/projects')
+        ? { count: 1, value: [{ id: 'proj-1', name: 'Portal' }] }
+        : { value: [{ id: 42, fields: { 'System.Title': 'Login', 'System.State': 'Active', 'System.TeamProject': 'Portal', 'System.Description': '' } }] };
+      return { ok: true, status: 200, statusText: 'OK', json: async () => data, text: async () => '' };
+    };
+    const sync = new TaskSyncService(db, service.redactor, fetchMock);
+    const conn = await sync.save({ provider: 'azure_devops', name: 'Azure', config: { organizationUrl: 'https://dev.azure.com/acme' }, secret: 'pat_simulado_123456789' });
+    await sync.saveBinding({
+      projectId: project.id,
+      connectionId: conn.id,
+      externalProjectId: 'proj-1',
+      columnStates: { [executing!.id]: 'Active', [done!.id]: 'Closed' },
+      pushState: true,
+    });
+    expect(await sync.importSelected({ projectId: project.id, externalIds: ['42'] })).toMatchObject({ imported: 1, errors: [] });
+    const task = db.tasks.list({ projectId: project.id })[0];
+    expect(task?.columnId).toBe(executing!.id);
+    expect(patched).toBeNull();
+    await sync.pushStateForColumn(task!.id, done!.id);
+    expect(patched).toEqual([{ op: 'add', path: '/fields/System.State', value: 'Closed' }]);
+    expect(db.tasks.get(task!.id).externalState).toBe('Closed');
+  });
+
+  it('coloca a tarefa importada na coluna escolhida na integração do projeto', async () => {
+    const db = AgentStudioDatabase.open({ filename: ':memory:', cipher });
+    const service = new RuntimeService({ db, baseEnv });
+    const project = db.projects.create({ name: 'Portal local', path: path.join(tmp, `azure-${++counter}`) });
+    const done = db.columns.list(project.id).find((column) => column.statusKey === 'Concluída');
+    expect(done).toBeTruthy();
+    const fetchMock: FetchLike = async (url) => {
+      const text = String(url);
+      const data = text.includes('/_apis/projects')
+        ? { count: 1, value: [{ id: 'proj-1', name: 'Portal' }] }
+        : { value: [{ id: 42, fields: { 'System.Title': 'Login', 'System.State': 'Active', 'System.TeamProject': 'Portal', 'System.Description': '' } }] };
+      return { ok: true, status: 200, statusText: 'OK', json: async () => data, text: async () => '' };
+    };
+    const sync = new TaskSyncService(db, service.redactor, fetchMock);
+    const conn = await sync.save({ provider: 'azure_devops', name: 'Azure', config: { organizationUrl: 'https://dev.azure.com/acme' }, secret: 'pat_simulado_123456789' });
+    await sync.saveBinding({
+      projectId: project.id,
+      connectionId: conn.id,
+      externalProjectId: 'proj-1',
+      columnStates: {},
+      importColumnId: done!.id,
+      pushState: false,
+    });
+    expect(await sync.importSelected({ projectId: project.id, externalIds: ['42'] })).toMatchObject({ imported: 1, errors: [] });
+    expect(db.tasks.list({ projectId: project.id })[0]?.columnId).toBe(done!.id);
+  });
 });
 
 describe('templates', () => {

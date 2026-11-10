@@ -19,6 +19,7 @@ export interface AppContextValue {
   selectProject(id: string | null): Promise<void>;
   reloadProjects(): Promise<void>;
   reloadGroups(): Promise<void>;
+  refreshApprovals(): void;
   navigate(target: NavTarget): void;
   target: NavTarget;
   /** Padrão oculto. Ligado, a barra volta a listar as seções do projeto. */

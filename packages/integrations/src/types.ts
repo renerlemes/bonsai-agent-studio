@@ -47,7 +47,7 @@ export interface TaskProvider {
   verifiedAgainstRealApi: boolean;
   testConnection(ctx: ProviderContext): Promise<ConnectionTestResult>;
   listProjects(ctx: ProviderContext): Promise<ExternalProjectInfo[]>;
-  listTasks(ctx: ProviderContext, opts: { projectExternalId?: string; limit: number }): Promise<ExternalTaskWithRaw[]>;
+  listTasks(ctx: ProviderContext, opts: { projectExternalId?: string; iterationPath?: string; limit: number }): Promise<ExternalTaskWithRaw[]>;
 }
 
 export class ProviderError extends Error {

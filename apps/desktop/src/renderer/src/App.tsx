@@ -9,12 +9,12 @@ import { BoardPage } from './pages/BoardPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { TasksPage } from './pages/TasksPage';
 import { AssistantsPage } from './pages/AssistantsPage';
-import { IntegrationsPage } from './pages/IntegrationsPage';
 import { SettingsPage, applyTheme } from './pages/SettingsPage';
 
 const NAV: { id: PageId; label: string }[] = [
   { id: 'board', label: 'Board' },
   { id: 'tasks', label: 'Tarefas' },
+  { id: 'integrations', label: 'Integrações' },
   { id: 'agents', label: 'Agentes' },
   { id: 'skills', label: 'Skills' },
   { id: 'mcp', label: 'MCP' },
@@ -24,7 +24,7 @@ const NAV: { id: PageId; label: string }[] = [
 ];
 
 /** Só entram no menu depois que um projeto é escolhido. */
-const PROJECT_NAV = new Set<PageId>(['board', 'tasks', 'agents', 'skills', 'mcp', 'workflows', 'runs']);
+const PROJECT_NAV = new Set<PageId>(['board', 'tasks', 'integrations', 'agents', 'skills', 'mcp', 'workflows', 'runs']);
 
 const PAGES: Record<PageId, () => ReactNode> = {
   dashboard: () => <DashboardPage />,
@@ -37,7 +37,7 @@ const PAGES: Record<PageId, () => ReactNode> = {
   workflows: () => <ProjectsPage />,
   runs: () => <ProjectsPage />,
   assistants: () => <AssistantsPage />,
-  integrations: () => <IntegrationsPage />,
+  integrations: () => <ProjectsPage />,
   settings: () => <SettingsPage />,
 };
 
@@ -109,6 +109,11 @@ export function App() {
     return () => window.removeEventListener('agent-studio:reload-projects', reload);
   }, [reloadProjects]);
 
+  const navigate = useCallback((next: NavTarget) => {
+    if (next.page === 'settings') setCurrentId(null);
+    setTarget(next);
+  }, []);
+
   const selectProject = useCallback(async (id: string | null) => {
     if (!id) {
       setCurrentId(null);
@@ -133,7 +138,8 @@ export function App() {
       selectProject,
       reloadProjects,
       reloadGroups,
-      navigate: setTarget,
+      refreshApprovals,
+      navigate,
       target,
       showProjectTopMenu,
       setShowProjectTopMenu,
@@ -141,7 +147,7 @@ export function App() {
       setBoardView,
       pendingApprovals,
     }),
-    [projects, groups, currentId, selectProject, reloadProjects, reloadGroups, target, showProjectTopMenu, boardView, pendingApprovals],
+    [projects, groups, currentId, selectProject, reloadProjects, reloadGroups, refreshApprovals, navigate, target, showProjectTopMenu, boardView, pendingApprovals],
   );
 
   const current = projects.find((project) => project.id === currentId) ?? null;
@@ -193,7 +199,11 @@ export function App() {
                 </button>
               </span>
             ))}
-            {currentId && !showProjectTopMenu ? (
+            {target.page === 'settings' ? (
+              <span className="topbar-project" data-testid="app-settings-title">
+                Configurações do Aplicativo
+              </span>
+            ) : currentId && !showProjectTopMenu ? (
               <span className="topbar-project" data-testid="project-title" title={projectTitle}>
                 {projectTitle}
               </span>
@@ -214,7 +224,7 @@ export function App() {
             testId="status-settings"
             label="Configurações"
             title="Configurações"
-            onClick={() => setTarget({ page: 'settings' })}
+            onClick={() => navigate({ page: 'settings' })}
           >
             <SettingsIcon />
           </StatusButton>

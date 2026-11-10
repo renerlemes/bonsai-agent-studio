@@ -10,20 +10,22 @@ import { McpPage } from './McpPage';
 import { RunsPage } from './RunsPage';
 import { SkillsPage } from './SkillsPage';
 import { WorkflowsPage } from './WorkflowsPage';
+import { ProjectIntegrationsSection } from './IntegrationsPage';
 
-type ProjectSettingsSection = 'agents' | 'runs' | 'general' | 'mcp' | 'skills' | 'workflows';
+type ProjectSettingsSection = 'agents' | 'runs' | 'general' | 'integrations' | 'mcp' | 'skills' | 'workflows';
 
 const PROJECT_SECTIONS: { id: ProjectSettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'agents', label: 'Agentes', icon: <AgentsIcon /> },
   { id: 'runs', label: 'Execuções', icon: <RunsIcon /> },
   { id: 'general', label: 'Geral', icon: <GeneralIcon /> },
+  { id: 'integrations', label: 'Integrações', icon: <IntegrationsIcon /> },
   { id: 'mcp', label: 'MCP', icon: <McpIcon /> },
   { id: 'skills', label: 'Skills', icon: <SkillsIcon /> },
   { id: 'workflows', label: 'Workflows', icon: <WorkflowsIcon /> },
 ].sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
 
 function sectionOf(page: string): ProjectSettingsSection {
-  if (page === 'agents' || page === 'skills' || page === 'mcp' || page === 'workflows' || page === 'runs') return page;
+  if (page === 'agents' || page === 'skills' || page === 'mcp' || page === 'workflows' || page === 'runs' || page === 'integrations') return page;
   return 'general';
 }
 
@@ -91,8 +93,24 @@ export function ProjectsPage() {
         {section === 'mcp' ? <McpPage embedded /> : null}
         {section === 'workflows' ? <WorkflowsPage embedded /> : null}
         {section === 'runs' ? <RunsPage embedded /> : null}
+        {section === 'integrations' ? (
+          selected ? (
+            <ProjectIntegrationsSection projectId={selected.id} />
+          ) : (
+            <Empty title="Nenhum projeto selecionado">Use Configurações no menu do projeto na árvore.</Empty>
+          )
+        ) : null}
       </div>
     </div>
+  );
+}
+
+function IntegrationsIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M5.2 3.2h5.6v3.1H5.2zM3 9.7h4.2v3.1H3zM8.8 9.7H13v3.1H8.8z" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M8 6.3v3.4M5.1 9.7V8h5.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
   );
 }
 

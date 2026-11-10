@@ -36,6 +36,8 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
       platform: {
         appInfo: () => ({ version: '0.0.0', electron: 'x', node: process.versions.node, chrome: 'x', platform: process.platform, dataDir: dir, databasePath: path.join(dir, 'agent-studio.db') }),
         pickFolder: async () => dir,
+        pickSaveFile: async () => null,
+        pickOpenFile: async () => null,
         openPath: async (folder) => {
           opened.push(folder);
         },
@@ -142,5 +144,39 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
 
   it('runs.get informa se a execução está ativa', async () => {
     expect(await invoke('runs.get', { id: 'inexistente' })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+  });
+
+  it('exporta e importa o arquivo do banco', async () => {
+    const file = path.join(dir, 'agent-studio.db');
+    const fileDb = AgentStudioDatabase.open({ filename: file, cipher: testCipher });
+    const fileRuntime = new RuntimeService({ db: fileDb });
+    const copy = path.join(dir, 'copia.db');
+    let save: string | null = copy;
+    let open: string | null = copy;
+    const fileHandlers = createHandlers({
+      db: fileDb,
+      runtime: fileRuntime,
+      sync: new TaskSyncService(fileDb, fileRuntime.redactor),
+      platform: {
+        appInfo: () => ({ version: '0.0.0', electron: 'x', node: process.versions.node, chrome: 'x', platform: process.platform, dataDir: dir, databasePath: file }),
+        pickFolder: async () => dir,
+        pickSaveFile: async () => save,
+        pickOpenFile: async () => open,
+        openPath: async () => {},
+        openExternal: async () => {},
+      },
+    });
+    const call = (channel: unknown, input?: unknown) => dispatch(fileHandlers, fileRuntime.redactor, channel, input);
+    fileDb.projects.create({ name: 'Origem', path: dir });
+    expect(await call('database.export', {})).toEqual({ ok: true, data: { path: copy } });
+    fileDb.projects.create({ name: 'Depois', path: path.join(dir, 'outro') });
+    expect(await call('database.import', {})).toEqual({ ok: true, data: { imported: true } });
+    expect(fileDb.projects.list().map((project) => project.name)).toEqual(['Origem']);
+    save = null;
+    expect(await call('database.export', {})).toEqual({ ok: true, data: { path: null } });
+    open = null;
+    expect(await call('database.import', {})).toEqual({ ok: true, data: { imported: false } });
+    fileRuntime.shutdown();
+    fileDb.close();
   });
 });

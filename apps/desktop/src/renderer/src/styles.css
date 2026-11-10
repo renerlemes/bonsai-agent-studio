@@ -120,9 +120,19 @@ textarea {
 input[type='checkbox'] {
   width: auto;
 }
-input:focus,
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus,
 select:focus,
 textarea:focus,
+.split-select-button:focus-visible {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  outline: none;
+}
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible,
+input[type='color']:focus-visible,
+input[type='file']:focus-visible,
+input[type='range']:focus-visible,
 button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -699,6 +709,9 @@ nav {
   color: var(--accent);
 }
 .tree-item:not(.renaming) .tree-project {
+  cursor: pointer;
+}
+.tree-item:not(.renaming) .tree-project:active {
   cursor: grab;
 }
 .tree-item.dragging {
@@ -867,43 +880,6 @@ nav {
 .board-col-grip:active {
   cursor: grabbing;
 }
-.board-col-foot {
-  border-top: 1px dashed var(--border);
-  padding: 0;
-}
-.board-add-task {
-  align-items: center;
-  appearance: none;
-  background: transparent;
-  border: 0;
-  border-radius: 0 0 5px 5px;
-  color: var(--muted);
-  cursor: pointer;
-  display: flex;
-  font: inherit;
-  font-size: 0;
-  gap: 8px;
-  height: 36px;
-  line-height: 0;
-  margin: 0;
-  padding: 0 12px;
-  text-align: left;
-  width: 100%;
-}
-.board-add-task span {
-  font-size: 13px;
-  line-height: 14px;
-}
-.board-add-task svg {
-  display: block;
-  flex: none;
-  height: 14px;
-  width: 14px;
-}
-.board-add-task:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text);
-}
 .board-col-mark {
   color: var(--muted);
   display: inline-flex;
@@ -1022,16 +998,19 @@ nav {
 .board-card-origin {
   align-items: center;
   color: var(--muted);
-  display: flex;
-  flex: 1;
-  gap: 6px;
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 4px;
   max-width: 100%;
   min-width: 0;
-  text-decoration: none;
-  width: auto;
 }
-a.board-card-origin:hover {
-  color: var(--accent);
+.board-card-origin svg {
+  flex: none;
+  height: 12px;
+  width: 12px;
+}
+.board-card-origin .source-azure {
+  color: #0078d4;
 }
 .board-card-key {
   color: var(--muted);
@@ -1040,7 +1019,10 @@ a.board-card-origin:hover {
   min-width: 0;
   word-break: break-all;
 }
-a.board-card-origin:hover .board-card-key {
+a.board-card-key {
+  text-decoration: none;
+}
+a.board-card-key:hover {
   color: var(--accent);
 }
 .board-card-title {
@@ -1227,6 +1209,11 @@ a.board-card-origin:hover .board-card-key {
   margin-top: 14px;
   padding: 12px;
 }
+.data-action {
+  align-items: center;
+  flex-direction: row;
+  justify-content: space-between;
+}
 .data-clear-label {
   align-items: center;
   display: flex;
@@ -1248,7 +1235,7 @@ a.board-card-origin:hover .board-card-key {
 .data-clear-done {
   color: var(--success);
   font-size: 12px;
-  margin: 0;
+  margin: 12px 0 0;
 }
 .settings-embed {
   display: flex;
@@ -2280,8 +2267,251 @@ a.board-card-origin:hover .board-card-key {
     animation: none;
   }
 }
+.import-work-items {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 .import-dialog {
   width: min(520px, 100%);
+}
+.form-dialog.azure-import {
+  height: 640px;
+  max-height: calc(100vh - 48px);
+  max-width: calc(100vw - 48px);
+  width: 960px;
+}
+.azure-import .form-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.import-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+.table.import-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  vertical-align: middle;
+  width: 100%;
+}
+.table.import-table th,
+.table.import-table td {
+  vertical-align: middle;
+}
+.import-table th {
+  background: var(--bg-elev);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.import-table .col-tools {
+  width: 64px;
+}
+.import-table .col-id {
+  width: 72px;
+  white-space: nowrap;
+}
+.import-filters {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  position: relative;
+  z-index: 2;
+}
+.status-multi {
+  position: relative;
+}
+.status-multi-control {
+  align-items: center;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 28px 4px 8px;
+  position: relative;
+}
+.status-multi.is-disabled .status-multi-control {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.status-multi-control > svg {
+  color: var(--muted);
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.status-badge {
+  align-items: center;
+  background: var(--bg-hover);
+  border-radius: 8px;
+  display: inline-flex;
+  gap: 2px;
+  line-height: 1.2;
+  padding: 2px 2px 2px 8px;
+}
+.status-badge button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  line-height: 1;
+  padding: 0 4px;
+}
+.status-badge button:hover {
+  color: var(--text);
+}
+.import-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--text) 6%, var(--bg-elev));
+}
+.import-id,
+.import-title,
+.import-id:hover,
+.import-title:hover {
+  color: inherit;
+  text-decoration: none;
+}
+.import-table .col-user {
+  width: 180px;
+}
+.import-table .col-status {
+  width: 120px;
+}
+.import-tools {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+}
+.import-expand {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  flex: 0 0 22px;
+  height: 22px;
+  padding: 0;
+}
+.import-expand[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.import-title {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: block;
+  font: inherit;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+  width: 100%;
+}
+.import-detail {
+  width: min(480px, 100%);
+}
+.import-detail-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.integration-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.integration-choice {
+  align-self: flex-start;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 12px;
+  text-align: left;
+  width: 50%;
+}
+.integration-choice:hover {
+  background: var(--bg-hover);
+}
+.integration-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.integration-category {
+  margin: 0;
+}
+.search-select {
+  position: relative;
+}
+.search-select input {
+  padding-right: 28px;
+}
+.search-select-clear {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  height: 100%;
+  line-height: 1;
+  padding: 0 8px;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.search-select-clear:hover {
+  color: var(--text);
+}
+.search-select-menu {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  left: 0;
+  list-style: none;
+  margin: 4px 0 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 4px;
+  position: absolute;
+  right: 0;
+  z-index: 5;
+}
+.search-select-menu li {
+  padding: 4px 8px;
+}
+.search-select-menu button {
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 8px;
+  text-align: left;
+  width: 100%;
+}
+.search-select-menu button:hover,
+.search-select-menu button.active {
+  background: var(--bg-hover);
 }
 .import-source-grid {
   display: grid;
@@ -2290,6 +2520,7 @@ a.board-card-origin:hover .board-card-key {
 }
 .import-source {
   align-items: flex-start;
+  align-self: flex-start;
   background: var(--bg-elev-2);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -2299,11 +2530,10 @@ a.board-card-origin:hover .board-card-key {
   flex-direction: column;
   font: inherit;
   font-weight: 600;
-  gap: 16px;
-  justify-content: space-between;
-  min-height: 108px;
-  padding: 16px;
+  gap: 2px;
+  padding: 8px 12px;
   text-align: left;
+  width: 50%;
 }
 .import-source svg {
   height: 22px;
@@ -3007,6 +3237,10 @@ a.board-card-origin:hover .board-card-key {
   gap: 16px;
   justify-content: space-between;
   margin-bottom: 12px;
+}
+.integration-push-row {
+  margin-bottom: 0;
+  margin-top: 12px;
 }
 .cm-toggle-row strong {
   display: block;

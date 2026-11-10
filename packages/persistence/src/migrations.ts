@@ -488,6 +488,32 @@ CREATE INDEX idx_mcp_servers_scope ON mcp_servers(scope, project_id);
     },
   },
   {
+    version: 25,
+    name: 'project_integration_import_column',
+    sql: `ALTER TABLE project_integration_bindings ADD COLUMN import_column_id TEXT;`,
+  },
+  {
+    version: 24,
+    name: 'project_integration_sprint',
+    sql: `
+ALTER TABLE project_integration_bindings ADD COLUMN team_id TEXT;
+ALTER TABLE project_integration_bindings ADD COLUMN iteration_id TEXT;
+`,
+  },
+  {
+    version: 23,
+    name: 'project_integration_bindings',
+    sql: `
+CREATE TABLE project_integration_bindings (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  connection_id TEXT NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+  external_project_id TEXT,
+  column_states_json TEXT NOT NULL DEFAULT '{}',
+  push_state INTEGER NOT NULL DEFAULT 0
+);
+`,
+  },
+  {
     version: 22,
     name: 'drop_task_priority',
     foreignKeys: false,

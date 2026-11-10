@@ -267,8 +267,7 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
               Importar
             </Button>
             <Button variant="primary" onClick={() => setDraft(blankDraft())} disabled={!globalOnly && !currentProject}>
-              <PlusIcon />
-              Novo MCP
+              + Adicionar
             </Button>
           </>
         }
@@ -568,14 +567,6 @@ function UploadIcon() {
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
       <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 3.2v9.6M3.2 8h9.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }

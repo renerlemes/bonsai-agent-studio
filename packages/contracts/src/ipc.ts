@@ -37,10 +37,17 @@ import {
   AdapterStatus,
   ConnectionTestResult,
   ExternalProject,
+  ImportSelectedTasksInputSchema,
   ImportTasksInputSchema,
   ImportTasksResult,
   IntegrationConnection,
+  ListWorkItemsInputSchema,
+  AzureIteration,
+  AzureTeam,
+  NormalizedExternalTask,
+  ProjectIntegrationBinding,
   SaveConnectionInputSchema,
+  SaveProjectIntegrationBindingSchema,
   type TaskProviderId,
 } from './integrations';
 import { GlobalSettings, GlobalSettingsSchema, ProjectSettings, ProjectSettingsSchema } from './settings';
@@ -88,6 +95,8 @@ export const ipcContract = {
   'dialog.pickFolder': Empty,
   'dashboard.summary': Empty,
   'database.clear': Empty,
+  'database.export': Empty,
+  'database.import': Empty,
 
   'settings.get': Empty,
   'settings.save': GlobalSettingsSchema,
@@ -165,6 +174,13 @@ export const ipcContract = {
   'integrations.test': ById,
   'integrations.projects': ById,
   'integrations.import': ImportTasksInputSchema,
+  'integrations.binding': z.object({ projectId: IdSchema }),
+  'integrations.bindingSave': SaveProjectIntegrationBindingSchema,
+  'integrations.workItems': ListWorkItemsInputSchema,
+  'integrations.states': z.object({ connectionId: IdSchema, externalProjectId: z.string().trim().min(1).max(200) }),
+  'integrations.teams': z.object({ connectionId: IdSchema, externalProjectId: z.string().trim().min(1).max(200) }),
+  'integrations.sprints': z.object({ connectionId: IdSchema, externalProjectId: z.string().trim().min(1).max(200), teamId: z.string().trim().min(1).max(80) }),
+  'integrations.importSelected': ImportSelectedTasksInputSchema,
 
   'templates.list': Empty,
   'templates.install': z.object({ kind: z.enum(['agent', 'skill', 'workflow']), id: z.string().min(1).max(100), projectId: IdSchema.nullable().default(null) }),
@@ -196,6 +212,8 @@ export interface IpcOutputs {
   'dialog.pickFolder': string | null;
   'dashboard.summary': DashboardSummary;
   'database.clear': { cleared: true };
+  'database.export': { path: string | null };
+  'database.import': { imported: boolean };
   'settings.get': GlobalSettings;
   'settings.save': GlobalSettings;
   'projects.list': Project[];
@@ -264,6 +282,13 @@ export interface IpcOutputs {
   'integrations.test': ConnectionTestResult;
   'integrations.projects': ExternalProject[];
   'integrations.import': ImportTasksResult;
+  'integrations.binding': ProjectIntegrationBinding | null;
+  'integrations.bindingSave': ProjectIntegrationBinding;
+  'integrations.workItems': NormalizedExternalTask[];
+  'integrations.states': string[];
+  'integrations.teams': AzureTeam[];
+  'integrations.sprints': AzureIteration[];
+  'integrations.importSelected': ImportTasksResult;
   'templates.list': TemplateInfo[];
   'templates.install': { id: string };
 }

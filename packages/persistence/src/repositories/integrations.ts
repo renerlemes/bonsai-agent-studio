@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
   SaveConnectionInputSchema,
+  SaveProjectIntegrationBindingSchema,
   type ExternalProject,
   type IntegrationConnection,
+  type ProjectIntegrationBinding,
   type SaveConnectionInput,
+  type SaveProjectIntegrationBinding,
   type TaskProviderId,
 } from '@agent-studio/contracts';
 import { NotFoundError, json, nowIso, strOrNull, type Row, type Sql } from '../sql';
@@ -120,14 +123,58 @@ export class IntegrationsRepository {
     return strOrNull(this.sql.get('SELECT id FROM external_projects WHERE connection_id = ? AND external_id = ?', connectionId, externalId)?.id);
   }
 
-  addSyncEvent(connectionId: string, operation: string, status: 'ok' | 'error', detail: Record<string, unknown>): void {
+  addSyncEvent(
+    connectionId: string,
+    operation: string,
+    status: 'ok' | 'error',
+    detail: Record<string, unknown>,
+    direction: 'import' | 'export' = 'import',
+    externalTaskId: string | null = null,
+  ): void {
     this.sql.run(
-      `INSERT INTO task_sync_events (connection_id, direction, operation, status, detail_json, created_at) VALUES (?, 'import', ?, ?, ?, ?)`,
+      `INSERT INTO task_sync_events (connection_id, external_task_id, direction, operation, status, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       connectionId,
+      externalTaskId,
+      direction,
       operation,
       status,
       JSON.stringify(detail),
       nowIso(),
     );
+  }
+
+  binding(projectId: string): ProjectIntegrationBinding | null {
+    const row = this.sql.get('SELECT * FROM project_integration_bindings WHERE project_id = ?', projectId);
+    if (!row) return null;
+    return {
+      projectId: String(row.project_id),
+      connectionId: String(row.connection_id),
+      externalProjectId: strOrNull(row.external_project_id),
+      teamId: strOrNull(row.team_id),
+      iterationId: strOrNull(row.iteration_id),
+      columnStates: json<Record<string, string>>(row.column_states_json, {}),
+      importColumnId: strOrNull(row.import_column_id),
+      pushState: Number(row.push_state) === 1,
+    };
+  }
+
+  saveBinding(input: SaveProjectIntegrationBinding): ProjectIntegrationBinding {
+    const data = SaveProjectIntegrationBindingSchema.parse(input);
+    this.sql.run(
+      `INSERT INTO project_integration_bindings (project_id, connection_id, external_project_id, team_id, iteration_id, column_states_json, import_column_id, push_state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(project_id) DO UPDATE SET connection_id = excluded.connection_id, external_project_id = excluded.external_project_id, team_id = excluded.team_id, iteration_id = excluded.iteration_id, column_states_json = excluded.column_states_json, import_column_id = excluded.import_column_id, push_state = excluded.push_state`,
+      data.projectId,
+      data.connectionId,
+      data.externalProjectId,
+      data.teamId,
+      data.iterationId,
+      JSON.stringify(data.columnStates),
+      data.importColumnId,
+      data.pushState ? 1 : 0,
+    );
+    const saved = this.binding(data.projectId);
+    if (!saved) throw new NotFoundError('Integração do projeto', data.projectId);
+    return saved;
   }
 }

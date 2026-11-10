@@ -7,9 +7,9 @@ import { layoutCenter, rememberEdges, shiftColumn, slide } from '../column-order
 import { useApp, type BoardView } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity, type TaskActivity } from '../running-tasks';
-import { Empty, ErrorBanner, InfoBanner, PageHeader, TaskActivityMark, confirmAction } from '../ui';
+import { Empty, ErrorBanner, PageHeader, TaskActivityMark, confirmAction } from '../ui';
 import { TaskSession } from '../components/TaskSession';
-import { TaskEditor, TasksPage } from './TasksPage';
+import { ImportTasksDialog, TaskEditor, TaskToolbar, TasksPage } from './TasksPage';
 
 type TaskDrag = { taskId: string; columnId: string; index: number };
 type CardArm = {
@@ -62,6 +62,9 @@ export function BoardPage() {
   const activity = useTaskActivity();
   const [creatingTask, setCreatingTask] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [taskSearch, setTaskSearch] = useState('');
+  const [taskColumnId, setTaskColumnId] = useState('');
   const [managingId, setManagingId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
@@ -85,8 +88,8 @@ export function BoardPage() {
     [currentProject?.id],
   );
   const tasks = useAsync(
-    () => (currentProject ? call('tasks.list', { projectId: currentProject.id }) : Promise.resolve([] as Task[])),
-    [currentProject?.id],
+    () => (currentProject ? call('tasks.list', { projectId: currentProject.id, search: taskSearch.trim() || undefined }) : Promise.resolve([] as Task[])),
+    [currentProject?.id, taskSearch],
   );
   const columnMoves = useColumnMoves();
   const boardTasks = applyColumnMoves(tasks.data, columnMoves);
@@ -176,7 +179,14 @@ export function BoardPage() {
   if (boardView === 'list') {
     return (
       <div className="page board-page">
-        <TasksPage embedded leadingActions={viewSwitch} />
+        <TasksPage
+          embedded
+          leadingActions={viewSwitch}
+          search={taskSearch}
+          columnId={taskColumnId}
+          onSearchChange={setTaskSearch}
+          onColumnChange={setTaskColumnId}
+        />
       </div>
     );
   }
@@ -431,7 +441,6 @@ export function BoardPage() {
     })();
   };
 
-  const imported = boardTasks.some((t) => t.source !== 'local');
   const sessionTask = sessionTaskId ? (boardTasks.find((task) => task.id === sessionTaskId) ?? null) : null;
   const savedColumns = columns.data ?? [];
   const visualIds = dragOrder ?? savedColumns.map((column) => column.id);
@@ -439,12 +448,28 @@ export function BoardPage() {
   return (
     <div className="page board-page">
       {boardHeader}
-      {imported ? (
-        <InfoBanner>Arrastar um cartão muda o status interno. Em tarefas importadas, essa mudança não é enviada à plataforma de origem.</InfoBanner>
+      <TaskToolbar
+        search={taskSearch}
+        columnId={taskColumnId}
+        columns={savedColumns}
+        onSearch={setTaskSearch}
+        onColumnId={setTaskColumnId}
+        onAdd={() => {
+          setEditingTask(null);
+          setCreatingTask(true);
+        }}
+        onImport={() => setImportOpen(true)}
+      />
+      {importOpen ? (
+        <ImportTasksDialog
+          projectId={project.id}
+          onClose={() => setImportOpen(false)}
+          onImported={() => tasks.reload()}
+        />
       ) : null}
       <ErrorBanner message={action.error ?? columns.error ?? tasks.error} onClose={action.clear} />
       <div className="board" ref={boardRef}>
-        {savedColumns.map((column) => {
+        {(taskColumnId ? savedColumns.filter((column) => column.id === taskColumnId) : savedColumns).map((column) => {
           const cards = columnSlots(boardTasks, column.id, taskDrag);
           const backlog = column.backlog;
           return (
@@ -536,14 +561,6 @@ export function BoardPage() {
                   </article>
                 ))}
               </div>
-              {backlog ? (
-                <footer className="board-col-foot">
-                  <button type="button" className="board-add-task" disabled={action.busy} onClick={() => { setEditingTask(null); setCreatingTask(true); }}>
-                    <TaskAddIcon />
-                    <span>Nova tarefa</span>
-                  </button>
-                </footer>
-              ) : null}
             </section>
           );
         })}
@@ -670,17 +687,10 @@ function TaskIdentity({ task }: { task: Task }) {
   const number = raw.startsWith('#') ? raw : `#${raw}`;
   const label = task.source === 'local' ? 'Local' : SOURCE_LABEL[task.source];
   const href = task.source !== 'local' && task.url?.startsWith('https://') ? task.url : null;
-  const content = <span className="board-card-key mono">{number}</span>;
-  if (!href) {
-    return (
-      <span className="board-card-origin" title={label}>
-        {content}
-      </span>
-    );
-  }
-  return (
+  const icon = task.source === 'local' ? <HouseIcon /> : task.source === 'azure_devops' ? <AzureDevOpsIcon /> : null;
+  const key = href ? (
     <a
-      className="board-card-origin"
+      className="board-card-key mono"
       href={href}
       target="_blank"
       rel="noreferrer"
@@ -690,16 +700,32 @@ function TaskIdentity({ task }: { task: Task }) {
       onDragStart={(event) => event.preventDefault()}
       onMouseDown={(event) => event.stopPropagation()}
     >
-      {content}
+      {number}
     </a>
+  ) : (
+    <span className="board-card-key mono">{number}</span>
+  );
+  return (
+    <span className="board-card-origin" title={label}>
+      {icon}
+      {key}
+    </span>
   );
 }
 
-function TaskAddIcon() {
+function HouseIcon() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="3.2" y="3.4" width="9.6" height="10.2" rx="1.3" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M6.1 3.5V2.7a.7.7 0 0 1 .7-.7h2.4a.7.7 0 0 1 .7.7v.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M2.4 7.1 8 2.6l5.6 4.5V13a.8.8 0 0 1-.8.8H3.2a.8.8 0 0 1-.8-.8V7.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M6.4 13.8V9.2h3.2v4.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function AzureDevOpsIcon() {
+  return (
+    <svg className="source-azure" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M0 8.88 2.25 5.91l8.4-3.42V.02l7.37 5.4-15.06 2.92v8.23L0 15.71V8.88zm24-4.45v14.65l-5.75 4.9-9.3-3.06v3.06l-5.98-7.42 15.06-1.8V5.39L24 4.43z" />
     </svg>
   );
 }

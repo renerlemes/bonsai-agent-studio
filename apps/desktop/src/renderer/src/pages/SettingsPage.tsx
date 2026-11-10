@@ -7,6 +7,7 @@ import { AgentsPage } from './AgentsPage';
 import { AssistantsPage } from './AssistantsPage';
 import { SkillsPage } from './SkillsPage';
 import { McpPage } from './McpPage';
+import { AppIntegrationsSection } from './IntegrationsPage';
 import { Badge, Button, ErrorBanner, Field, InfoBanner, Loading, PageHeader, confirmAction } from '../ui';
 
 const lines = (s: string): string[] =>
@@ -31,9 +32,9 @@ export const applyTheme = (theme: GlobalSettings['theme']): void => {
   stopWatchingSystemTheme = () => media.removeEventListener('change', paint);
 };
 
-type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'projects' | 'agents' | 'skills' | 'mcp';
+type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'projects' | 'integrations' | 'agents' | 'skills' | 'mcp';
 
-const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'projects', 'agents', 'skills', 'mcp'];
+const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'projects', 'integrations', 'agents', 'skills', 'mcp'];
 
 function settingsSection(id: string | undefined): SettingsSection {
   return SETTINGS_SECTIONS.find((section) => section === id) ?? 'appearance';
@@ -52,18 +53,19 @@ const LIBRARY_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[
   { id: 'agents', label: 'Agentes', icon: <AgentIcon /> },
   { id: 'skills', label: 'Skills', icon: <SkillIcon /> },
   { id: 'mcp', label: 'MCP', icon: <McpIcon /> },
+  { id: 'integrations', label: 'Integrações', icon: <IntegrationsIcon /> },
 ];
 
 const SUBTITLE: Record<'appearance' | 'security' | 'about' | 'database' | 'projects', string> = {
   appearance: 'Tema claro, escuro ou o do sistema.',
   security: 'Política global de permissão, comandos e concorrência.',
   about: 'Versão, runtime e local do banco neste computador.',
-  database: 'Cadastro de projetos e grupos neste computador.',
+  database: 'Cópia, restauração e limpeza do banco neste computador.',
   projects: 'O que aparece na barra superior depois de escolher um projeto.',
 };
 
 export function SettingsPage() {
-  const { target, navigate, reloadProjects, reloadGroups, setShowProjectTopMenu } = useApp();
+  const { target, navigate, setShowProjectTopMenu } = useApp();
   const settings = useAsync(() => call('settings.get', {}), []);
   const info = useAsync(() => call('app.info', {}), []);
   const action = useAction();
@@ -76,7 +78,6 @@ export function SettingsPage() {
   const [execs, setExecs] = useState('');
   const [patterns, setPatterns] = useState('');
   const [saved, setSaved] = useState(false);
-  const [cleared, setCleared] = useState(false);
 
   useEffect(() => {
     if (!settings.data) return;
@@ -95,7 +96,7 @@ export function SettingsPage() {
     setSaved(false);
     action.clear();
   };
-  const embedded = section === 'agents' || section === 'skills' || section === 'mcp' || section === 'assistants';
+  const embedded = section === 'agents' || section === 'skills' || section === 'mcp' || section === 'assistants' || section === 'integrations';
 
   const save = () => {
     if (!draft) return;
@@ -110,19 +111,6 @@ export function SettingsPage() {
       setBaseline(result);
       applyTheme(result.theme);
       setSaved(true);
-    });
-  };
-
-  const clearDatabase = async () => {
-    const ok = await confirmAction(
-      'Todos os projetos e grupos serão removidos do Agent Studio, junto com tarefas, colunas, workflows, execuções, agentes, skills e MCP desses projetos. As pastas no disco não serão apagadas.',
-      { title: 'Limpar banco de dados', confirmLabel: 'Limpar dados' },
-    );
-    if (!ok) return;
-    await action.run(async () => {
-      await call('database.clear', {});
-      await Promise.all([reloadProjects(), reloadGroups()]);
-      setCleared(true);
     });
   };
 
@@ -162,11 +150,13 @@ export function SettingsPage() {
     <div className="settings-page">
       <aside className="settings-side">
         <SettingsGroup label="Sistema" items={SYSTEM_SECTIONS} section={section} onSelect={selectSection} />
-        <SettingsGroup label="Biblioteca" items={LIBRARY_SECTIONS} section={section} onSelect={selectSection} sorted={false} />
+        <SettingsGroup label="Biblioteca" items={LIBRARY_SECTIONS} section={section} onSelect={selectSection} />
       </aside>
       {embedded ? (
         <div className="settings-main" data-testid="settings-panel" data-section={section}>
-          {section === 'agents' ? (
+          {section === 'integrations' ? (
+            <AppIntegrationsSection />
+          ) : section === 'agents' ? (
             <AgentsPage globalOnly />
           ) : section === 'skills' ? (
             <SkillsPage globalOnly />
@@ -236,7 +226,15 @@ export function SettingsPage() {
             )
           ) : null}
           {section === 'about' ? <AboutSection info={info.data} loading={!info.data && !info.error} error={info.error} /> : null}
-          {section === 'database' ? <DatabaseSection busy={action.busy} cleared={cleared} onClear={() => void clearDatabase()} /> : null}
+          {section === 'database' ? (
+            <DatabaseSection
+              onImported={(savedSettings) => {
+                settings.setData(savedSettings);
+                applyTheme(savedSettings.theme);
+                setShowProjectTopMenu(savedSettings.showProjectTopMenu);
+              }}
+            />
+          ) : null}
           {section === 'projects' ? (
             draft ? (
               <ProjectsSection draft={draft} onChange={chooseProjectMenu} />
@@ -440,32 +438,120 @@ function SecuritySection({
   );
 }
 
+const EXPORT_HINT = 'Grava uma cópia do banco SQLite. Os segredos continuam cifrados com a chave deste computador.';
+const IMPORT_HINT = 'Substitui o banco atual pela cópia escolhida. As pastas no disco não mudam. Credenciais cifradas em outro computador podem não abrir.';
 const CLEAR_HINT =
   'Apaga o cadastro de todos os projetos e grupos, com tarefas, colunas, workflows, execuções, agentes, skills e MCP desses projetos. As pastas no disco, as configurações, a biblioteca global e as integrações permanecem.';
 
-function DatabaseSection({ busy, cleared, onClear }: { busy: boolean; cleared: boolean; onClear: () => void }) {
+function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings) => void }) {
+  const { reloadProjects, reloadGroups, refreshApprovals } = useApp();
+  const action = useAction();
+  const [kind, setKind] = useState<'export' | 'import' | 'clear' | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const run = (next: 'export' | 'import' | 'clear', fn: () => Promise<void>) => {
+    setNotice(null);
+    setKind(next);
+    void action.run(async () => {
+      try {
+        await fn();
+      } finally {
+        setKind(null);
+      }
+    });
+  };
+
+  const exportDatabase = () => {
+    run('export', async () => {
+      const result = await call('database.export', {});
+      if (result.path) setNotice('Banco exportado.');
+    });
+  };
+
+  const importDatabase = async () => {
+    const ok = await confirmAction(
+      'O banco atual será substituído pela cópia escolhida. Projetos, grupos, configurações, biblioteca e integrações passam a ser os do arquivo. As pastas no disco não mudam.',
+      { title: 'Importar banco de dados', confirmLabel: 'Importar' },
+    );
+    if (!ok) return;
+    run('import', async () => {
+      const result = await call('database.import', {});
+      if (!result.imported) return;
+      const savedSettings = await call('settings.get', {});
+      onImported(savedSettings);
+      await Promise.all([reloadProjects(), reloadGroups()]);
+      refreshApprovals();
+      setNotice('Banco importado.');
+    });
+  };
+
+  const clearDatabase = async () => {
+    const ok = await confirmAction(
+      'Todos os projetos e grupos serão removidos do Agent Studio, junto com tarefas, colunas, workflows, execuções, agentes, skills e MCP desses projetos. As pastas no disco não serão apagadas.',
+      { title: 'Limpar banco de dados', confirmLabel: 'Limpar dados' },
+    );
+    if (!ok) return;
+    run('clear', async () => {
+      await call('database.clear', {});
+      await Promise.all([reloadProjects(), reloadGroups()]);
+      refreshApprovals();
+      setNotice('Dados dos projetos e grupos apagados.');
+    });
+  };
+
   return (
     <section className="card data-clear">
       <div className="data-clear-head">
         <DatabaseIcon />
         <div>
           <h2>Banco de dados</h2>
-          <p className="muted">Projetos, grupos e o que está ligado a eles.</p>
+          <p className="muted">Cópia, restauração e limpeza neste computador.</p>
         </div>
       </div>
-      <div className="data-clear-box">
-        <div className="data-clear-label">
-          <span>Limpar banco de dados</span>
-          <button type="button" className="data-clear-info" aria-label="O que é apagado" title={CLEAR_HINT}>
-            <InfoIcon />
-          </button>
+      <ErrorBanner message={action.error} onClose={action.clear} />
+      <div className="data-clear-box data-action">
+        <div>
+          <div className="data-clear-label">
+            <span>Exportar banco de dados</span>
+            <button type="button" className="data-clear-info" aria-label="O que é exportado" title={EXPORT_HINT}>
+              <InfoIcon />
+            </button>
+          </div>
         </div>
-        <Button variant="danger" disabled={busy} data-testid="clear-database" onClick={onClear}>
-          <TrashIcon />
-          {busy ? 'Limpando…' : 'Limpar dados'}
+        <Button type="button" disabled={action.busy} data-testid="export-database" onClick={exportDatabase}>
+          <DownloadIcon />
+          {kind === 'export' ? 'Exportando…' : 'Exportar'}
         </Button>
-        {cleared ? <p className="data-clear-done">Dados dos projetos e grupos apagados.</p> : null}
       </div>
+      <div className="data-clear-box data-action">
+        <div>
+          <div className="data-clear-label">
+            <span>Importar banco de dados</span>
+            <button type="button" className="data-clear-info" aria-label="O que a importação substitui" title={IMPORT_HINT}>
+              <InfoIcon />
+            </button>
+          </div>
+        </div>
+        <Button type="button" disabled={action.busy} data-testid="import-database" onClick={() => void importDatabase()}>
+          <UploadIcon />
+          {kind === 'import' ? 'Importando…' : 'Importar'}
+        </Button>
+      </div>
+      <div className="data-clear-box data-action">
+        <div>
+          <div className="data-clear-label">
+            <span>Limpar banco de dados</span>
+            <button type="button" className="data-clear-info" aria-label="O que é apagado" title={CLEAR_HINT}>
+              <InfoIcon />
+            </button>
+          </div>
+        </div>
+        <Button type="button" variant="danger" disabled={action.busy} data-testid="clear-database" onClick={() => void clearDatabase()}>
+          <TrashIcon />
+          {kind === 'clear' ? 'Limpando…' : 'Limpar dados'}
+        </Button>
+      </div>
+      {notice ? <p className="data-clear-done">{notice}</p> : null}
     </section>
   );
 }
@@ -512,15 +598,20 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
               </button>
             </dd>
           </div>
-          <div>
-            <dt>Armazenamento seguro</dt>
-            <dd>{info.secureStorageAvailable ? 'Disponível' : 'Indisponível'}</dd>
-          </div>
         </dl>
       ) : loading ? (
         <Loading />
       ) : null}
     </section>
+  );
+}
+
+function IntegrationsIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M5.2 3.2h5.6v3.1H5.2zM3 9.7h4.2v3.1H3zM8.8 9.7H13v3.1H8.8z" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M8 6.3v3.4M5.1 9.7V8h5.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -530,6 +621,24 @@ function DatabaseIcon() {
       <ellipse cx="8" cy="3.6" rx="4.6" ry="1.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
       <path d="M3.4 3.6v8.8c0 .94 2.06 1.7 4.6 1.7s4.6-.76 4.6-1.7V3.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
       <path d="M3.4 8c0 .94 2.06 1.7 4.6 1.7s4.6-.76 4.6-1.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M8 2.4v7.1M5.1 6.7 8 9.6l2.9-2.9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3.2 11.4v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

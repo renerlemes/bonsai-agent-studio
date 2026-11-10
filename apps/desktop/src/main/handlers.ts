@@ -18,10 +18,28 @@ import type { AgentStudioDatabase } from '@agent-studio/persistence';
 import { authorizeMcp, oauthAccessExpired, probeMcp, refreshMcpGrant, McpOAuthGrants, type McpOAuthGrant } from '@agent-studio/agent-runtime';
 import { validateWorkflow } from '@agent-studio/workflow-engine';
 
+export interface FileDialogFilter {
+  name: string;
+  extensions: string[];
+}
+
+export interface SaveFileRequest {
+  title: string;
+  defaultPath: string;
+  filters: FileDialogFilter[];
+}
+
+export interface OpenFileRequest {
+  title: string;
+  filters: FileDialogFilter[];
+}
+
 /** Recursos dependentes do Electron, injetados para manter os handlers testáveis sem Electron. */
 export interface HostPlatform {
   appInfo(): Omit<AppInfo, 'sqliteVersion' | 'secureStorageAvailable'>;
   pickFolder(): Promise<string | null>;
+  pickSaveFile(request: SaveFileRequest): Promise<string | null>;
+  pickOpenFile(request: OpenFileRequest): Promise<string | null>;
   /** Abre uma pasta no gerenciador de arquivos do sistema. */
   openPath(path: string): Promise<void>;
   /** Abre o navegador na página de autorização OAuth do MCP. */
@@ -128,6 +146,32 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
       }
       db.clearProjectData();
       return { cleared: true };
+    },
+    'database.export': async () => {
+      const stamp = new Date();
+      const day = `${stamp.getFullYear()}-${String(stamp.getMonth() + 1).padStart(2, '0')}-${String(stamp.getDate()).padStart(2, '0')}`;
+      const picked = await platform.pickSaveFile({
+        title: 'Exportar banco de dados',
+        defaultPath: `agent-studio-${day}.db`,
+        filters: [{ name: 'Banco SQLite', extensions: ['db'] }],
+      });
+      if (!picked) return { path: null };
+      await db.exportTo(picked);
+      return { path: picked };
+    },
+    'database.import': async () => {
+      const busy = db.runs.listActive().find((run) => runtime.isActive(run.id));
+      if (busy) {
+        throw new RuntimeError('Há execuções ativas. Cancele-as antes de importar o banco.', 'PROJECT_BUSY');
+      }
+      const picked = await platform.pickOpenFile({
+        title: 'Importar banco de dados',
+        filters: [{ name: 'Banco SQLite', extensions: ['db'] }],
+      });
+      if (!picked) return { imported: false };
+      await db.replaceWith(picked);
+      runtime.applySettings();
+      return { imported: true };
     },
     'settings.get': () => db.settings.getGlobal(),
     'settings.save': (input) => {
@@ -282,6 +326,13 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
     'integrations.test': ({ id }) => sync.test(id),
     'integrations.projects': ({ id }) => sync.projects(id),
     'integrations.import': (input) => sync.importTasks(input),
+    'integrations.binding': ({ projectId }) => sync.binding(projectId),
+    'integrations.bindingSave': (input) => sync.saveBinding(input),
+    'integrations.workItems': (input) => sync.workItems(input),
+    'integrations.states': ({ connectionId, externalProjectId }) => sync.states(connectionId, externalProjectId),
+    'integrations.teams': ({ connectionId, externalProjectId }) => sync.teams(connectionId, externalProjectId),
+    'integrations.sprints': ({ connectionId, externalProjectId, teamId }) => sync.sprints(connectionId, externalProjectId, teamId),
+    'integrations.importSelected': (input) => sync.importSelected(input),
 
     'templates.list': () => listTemplates(),
     'templates.install': ({ kind, id, projectId }) => installTemplate(db, kind, id, projectId),

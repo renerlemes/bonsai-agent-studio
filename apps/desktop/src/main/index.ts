@@ -162,6 +162,7 @@ async function bootstrap(): Promise<void> {
     },
   });
   runtime = rt;
+  const sync = new TaskSyncService(db, rt.redactor);
   let columnChangeDepth = 0;
   db.tasks.onColumnChange = (change) => {
     if (SMOKE_OUT || columnChangeDepth > 8) return;
@@ -169,13 +170,13 @@ async function bootstrap(): Promise<void> {
     try {
       if (change.fromColumnId) rt.runColumnChangeAutomations(change.task.id, change.fromColumnId, 'task_left');
       if (change.toColumnId) rt.runColumnChangeAutomations(change.task.id, change.toColumnId, 'task_entered');
+      if (change.toColumnId) void sync.pushStateForColumn(change.task.id, change.toColumnId);
     } catch {
       // A automação não desfaz a mudança de coluna.
     } finally {
       columnChangeDepth -= 1;
     }
   };
-  const sync = new TaskSyncService(db, rt.redactor);
   const interrupted = rt.recoverInterrupted();
   if (interrupted.length > 0) console.warn(`[agent-studio] ${interrupted.length} execução(ões) interrompida(s) aguardando decisão do usuário.`);
 
@@ -195,6 +196,16 @@ async function bootstrap(): Promise<void> {
       }),
       pickFolder: async () => {
         const options: Electron.OpenDialogOptions = { properties: ['openDirectory'], title: 'Selecionar pasta do projeto' };
+        const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+      },
+      pickSaveFile: async (request) => {
+        const options: Electron.SaveDialogOptions = { title: request.title, defaultPath: request.defaultPath, filters: request.filters };
+        const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
+        return result.canceled ? null : result.filePath || null;
+      },
+      pickOpenFile: async (request) => {
+        const options: Electron.OpenDialogOptions = { title: request.title, filters: request.filters, properties: ['openFile'] };
         const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
         return result.canceled ? null : (result.filePaths[0] ?? null);
       },

@@ -324,4 +324,40 @@ export class TasksRepository {
       return existing ? 'updated' : 'imported';
     });
   }
+
+  findImported(connectionId: string, externalId: string): Task | null {
+    const row = this.sql.get<{ id: string }>(
+      `SELECT tasks.id FROM tasks JOIN external_tasks ON external_tasks.id = tasks.external_task_id WHERE external_tasks.connection_id = ? AND external_tasks.external_id = ?`,
+      connectionId,
+      externalId,
+    );
+    return row ? this.find(String(row.id)) : null;
+  }
+
+  /** Id do work item na plataforma, a partir da linha local de external_tasks. */
+  externalWorkItemId(externalTaskRowId: string): string | null {
+    return strOrNull(this.sql.get('SELECT external_id FROM external_tasks WHERE id = ?', externalTaskRowId)?.external_id);
+  }
+
+  setExternalState(id: string, state: string): void {
+    const changed = this.sql.run('UPDATE tasks SET external_state = ?, updated_at = ? WHERE id = ?', state, nowIso(), id);
+    if (changed.changes === 0) throw new NotFoundError('Tarefa', id);
+  }
+
+  /** Primeira entrada no projeto. Não avisa a troca de coluna, para não devolver o estado ao Azure. */
+  placeImported(taskId: string, projectId: string, columnId: string): void {
+    const current = this.get(taskId);
+    if (current.projectId === projectId && current.columnId) return;
+    const base = current.projectId === projectId ? current : { ...current, columnId: null };
+    const placement = this.place(base, current.status, projectId, columnId);
+    this.sql.run(
+      'UPDATE tasks SET project_id = ?, column_id = ?, status = ?, updated_at = ? WHERE id = ?',
+      projectId,
+      placement.columnId,
+      placement.status,
+      nowIso(),
+      taskId,
+    );
+    this.settle(taskId, placement.columnId, undefined, true);
+  }
 }

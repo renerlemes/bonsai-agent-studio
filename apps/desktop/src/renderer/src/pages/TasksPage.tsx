@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import type { AgentDefinition, BoardColumn, SaveTaskInput, Task, TaskExecutionKind, TaskSource, WorkflowDefinition } from '@agent-studio/contracts';
-import { call, subscribe } from '../api';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { AgentDefinition, BoardColumn, NormalizedExternalTask, SaveTaskInput, Task, TaskExecutionKind, TaskSource, WorkflowDefinition } from '@agent-studio/contracts';
+import { call, errorMessage, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity } from '../running-tasks';
+import { SearchSelect } from './IntegrationsPage';
 import { Badge, Button, Empty, EmptySelectOption, ErrorBanner, Field, InfoBanner, Loading, PageHeader, TaskActivityMark, confirmAction } from '../ui';
 
 const SOURCES: { id: TaskSource; label: string }[] = [
@@ -13,9 +14,6 @@ const SOURCES: { id: TaskSource; label: string }[] = [
   { id: 'jira', label: 'Jira' },
 ];
 const sourceLabel = (s: TaskSource) => SOURCES.find((x) => x.id === s)?.label ?? s;
-
-/** O botão volta quando a importação for exibida de novo. */
-const SHOW_IMPORT_TASKS = false;
 
 function taskDisplayId(task: Task): string | null {
   const raw = task.source === 'local' ? (task.localNumber == null ? null : String(task.localNumber)) : task.externalKey;
@@ -108,11 +106,78 @@ function compareTasksOnBoard(columns: readonly BoardColumn[], a: Task, b: Task):
   return a.boardPosition - b.boardPosition || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
 }
 
-export function TasksPage({ embedded = false, leadingActions = null }: { embedded?: boolean; leadingActions?: ReactNode } = {}) {
+export function TaskToolbar({
+  search,
+  columnId,
+  columns,
+  onSearch,
+  onColumnId,
+  onAdd,
+  onImport,
+}: {
+  search: string;
+  columnId: string;
+  columns: BoardColumn[];
+  onSearch(value: string): void;
+  onColumnId(value: string): void;
+  onAdd?(): void;
+  onImport?(): void;
+}) {
+  return (
+    <div className="toolbar task-toolbar">
+      <input placeholder="Buscar por título, descrição ou chave…" value={search} onChange={(event) => onSearch(event.target.value)} />
+      <select value={columnId} onChange={(event) => onColumnId(event.target.value)} aria-label="Coluna">
+        <EmptySelectOption empty={columns.length === 0} />
+        {columns.length > 0 ? <option value="">Todas as colunas</option> : null}
+        {columns.map((column) => (
+          <option key={column.id} value={column.id}>
+            {column.name}
+          </option>
+        ))}
+      </select>
+      {onAdd || onImport ? (
+        <div className="task-toolbar-actions">
+          {onAdd ? (
+            <Button variant="primary" onClick={onAdd}>
+              <PlusIcon />
+              Adicionar Tarefa
+            </Button>
+          ) : null}
+          {onImport ? (
+            <Button onClick={onImport}>
+              <DownloadIcon />
+              Importar Tarefa
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function TasksPage({
+  embedded = false,
+  leadingActions = null,
+  search: searchProp,
+  columnId: columnIdProp,
+  onSearchChange,
+  onColumnChange,
+}: {
+  embedded?: boolean;
+  leadingActions?: ReactNode;
+  search?: string;
+  columnId?: string;
+  onSearchChange?(value: string): void;
+  onColumnChange?(value: string): void;
+} = {}) {
   const { currentProject } = useApp();
   const action = useAction();
-  const [columnId, setColumnId] = useState('');
-  const [search, setSearch] = useState('');
+  const [searchState, setSearchState] = useState('');
+  const [columnState, setColumnState] = useState('');
+  const search = searchProp ?? searchState;
+  const columnId = columnIdProp ?? columnState;
+  const setSearch = onSearchChange ?? setSearchState;
+  const setColumnId = onColumnChange ?? setColumnState;
   const boardColumns = useAsync(
     () => (currentProject ? call('columns.list', { projectId: currentProject.id }) : Promise.resolve([] as BoardColumn[])),
     [currentProject?.id],
@@ -172,48 +237,43 @@ export function TasksPage({ embedded = false, leadingActions = null }: { embedde
   );
   const agentsById = new Map((agents.data ?? []).map((agent) => [agent.id, agent]));
 
+  const openCreate = () => {
+    setCreating(true);
+    setEditing(null);
+  };
   const addTask = (
-    <Button
-      variant="primary"
-      onClick={() => {
-        setCreating(true);
-        setEditing(null);
-      }}
-    >
+    <Button variant="primary" onClick={openCreate}>
       <PlusIcon />
       Adicionar Tarefa
     </Button>
   );
-  const importTask = SHOW_IMPORT_TASKS ? (
+  const importTask = (
     <Button onClick={() => setImportOpen(true)}>
       <DownloadIcon />
-      Importar Tarefas
+      Importar Tarefa
     </Button>
-  ) : null;
+  );
+  const toolbar = (
+    <TaskToolbar
+      search={search}
+      columnId={columnId}
+      columns={boardColumns.data ?? []}
+      onSearch={setSearch}
+      onColumnId={setColumnId}
+      onAdd={leadingActions ? openCreate : undefined}
+      onImport={leadingActions ? () => setImportOpen(true) : undefined}
+    />
+  );
   const body = (
     <>
       <PageHeader title="Tarefas" actions={leadingActions ?? <>{addTask}{importTask}</>} />
+      {embedded ? toolbar : null}
       <div className={embedded ? 'board-list task-list' : 'task-list'}>
-      <div className="toolbar task-toolbar">
-        <input placeholder="Buscar por título, descrição ou chave…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select value={columnId} onChange={(e) => setColumnId(e.target.value)} aria-label="Coluna">
-          <EmptySelectOption empty={(boardColumns.data ?? []).length === 0} />
-          {(boardColumns.data ?? []).length > 0 ? <option value="">Todas as colunas</option> : null}
-          {(boardColumns.data ?? []).map((column) => (
-            <option key={column.id} value={column.id}>
-              {column.name}
-            </option>
-          ))}
-        </select>
-        {leadingActions ? (
-          <div className="task-toolbar-actions">
-            {addTask}
-            {importTask}
-          </div>
-        ) : null}
-      </div>
+      {embedded ? null : toolbar}
       <ErrorBanner message={action.error ?? tasks.error} onClose={action.clear} />
-      {SHOW_IMPORT_TASKS && importOpen ? <ImportTasksDialog onClose={() => setImportOpen(false)} /> : null}
+      {importOpen && currentProject ? (
+        <ImportTasksDialog projectId={currentProject.id} onClose={() => setImportOpen(false)} onImported={() => tasks.reload()} />
+      ) : null}
       {creating || editing ? (
         <TaskEditor
           key={editing?.id ?? 'new'}
@@ -391,7 +451,6 @@ export function TaskEditor({
           </button>
         </div>
         <div className="form-dialog-body stack">
-          {task && task.source !== 'local' ? <InfoBanner>Tarefa importada de {sourceLabel(task.source)}. O título na origem não é alterado.</InfoBanner> : null}
           <Field label="Título" required>
             <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} maxLength={500} autoFocus />
           </Field>
@@ -474,109 +533,532 @@ export function TaskEditor({
   );
 }
 
-const IMPORT_SOURCES = [
-  { id: 'azure_devops', label: 'Azure DevOps', enabled: false },
-  { id: 'github', label: 'GitHub', enabled: true },
-  { id: 'jira', label: 'Jira', enabled: false },
-  { id: 'linear', label: 'Linear', enabled: false },
-] as const;
-
-type ImportSourceId = (typeof IMPORT_SOURCES)[number]['id'];
-
-function ImportTasksDialog({ onClose }: { onClose(): void }) {
-  const [selected, setSelected] = useState<ImportSourceId | null>(null);
+export function ImportTasksDialog({ projectId, onClose, onImported }: { projectId: string; onClose(): void; onImported(): void }) {
+  const { navigate } = useApp();
+  const connections = useAsync(() => call('integrations.list', {}), []);
+  const binding = useAsync(() => call('integrations.binding', { projectId }), [projectId]);
+  const [azureOpen, setAzureOpen] = useState(false);
+  const azure = (connections.data ?? []).filter((connection) => connection.provider === 'azure_devops');
+  const bound = binding.data && azure.some((connection) => connection.id === binding.data?.connectionId) ? binding.data : null;
+  const connection = bound ? azure.find((item) => item.id === bound.connectionId) : undefined;
   useEffect(() => {
+    if (azureOpen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [azureOpen, onClose]);
+  const goSettings = (page: 'settings' | 'integrations') => {
+    onClose();
+    navigate(page === 'settings' ? { page: 'settings', id: 'integrations' } : { page: 'integrations' });
+  };
+  const ready = !connections.loading && !binding.loading;
   return (
-    <div className="confirm-backdrop" onMouseDown={onClose}>
-      <div
-        className="form-dialog import-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="import-tasks-title"
-        data-testid="import-tasks-dialog"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="form-dialog-head">
-          <h2 id="import-tasks-title">Importar tarefas</h2>
-          <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-              <path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-        <div className="form-dialog-body">
-          <div className="import-source-grid" role="group" aria-label="Origem">
-            {IMPORT_SOURCES.map((source) => (
-              <button
-                key={source.id}
-                type="button"
-                className={`import-source${selected === source.id ? ' selected' : ''}`}
-                disabled={!source.enabled}
-                title={source.enabled ? source.label : `${source.label} indisponível`}
-                aria-pressed={source.enabled ? selected === source.id : undefined}
-                autoFocus={source.id === 'github'}
-                onClick={() => setSelected(source.id)}
-              >
-                <ImportSourceIcon id={source.id} />
-                <span>{source.label}</span>
+    <>
+      <div className="confirm-backdrop" onMouseDown={onClose}>
+        <div className="form-dialog import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-tasks-title" data-testid="import-tasks-dialog" onMouseDown={(event) => event.stopPropagation()}>
+          <div className="form-dialog-head">
+            <h2 id="import-tasks-title">Importar tarefa</h2>
+            <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
+              <CloseIcon />
+            </button>
+          </div>
+          <div className="form-dialog-body stack">
+            {connections.loading || binding.loading ? <Loading /> : null}
+            {ready && azure.length === 0 ? (
+              <Empty title="Nenhuma conexão do Azure DevOps">
+                <Button onClick={() => goSettings('settings')}>Abrir configurações do aplicativo</Button>
+              </Empty>
+            ) : null}
+            {ready && azure.length > 0 && !bound?.externalProjectId ? (
+              <Empty title="Escolha o projeto do Azure">
+                <Button onClick={() => goSettings('integrations')}>Abrir configurações do projeto</Button>
+              </Empty>
+            ) : null}
+            {ready && bound?.externalProjectId && !bound.teamId ? (
+              <Empty title="Escolha o time do Azure">
+                <Button onClick={() => goSettings('integrations')}>Abrir configurações do projeto</Button>
+              </Empty>
+            ) : null}
+            {ready && bound?.externalProjectId && bound.teamId ? (
+              <button type="button" className="import-source" onClick={() => setAzureOpen(true)}>
+                <span>{connection?.name ?? 'Azure DevOps'}</span>
+                <span className="muted small">Azure DevOps</span>
               </button>
-            ))}
+            ) : null}
+          </div>
+          <div className="form-dialog-actions">
+            <Button onClick={onClose}>Cancelar</Button>
           </div>
         </div>
-        <div className="form-dialog-actions">
-          <Button onClick={onClose}>Cancelar</Button>
+      </div>
+      {azureOpen && bound?.externalProjectId && bound.teamId && connection ? (
+        <AzureImportDialog
+          projectId={projectId}
+          connectionId={connection.id}
+          externalProjectId={bound.externalProjectId}
+          teamId={bound.teamId}
+          onBack={() => setAzureOpen(false)}
+          onClose={onClose}
+          onImported={onImported}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function AzureImportDialog({
+  projectId,
+  connectionId,
+  externalProjectId,
+  teamId,
+  onBack,
+  onClose,
+  onImported,
+}: {
+  projectId: string;
+  connectionId: string;
+  externalProjectId: string;
+  teamId: string;
+  onBack(): void;
+  onClose(): void;
+  onImported(): void;
+}) {
+  const action = useAction();
+  const [sprints, setSprints] = useState<{ id: string; name: string }[]>([]);
+  const [sprintsLoading, setSprintsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [iterationId, setIterationId] = useState('');
+  const [items, setItems] = useState<NormalizedExternalTask[]>([]);
+  const [itemsLoading, setItemsLoading] = useState(false);
+  const [query, setQuery] = useState('');
+  const [assignee, setAssignee] = useState('');
+  const [status, setStatus] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [detail, setDetail] = useState<NormalizedExternalTask | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const itemsFor = useRef('');
+  useEffect(() => {
+    let active = true;
+    setSprintsLoading(true);
+    setLoadError(null);
+    void call('integrations.sprints', { connectionId, externalProjectId, teamId })
+      .then((next) => {
+        if (active) setSprints(next);
+      })
+      .catch((err: unknown) => {
+        if (active) setLoadError(errorMessage(err));
+      })
+      .finally(() => {
+        if (active) setSprintsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [connectionId, externalProjectId, teamId]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (detail) {
+        setDetail(null);
+        return;
+      }
+      onBack();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [detail, onBack]);
+  const loadItems = (sprintId: string) => {
+    itemsFor.current = sprintId;
+    setIterationId(sprintId);
+    setItems([]);
+    setSelected([]);
+    setExpanded([]);
+    setAssignee('');
+    setStatus([]);
+    setDetail(null);
+    setItemsLoading(true);
+    setLoadError(null);
+    return action.run(async () => {
+      try {
+        const next = await call('integrations.workItems', { connectionId, externalProjectId, teamId, iterationId: sprintId, limit: 100 });
+        if (itemsFor.current !== sprintId) return;
+        setItems(next);
+      } finally {
+        if (itemsFor.current === sprintId) setItemsLoading(false);
+      }
+    });
+  };
+  const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  const toggleExpanded = (id: string) => setExpanded((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  const people = [...new Set(items.map((item) => item.assignee?.trim()).filter((name): name is string => Boolean(name)))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const stories = items.filter((item) => !item.parentExternalId).sort(compareBacklogOrder);
+  const statuses = [...new Set(stories.map((story) => story.state?.trim()).filter((state): state is string => Boolean(state)))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const tasksOf = (id: string) => items.filter((item) => item.parentExternalId === id);
+  const visibleStories = stories.filter(
+    (story) =>
+      matchesStatus(story, status) &&
+      ((matchesTitle(story, query) && matchesAssignee(story, assignee)) ||
+        tasksOf(story.externalId).some((task) => matchesTitle(task, query) && matchesAssignee(task, assignee))),
+  );
+  const importSelected = () =>
+    action.run(async () => {
+      const result = await call('integrations.importSelected', { projectId, externalIds: selected });
+      onImported();
+      if (result.errors.length === 0) {
+        onClose();
+        return;
+      }
+      setNotice(`Importadas ${result.imported}, atualizadas ${result.updated}. ${result.errors.slice(0, 3).join(' ')}`);
+    });
+  return (
+    <>
+      <div className="confirm-backdrop" onMouseDown={onBack}>
+        <div className="form-dialog import-dialog azure-import" role="dialog" aria-modal="true" aria-labelledby="azure-import-title" aria-busy={sprintsLoading || itemsLoading} data-testid="azure-import-dialog" onMouseDown={(event) => event.stopPropagation()}>
+          <div className="form-dialog-head">
+            <h2 id="azure-import-title">Azure DevOps</h2>
+            <button type="button" className="confirm-close" aria-label="Fechar" onClick={onBack}>
+              <CloseIcon />
+            </button>
+          </div>
+          <div className="form-dialog-body stack">
+            {sprintsLoading ? (
+              <p className="muted" role="status">
+                Carregando sprints…
+              </p>
+            ) : (
+              <Field label="Sprint">
+                <SearchSelect
+                  label="Sprint"
+                  value={iterationId}
+                  disabled={itemsLoading}
+                  options={sprints.map((sprint) => ({ value: sprint.id, label: sprint.name }))}
+                  onChange={(next) => {
+                    if (!next) {
+                      itemsFor.current = '';
+                      setIterationId('');
+                      setItems([]);
+                      setItemsLoading(false);
+                      setExpanded([]);
+                      setAssignee('');
+                      setStatus([]);
+                      return;
+                    }
+                    void loadItems(next);
+                  }}
+                />
+              </Field>
+            )}
+            {!sprintsLoading ? (
+              <div className="import-filters">
+                <Field label="Título">
+                  <input value={query} placeholder="Título" aria-label="Título" onChange={(event) => setQuery(event.target.value)} />
+                </Field>
+                <Field label="Usuário">
+                  <SearchSelect
+                    label="Usuário"
+                    value={assignee}
+                    disabled={!iterationId || itemsLoading}
+                    loading={itemsLoading}
+                    options={people.map((name) => ({ value: name, label: name }))}
+                    onChange={setAssignee}
+                  />
+                </Field>
+                <div className="field">
+                  <span className="field-label">Status</span>
+                  <StatusMultiSelect options={statuses} value={status} disabled={!iterationId || itemsLoading} onChange={setStatus} />
+                </div>
+              </div>
+            ) : null}
+            {itemsLoading ? (
+              <p className="muted" role="status">
+                Carregando tarefas…
+              </p>
+            ) : null}
+            {iterationId && !itemsLoading ? (
+              <div className="import-work-items">
+                <table className="table import-table">
+                  <thead>
+                    <tr>
+                      <th className="col-tools" />
+                      <th className="col-id">ID</th>
+                      <th>Título</th>
+                      <th className="col-user">Usuário</th>
+                      <th className="col-status">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleStories.length === 0 && !action.error ? (
+                      <tr>
+                        <td className="muted" colSpan={5}>
+                          Nenhuma user story encontrada.
+                        </td>
+                      </tr>
+                    ) : null}
+                    {visibleStories.map((story) => {
+                      const tasks = tasksOf(story.externalId);
+                      const shown = tasks.filter((task) => matchesAssignee(task, assignee) && (matchesTitle(task, query) || matchesTitle(story, query)));
+                      const open = expanded.includes(story.externalId);
+                      return (
+                        <ImportStoryRows
+                          key={story.externalId}
+                          story={story}
+                          tasks={shown}
+                          expandable={tasks.length > 0}
+                          open={open}
+                          selected={selected}
+                          onToggle={toggle}
+                          onExpand={() => toggleExpanded(story.externalId)}
+                          onOpen={setDetail}
+                        />
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+            {notice ? <InfoBanner>{notice}</InfoBanner> : null}
+            <ErrorBanner message={loadError ?? action.error} onClose={() => { setLoadError(null); action.clear(); }} />
+          </div>
+          <div className="form-dialog-actions">
+            <Button onClick={onBack} disabled={action.busy}>
+              Voltar
+            </Button>
+            <Button onClick={onClose} disabled={action.busy}>
+              Cancelar
+            </Button>
+            {iterationId && !itemsLoading ? (
+              <Button variant="primary" disabled={action.busy || selected.length === 0} onClick={() => void importSelected()}>
+                Importar
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
+      {detail ? (
+        <div className="confirm-backdrop" onMouseDown={() => setDetail(null)}>
+          <div className="form-dialog import-detail" role="dialog" aria-modal="true" aria-labelledby="import-detail-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="form-dialog-head">
+              <h2 id="import-detail-title">
+                {detail.key ? `${detail.key} ` : ''}
+                {detail.title}
+              </h2>
+              <button type="button" className="confirm-close" aria-label="Fechar" onClick={() => setDetail(null)}>
+                <CloseIcon />
+              </button>
+            </div>
+            <div className="form-dialog-body">
+              <p className="import-detail-text">{detail.description.trim() || 'Sem descrição.'}</p>
+            </div>
+            <div className="form-dialog-actions">
+              {detail.url?.startsWith('https://') ? (
+                <a className="btn btn-secondary" href={detail.url} target="_blank" rel="noreferrer">
+                  Abrir no board
+                </a>
+              ) : null}
+              <Button onClick={() => setDetail(null)}>Fechar</Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function ImportStoryRows({
+  story,
+  tasks,
+  expandable,
+  open,
+  selected,
+  onToggle,
+  onExpand,
+  onOpen,
+}: {
+  story: NormalizedExternalTask;
+  tasks: NormalizedExternalTask[];
+  expandable: boolean;
+  open: boolean;
+  selected: string[];
+  onToggle(id: string): void;
+  onExpand(): void;
+  onOpen(item: NormalizedExternalTask): void;
+}) {
+  return (
+    <>
+      <tr>
+        <td className="col-tools">
+          <span className="import-tools">
+            <input type="checkbox" aria-label={`Selecionar ${story.title}`} checked={selected.includes(story.externalId)} onChange={() => onToggle(story.externalId)} />
+            {expandable ? (
+              <button type="button" className="import-expand" aria-expanded={open} aria-label={open ? 'Ocultar tasks' : 'Mostrar tasks'} onClick={onExpand}>
+                <ChevronIcon />
+              </button>
+            ) : null}
+          </span>
+        </td>
+        <td className="col-id">
+          <ImportWorkItemId item={story} />
+        </td>
+        <td>
+          <button type="button" className="import-title" onClick={() => onOpen(story)}>
+            {story.title}
+          </button>
+        </td>
+        <td className="col-user">{story.assignee ?? ''}</td>
+        <td className="col-status">{story.state ?? ''}</td>
+      </tr>
+      {expandable && open
+        ? tasks.map((task) => (
+            <tr key={task.externalId} className="child">
+              <td className="col-tools">
+                <span className="import-tools">
+                  <input type="checkbox" aria-label={`Selecionar ${task.title}`} checked={selected.includes(task.externalId)} onChange={() => onToggle(task.externalId)} />
+                </span>
+              </td>
+              <td className="col-id">
+                <ImportWorkItemId item={task} />
+              </td>
+              <td>
+                <button type="button" className="import-title" onClick={() => onOpen(task)}>
+                  {task.title}
+                </button>
+              </td>
+              <td className="col-user">{task.assignee ?? ''}</td>
+              <td className="col-status">{task.state ?? ''}</td>
+            </tr>
+          ))
+        : null}
+    </>
+  );
+}
+
+function ImportWorkItemId({ item }: { item: NormalizedExternalTask }) {
+  const href = item.url?.startsWith('https://') ? item.url : null;
+  if (!href) return item.externalId;
+  return (
+    <a className="import-id" href={href} target="_blank" rel="noreferrer" title="Abrir no Azure DevOps" aria-label={`Abrir ${item.externalId} no Azure DevOps`}>
+      {item.externalId}
+    </a>
+  );
+}
+
+function compareBacklogOrder(left: NormalizedExternalTask, right: NormalizedExternalTask): number {
+  const a = left.order ?? Number.POSITIVE_INFINITY;
+  const b = right.order ?? Number.POSITIVE_INFINITY;
+  if (a !== b) return a - b;
+  return Number(left.externalId) - Number(right.externalId);
+}
+
+function matchesTitle(item: NormalizedExternalTask, query: string): boolean {
+  const wanted = query.trim().toLocaleLowerCase('pt-BR');
+  if (!wanted) return true;
+  return `${item.key ?? ''} ${item.title}`.toLocaleLowerCase('pt-BR').includes(wanted);
+}
+
+function matchesAssignee(item: NormalizedExternalTask, assignee: string): boolean {
+  const wanted = assignee.trim().toLocaleLowerCase('pt-BR');
+  if (!wanted) return true;
+  return (item.assignee ?? '').trim().toLocaleLowerCase('pt-BR') === wanted;
+}
+
+function matchesStatus(item: NormalizedExternalTask, status: readonly string[]): boolean {
+  if (status.length === 0) return true;
+  return status.includes((item.state ?? '').trim());
+}
+
+function StatusMultiSelect({ options, value, disabled, onChange }: { options: readonly string[]; value: readonly string[]; disabled: boolean; onChange(next: string[]): void }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+  const toggle = (state: string) => onChange(value.includes(state) ? value.filter((item) => item !== state) : [...value, state]);
+  return (
+    <div className={`status-multi${disabled ? ' is-disabled' : ''}`} ref={root} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+      <div
+        className="status-multi-control"
+        role="combobox"
+        aria-label="Status"
+        aria-expanded={open}
+        aria-disabled={disabled}
+        tabIndex={disabled ? -1 : 0}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          if (!disabled) setOpen((current) => !current);
+        }}
+        onKeyDown={(event) => {
+          if (disabled) return;
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setOpen((current) => !current);
+          }
+        }}
+      >
+        {value.length === 0 ? <span className="muted">Todos</span> : null}
+        {value.map((state) => (
+          <span key={state} className="status-badge">
+            <span>{state}</span>
+            <button
+              type="button"
+              aria-label={`Remover ${state}`}
+              disabled={disabled}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                onChange(value.filter((item) => item !== state));
+              }}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <ChevronIcon />
+      </div>
+      {open && !disabled ? (
+        <ul className="search-select-menu" role="listbox" aria-multiselectable="true">
+          {options.length === 0 ? <li className="muted">Nenhum registro...</li> : null}
+          {options.map((state) => (
+            <li key={state}>
+              <button type="button" role="option" aria-selected={value.includes(state)} className={value.includes(state) ? 'active' : undefined} onMouseDown={(event) => event.preventDefault()} onClick={(event) => { event.stopPropagation(); toggle(state); setOpen(false); }}>
+                {state}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }
 
-function ImportSourceIcon({ id }: { id: ImportSourceId }) {
-  if (id === 'linear') return <LinearIcon />;
-  if (id === 'azure_devops') return <AzureIcon />;
-  if (id === 'github') return <GitHubIcon />;
-  return <JiraIcon />;
-}
-
-function LinearIcon() {
+function CloseIcon() {
   return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path fill="currentColor" d="M8 1.3a6.7 6.7 0 1 0 5.8 10.1l-1.4-.8A5.2 5.2 0 1 1 8 2.8V1.3z" />
-      <path fill="currentColor" d="M8.7 1.4 14.2 4.4 12.5 7 8.7 4.9V1.4z" />
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }
 
-function AzureIcon() {
+function ChevronIcon() {
   return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path fill="currentColor" d="M6.6 1.3 8.7 5.7 6 6.9 8.2 14.7 3.2 10.3 1 11.1 5.5 4 6.6 1.3z" />
-      <path fill="currentColor" d="M8.9 5.8 11.1 1.5 15 3.2 13.5 9.8 8.9 13.4V5.8z" opacity="0.72" />
-    </svg>
-  );
-}
-
-function GitHubIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path
-        fill="currentColor"
-        d="M8 1.2a6.8 6.8 0 0 0-2.15 13.25c.34.06.46-.15.46-.33v-1.16c-1.88.41-2.28-.9-2.28-.9-.3-.78-.75-1-.75-1-.62-.42.05-.41.05-.41.68.05 1.04.7 1.04.7.6 1.04 1.58.74 1.97.56.06-.44.24-.74.43-.91-1.5-.17-3.08-.75-3.08-3.34 0-.74.26-1.34.7-1.81-.07-.17-.3-.87.06-1.81 0 0 .57-.18 1.86.69a6.4 6.4 0 0 1 3.38 0c1.29-.87 1.86-.69 1.86-.69.36.94.13 1.64.07 1.81.43.47.69 1.07.69 1.81 0 2.6-1.58 3.17-3.09 3.34.24.21.46.62.46 1.25v1.85c0 .18.12.4.47.33A6.8 6.8 0 0 0 8 1.2z"
-      />
-    </svg>
-  );
-}
-
-function JiraIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path fill="currentColor" d="M8 1.2 14.7 8 8 10.3 1.3 8 8 1.2zm0 3.1L4.6 8 8 8.9 11.4 8 8 4.3z" />
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
