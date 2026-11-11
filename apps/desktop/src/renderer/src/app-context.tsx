@@ -22,12 +22,11 @@ export interface AppContextValue {
   refreshApprovals(): void;
   navigate(target: NavTarget): void;
   target: NavTarget;
-  /** Padrão oculto. Ligado, a barra volta a listar as seções do projeto. */
-  showProjectTopMenu: boolean;
-  setShowProjectTopMenu(value: boolean): void;
   boardView: BoardView;
   setBoardView(view: BoardView): void;
   pendingApprovals: number;
+  /** Abre de novo a tela de boas-vindas da primeira abertura. */
+  openIntro(): void;
 }
 
 export const AppContext = createContext<AppContextValue | null>(null);

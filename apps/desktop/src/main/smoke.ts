@@ -27,23 +27,17 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
     check('bridge exposta', typeof api === 'object' && typeof api.invoke === 'function');
     check('sem Node no renderer', typeof window.require === 'undefined' && typeof window.process === 'undefined');
     await waitFor(() => document.querySelector('[data-testid="app-ready"]'));
+    const introSkip = document.querySelector('[data-testid="intro-skip"]');
+    if (introSkip) {
+      introSkip.click();
+      await waitFor(() => !document.querySelector('[data-testid="intro"]'));
+    }
     const info = await call('app.info', {});
     check('app.info', info.electron && info.sqliteVersion, { electron: info.electron, sqlite: info.sqliteVersion, secureStorage: info.secureStorageAvailable });
-    const statusVersion = await waitFor(() => {
-      const el = document.querySelector('[data-testid="status-version"]');
-      return el && el.textContent.trim() === 'v' + info.version ? el : null;
-    });
-    const statusBar = document.querySelector('.status-bar');
-    const barBox = statusBar?.getBoundingClientRect();
-    const versionBox = statusVersion?.getBoundingClientRect();
-    check(
-      'barra de status: versão no canto direito',
-      !!statusVersion && !!barBox && !!versionBox && barBox.width >= window.innerWidth - 2 && versionBox.right >= barBox.right - 20 && versionBox.left > barBox.left + barBox.width / 2,
-      statusVersion ? statusVersion.textContent.trim() : null,
-    );
+    check('sem barra de status', !document.querySelector('.status-bar') && !document.querySelector('[data-testid="status-version"]'));
 
     const navLabels = () => [...document.querySelectorAll('[data-testid="nav-item"]')].map((n) => n.getAttribute('data-label'));
-    const projectNav = ['Board', 'Tarefas', 'Integrações', 'Agentes', 'Skills', 'MCP', 'Workflows', 'Execuções', 'Configurações'];
+    const projectNav = ['Tarefas', 'Integrações', 'Agentes', 'Skills', 'MCP', 'Workflows', 'Execuções'];
     const initialNav = navLabels();
     check('sem projeto: menu superior vazio', initialNav.length === 0, initialNav);
     check('sem projeto: seções do projeto ocultas', projectNav.every((label) => !initialNav.includes(label)));
@@ -51,49 +45,29 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       'Configurações, Assistentes e Integrações fora do menu superior',
       !initialNav.some((label) => ['Configurações', 'Assistentes', 'Integrações'].includes(label)),
     );
-    check('navegar: Dashboard', !!(await waitFor(() => { const e = document.querySelector('[data-testid="page-title"]'); return e && e.textContent.trim() === 'Dashboard' ? e : null; })));
-    const settingsBtn = document.querySelector('[data-testid="status-settings"]');
-    const sep = document.querySelector('[data-testid="status-sep"]');
-    const settingsBox = settingsBtn?.getBoundingClientRect();
-    const sepBox = sep?.getBoundingClientRect();
-    const versionAfter = document.querySelector('[data-testid="status-version"]')?.getBoundingClientRect();
-    check(
-      'barra de status: configurações à esquerda da versão, com separador',
-      !document.querySelector('[data-testid="status-assistants"]') && !document.querySelector('[data-testid="status-integrations"]')
-        && !!settingsBtn && !!sep && !!settingsBox && !!sepBox && !!versionAfter
-        && settingsBox.right <= sepBox.left + 1
-        && sepBox.right <= versionAfter.left + 1
-        && sepBox.height >= 8 && sepBox.width <= 2,
-    );
-    const openStatus = async (btn, title) => {
-      btn?.click();
-      return waitFor(() => {
-        const e = document.querySelector('[data-testid="page-title"]');
-        return e && e.textContent.trim() === title ? e : null;
-      });
-    };
-    check('navegar: Configurações pelo ícone da barra de status', !!(await openStatus(settingsBtn, 'Configurações')));
+    check('navegar: Dashboard', !!(await waitFor(() => { const e = document.querySelector('[data-testid="dashboard-greeting"]'); return e && /^(Bom dia|Boa tarde|Boa noite)$/.test(e.textContent.trim()) ? e : null; })));
+    document.querySelector('[data-testid="app-menu"]')?.click();
+    const settingsItem = await waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.getAttribute('data-label') === 'Configurações') ?? null);
+    settingsItem?.click();
+    check('navegar: Configurações pelo menu do aplicativo', !!(await waitFor(() => {
+      const e = document.querySelector('[data-testid="page-title"]');
+      return e && e.textContent.trim() === 'Configurações' ? e : null;
+    })));
     const settingsNav = () => [...document.querySelectorAll('[data-testid="settings-nav"]')].map((n) => n.textContent.trim());
     const settingsKickers = () => [...document.querySelectorAll('[data-testid="settings-kicker"]')].map((n) => n.textContent.trim());
     check(
       'configurações: menu Sistema em ordem alfabética',
-      settingsKickers()[0] === 'Sistema' && settingsNav().slice(0, 6).join('|') === 'Aparência|Assistentes|Banco de dados|Projetos|Segurança|Sobre',
+      settingsKickers()[0] === 'Sistema' && settingsNav().slice(0, 5).join('|') === 'Armazenamento|Assistentes|Geral|Segurança|Sobre',
       settingsNav(),
     );
     check(
-      'configurações: Biblioteca com Agentes, Skills, MCP e Integrações',
-      settingsKickers()[1] === 'Biblioteca' && settingsNav().slice(6).join('|') === 'Agentes|Integrações|MCP|Skills',
+      'configurações: Recursos com Agentes, Skills, MCP e Integrações',
+      settingsKickers()[1] === 'Recursos' && settingsNav().slice(5).join('|') === 'Agentes|Integrações|MCP|Skills',
       settingsKickers(),
     );
-    check('configurações: Aparência é a página inicial', !!(await waitFor(() => {
+    check('configurações: Geral é a página inicial', !!(await waitFor(() => {
       const panel = document.querySelector('[data-testid="settings-panel"][data-section="appearance"]');
       return panel && panel.textContent.includes('Tema') ? panel : null;
-    })));
-    document.querySelector('[data-testid="settings-nav"][data-section="projects"]')?.click();
-    check('configurações: Projetos deixa o menu superior oculto', !!(await waitFor(() => {
-      const box = document.querySelector('[data-testid="show-project-top-menu"]');
-      const panel = document.querySelector('[data-testid="settings-panel"][data-section="projects"]');
-      return box instanceof HTMLInputElement && !box.checked && panel && panel.textContent.includes('Mostrar menu superior ao selecionar um projeto') ? box : null;
     })));
     document.querySelector('[data-testid="settings-nav"][data-section="security"]')?.click();
     check('configurações: abre Segurança', !!(await waitFor(() => {
@@ -151,9 +125,7 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       if (createdItem) createdItem.click();
       await waitFor(() => document.querySelector('[data-testid="page-title"]')?.textContent.trim() === 'Tarefas');
       const openNav = navLabels();
-      check('com projeto: menu superior oculto', openNav.length === 0, openNav);
-      check('com projeto: título na barra', document.querySelector('[data-testid="project-title"]')?.textContent.trim() === 'Sem grupo · Projeto smoke');
-      check('com projeto: título sem link', document.querySelector('[data-testid="project-title"]')?.tagName === 'SPAN');
+      check('com projeto: menu superior visível', openNav.join('|') === projectNav.join('|'), openNav);
       check('com projeto: abre Tarefas', document.querySelector('[data-testid="page-title"]')?.textContent.trim() === 'Tarefas');
       const viewLabels = () => [...document.querySelectorAll('[data-testid="board-view"] button')].map((button) => button.textContent.trim());
       check('board: Quadro e Lista', viewLabels().join('|') === 'Quadro|Lista', viewLabels());
@@ -161,16 +133,17 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       check('board: lista', !!(await waitFor(() => document.querySelector('[data-testid="board-view"][data-mode="list"]') && document.querySelector('.board-list .toolbar input'))));
       document.querySelector('[data-testid="board-view"] [data-view="board"]')?.click();
       check('board: quadro', !!(await waitFor(() => document.querySelector('[data-testid="board-view"][data-mode="board"]') && document.querySelector('.board'))));
-      document.querySelector('.brand')?.click();
-      check('marca volta ao Dashboard', !!(await waitFor(() => {
-        const title = document.querySelector('[data-testid="page-title"]');
-        return title && title.textContent.trim() === 'Dashboard' && !document.querySelector('[data-testid="project-title"]') ? title : null;
+      document.querySelector('[data-testid="app-menu"]')?.click();
+      (await waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.getAttribute('data-label') === 'Dashboard')))?.click();
+      check('menu volta ao Dashboard', !!(await waitFor(() => {
+        const title = document.querySelector('[data-testid="dashboard-greeting"]');
+        return title && /^(Bom dia|Boa tarde|Boa noite)$/.test(title.textContent.trim()) && navLabels().length === 0 ? title : null;
       })));
       createdItem.click();
-      await waitFor(() => document.querySelector('[data-testid="project-title"]'));
+      await waitFor(() => document.querySelector('[data-testid="nav-item"][data-label="Tarefas"]'));
       const openProjectSettings = async () => {
         document.querySelector('[aria-label="Opções de Projeto smoke"]')?.click();
-        (await waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Configurações')))?.click();
+        (await waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.getAttribute('data-label') === 'Configurações')))?.click();
         await waitFor(() => document.querySelector('[data-testid="project-settings-panel"][data-section="general"]'));
       };
       await openProjectSettings();
@@ -210,7 +183,7 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       const workflows = await call('workflows.list', {});
       check('workflow persistido após reinício', workflows.length >= 1, workflows.length);
       document.querySelector('[aria-label="Opções de Projeto smoke"]')?.click();
-      (await waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Configurações')))?.click();
+      (await waitFor(() => [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.getAttribute('data-label') === 'Configurações')))?.click();
       const opened = await waitFor(() => {
         const title = document.querySelector('[data-testid="page-title"]');
         const name = document.querySelector('[data-testid="project-settings"]');
@@ -258,8 +231,8 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
         return e && e.textContent.trim() === 'Tarefas' ? e : null;
       });
       check('árvore: clique no projeto abre as tarefas', !!boardTitle);
-      const projectTitle = await waitFor(() => document.querySelector('[data-testid="project-title"]'));
-      check('barra corresponde ao projeto clicado', !!(projectTitle && projectTitle.textContent.includes('Projeto smoke')));
+      const openNav = navLabels();
+      check('com projeto: menu superior visível', openNav.join('|') === projectNav.join('|'), openNav);
     }
   } catch (err) {
     check('exceção', false, String(err && err.message || err));
@@ -327,12 +300,12 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true });
   win.setContentSize(1440, 900);
   const shots: { file: string; script: string; delayMs?: number }[] = [
-    { file: 'dashboard.png', script: `document.querySelector('.brand')?.click()` },
+    { file: 'dashboard.png', script: `document.querySelector('[data-testid="app-menu"]')?.click(); setTimeout(() => [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.getAttribute('data-label') === 'Dashboard')?.click(), 200)` },
     { file: 'board.png', script: `document.querySelector('[data-testid="tree-project"]')?.click()` },
     {
       file: 'projetos.png',
       script: `document.querySelector('[aria-label="Opções de Projeto smoke"]')?.click();
-        setTimeout(() => [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Configurações')?.click(), 200)`,
+        setTimeout(() => [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.getAttribute('data-label') === 'Configurações')?.click(), 200)`,
     },
     {
       file: 'revisao.png',
@@ -344,7 +317,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
       file: 'workflow-editor.png',
       script: `document.querySelector('[aria-label="Opções de Projeto smoke"]')?.click();
         setTimeout(() => {
-          [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Configurações')?.click();
+          [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.getAttribute('data-label') === 'Configurações')?.click();
           setTimeout(() => {
             document.querySelector('[data-testid="project-settings-nav"][data-section="workflows"]')?.click();
             setTimeout(() => document.querySelector('.workflow-table .task-icon[title="Editar"]')?.click(), 400);
@@ -352,7 +325,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
         }, 200)`,
       delayMs: 2500,
     },
-    { file: 'assistants.png', script: `document.querySelector('[data-testid="status-settings"]').click(); setTimeout(() => document.querySelector('[data-testid="settings-nav"][data-section="assistants"]')?.click(), 300)` },
+    { file: 'assistants.png', script: `document.querySelector('[data-testid="app-menu"]')?.click(); setTimeout(() => { [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.getAttribute('data-label') === 'Configurações')?.click(); setTimeout(() => document.querySelector('[data-testid="settings-nav"][data-section="assistants"]')?.click(), 300); }, 200)` },
   ];
   for (const shot of shots) {
     await win.webContents.executeJavaScript(`${shot.script}; true`, true);

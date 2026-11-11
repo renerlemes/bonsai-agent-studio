@@ -3,6 +3,7 @@
 # por isso nenhum node_modules é empacotado e não há módulos nativos para recompilar.
 appId: dev.agentstudio.desktop
 productName: Agent Studio
+icon: build/icon.png
 copyright: Copyright © 2026 Agent Studio
 directories:
   output: release
@@ -11,6 +12,9 @@ files:
   - package.json
   - build-stamp.json
   - '!**/*.map'
+extraResources:
+  - from: build/icon.png
+    to: icon.png
 asar: true
 npmRebuild: false
 # Publicação/auto-update ainda não configurados (ver docs/DISTRIBUTION.md).

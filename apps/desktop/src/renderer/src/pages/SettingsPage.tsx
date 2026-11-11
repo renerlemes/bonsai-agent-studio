@@ -8,7 +8,7 @@ import { AssistantsPage } from './AssistantsPage';
 import { SkillsPage } from './SkillsPage';
 import { McpPage } from './McpPage';
 import { AppIntegrationsSection } from './IntegrationsPage';
-import { Badge, Button, ErrorBanner, Field, InfoBanner, Loading, PageHeader, confirmAction } from '../ui';
+import { ErrorBanner, Loading, PageHeader, confirmAction } from '../ui';
 
 const lines = (s: string): string[] =>
   s
@@ -32,19 +32,18 @@ export const applyTheme = (theme: GlobalSettings['theme']): void => {
   stopWatchingSystemTheme = () => media.removeEventListener('change', paint);
 };
 
-type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'projects' | 'integrations' | 'agents' | 'skills' | 'mcp';
+type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'integrations' | 'agents' | 'skills' | 'mcp';
 
-const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'projects', 'integrations', 'agents', 'skills', 'mcp'];
+const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'integrations', 'agents', 'skills', 'mcp'];
 
 function settingsSection(id: string | undefined): SettingsSection {
   return SETTINGS_SECTIONS.find((section) => section === id) ?? 'appearance';
 }
 
 const SYSTEM_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
-  { id: 'appearance', label: 'Aparência', icon: <AppearanceIcon /> },
+  { id: 'appearance', label: 'Geral', icon: <GeneralIcon /> },
   { id: 'assistants', label: 'Assistentes', icon: <TerminalIcon /> },
-  { id: 'database', label: 'Banco de dados', icon: <DatabaseIcon /> },
-  { id: 'projects', label: 'Projetos', icon: <ProjectsIcon /> },
+  { id: 'database', label: 'Armazenamento', icon: <DatabaseIcon /> },
   { id: 'security', label: 'Segurança', icon: <ShieldIcon /> },
   { id: 'about', label: 'Sobre', icon: <InfoIcon /> },
 ];
@@ -56,16 +55,15 @@ const LIBRARY_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[
   { id: 'integrations', label: 'Integrações', icon: <IntegrationsIcon /> },
 ];
 
-const SUBTITLE: Record<'appearance' | 'security' | 'about' | 'database' | 'projects', string> = {
-  appearance: 'Tema claro, escuro ou o do sistema.',
+const SUBTITLE: Record<'appearance' | 'security' | 'about' | 'database', string> = {
+  appearance: 'Aparência',
   security: 'Política global de permissão, comandos e concorrência.',
-  about: 'Versão, runtime e local do banco neste computador.',
-  database: 'Cópia, restauração e limpeza do banco neste computador.',
-  projects: 'O que aparece na barra superior depois de escolher um projeto.',
+  about: 'Versão, atualizações, licença e ajuda',
+  database: 'Cópia, restauração e limpeza do banco neste computador',
 };
 
 export function SettingsPage() {
-  const { target, navigate, setShowProjectTopMenu } = useApp();
+  const { target, navigate } = useApp();
   const settings = useAsync(() => call('settings.get', {}), []);
   const info = useAsync(() => call('app.info', {}), []);
   const action = useAction();
@@ -77,8 +75,6 @@ export function SettingsPage() {
   const [baseline, setBaseline] = useState<GlobalSettings | null>(null);
   const [execs, setExecs] = useState('');
   const [patterns, setPatterns] = useState('');
-  const [saved, setSaved] = useState(false);
-
   useEffect(() => {
     if (!settings.data) return;
     setDraft(settings.data);
@@ -87,70 +83,40 @@ export function SettingsPage() {
     setPatterns(settings.data.security.sensitiveCommandPatterns.join('\n'));
   }, [settings.data]);
 
-  const showSave = section === 'security';
-  const cancelEdits = () => {
-    if (!baseline) return;
-    setDraft(baseline);
-    setExecs(baseline.security.allowedExecutables.join('\n'));
-    setPatterns(baseline.security.sensitiveCommandPatterns.join('\n'));
-    setSaved(false);
-    action.clear();
-  };
+  const sectionLabel = [...SYSTEM_SECTIONS, ...LIBRARY_SECTIONS].find((item) => item.id === section)?.label ?? 'Geral';
   const embedded = section === 'agents' || section === 'skills' || section === 'mcp' || section === 'assistants' || section === 'integrations';
 
-  const save = () => {
-    if (!draft) return;
-    const current = draft;
-    const security = current.security;
-    return action.run(async () => {
-      const result = await call('settings.save', {
-        ...current,
-        security: { ...security, allowedExecutables: lines(execs), sensitiveCommandPatterns: lines(patterns) },
-      });
+  const persistSettings = (next: GlobalSettings) => {
+    setDraft(next);
+    void action.run(async () => {
+      const result = await call('settings.save', next);
       setDraft(result);
       setBaseline(result);
       applyTheme(result.theme);
-      setSaved(true);
-    });
-  };
-
-  const chooseProjectMenu = (showProjectTopMenu: boolean) => {
-    if (!draft || action.busy || draft.showProjectTopMenu === showProjectTopMenu) return;
-    const next = { ...draft, showProjectTopMenu };
-    setDraft(next);
-    setShowProjectTopMenu(showProjectTopMenu);
-    void action.run(async () => {
-      const result = await call('settings.save', {
-        ...next,
-        security: { ...next.security, allowedExecutables: lines(execs), sensitiveCommandPatterns: lines(patterns) },
-      });
-      setDraft(result);
-      setBaseline(result);
-      setShowProjectTopMenu(result.showProjectTopMenu);
     });
   };
 
   const chooseTheme = (theme: GlobalSettings['theme']) => {
     if (!draft || action.busy || draft.theme === theme) return;
-    const next = { ...draft, theme };
-    setDraft(next);
-    applyTheme(theme);
-    void action.run(async () => {
-      const result = await call('settings.save', {
-        ...next,
-        security: { ...next.security, allowedExecutables: lines(execs), sensitiveCommandPatterns: lines(patterns) },
-      });
-      setDraft(result);
-      setBaseline(result);
-      applyTheme(result.theme);
+    persistSettings({
+      ...draft,
+      theme,
+      security: { ...draft.security, allowedExecutables: lines(execs), sensitiveCommandPatterns: lines(patterns) },
     });
+    applyTheme(theme);
   };
 
   return (
     <div className="settings-page">
       <aside className="settings-side">
+        <div className="settings-side-head">
+          <button type="button" className="settings-back" aria-label="Voltar ao início" onClick={() => navigate({ page: 'dashboard' })}>
+            <BackIcon />
+          </button>
+          <h1 data-testid="page-title">Configurações</h1>
+        </div>
         <SettingsGroup label="Sistema" items={SYSTEM_SECTIONS} section={section} onSelect={selectSection} />
-        <SettingsGroup label="Biblioteca" items={LIBRARY_SECTIONS} section={section} onSelect={selectSection} />
+        <SettingsGroup label="Recursos" items={LIBRARY_SECTIONS} section={section} onSelect={selectSection} />
       </aside>
       {embedded ? (
         <div className="settings-main" data-testid="settings-panel" data-section={section}>
@@ -173,79 +139,54 @@ export function SettingsPage() {
           )}
         </div>
       ) : (
-      <form
-        className="settings-main"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (action.busy || !showSave) return;
-          void save();
-        }}
-      >
-        <PageHeader
-          title="Configurações"
-          subtitle={section === 'appearance' || section === 'security' || section === 'about' || section === 'database' || section === 'projects' ? SUBTITLE[section] : undefined}
-          actions={
-            showSave ? (
-              <>
-                {saved ? <Badge tone="success">Salvo</Badge> : null}
-                <Button type="button" onClick={cancelEdits} disabled={action.busy || !baseline}>
-                  Cancelar
-                </Button>
-                <Button variant="primary" type="submit" disabled={action.busy || !draft}>
-                  Salvar
-                </Button>
-              </>
-            ) : undefined
-          }
-        />
-        <ErrorBanner message={action.error} onClose={action.clear} />
-        <div className="settings-sections" data-testid="settings-panel" data-section={section}>
-          {section === 'appearance' ? (
-            draft ? (
-              <GeneralSection draft={draft} onChoose={chooseTheme} />
-            ) : settings.error ? (
-              <ErrorBanner message={settings.error} />
-            ) : (
-              <Loading />
-            )
-          ) : null}
-          {section === 'security' ? (
-            draft ? (
-              <SecuritySection
-                draft={draft}
-                execs={execs}
-                patterns={patterns}
-                onExecs={(value) => (setSaved(false), setExecs(value))}
-                onPatterns={(value) => (setSaved(false), setPatterns(value))}
-                onChange={(patch) => (setSaved(false), setDraft({ ...draft, security: { ...draft.security, ...patch } }))}
+        <form
+          className="settings-main settings-centered"
+          onSubmit={(event) => event.preventDefault()}>
+          <PageHeader
+            title={sectionLabel}
+            subtitle={section === 'appearance' || section === 'security' || section === 'about' || section === 'database' ? SUBTITLE[section] : undefined}
+          />
+          <ErrorBanner message={action.error} onClose={action.clear} />
+          <div className="settings-sections" data-testid="settings-panel" data-section={section}>
+            {section === 'appearance' ? draft ? <GeneralSection draft={draft} onChoose={chooseTheme} /> : settings.error ? <ErrorBanner message={settings.error} /> : <Loading /> : null}
+            {section === 'security' ? (
+              draft ? (
+                <SecuritySection
+                  draft={draft}
+                  baseline={baseline}
+                  execs={execs}
+                  patterns={patterns}
+                  onExecs={setExecs}
+                  onPatterns={setPatterns}
+                  onCommit={(patch) =>
+                    persistSettings({
+                      ...draft,
+                      security: {
+                        ...draft.security,
+                        ...patch,
+                        allowedExecutables: lines(execs),
+                        sensitiveCommandPatterns: lines(patterns),
+                      },
+                    })
+                  }
+                />
+              ) : settings.error ? (
+                <ErrorBanner message={settings.error} />
+              ) : (
+                <Loading />
+              )
+            ) : null}
+            {section === 'about' ? <AboutSection info={info.data} loading={!info.data && !info.error} error={info.error} /> : null}
+            {section === 'database' ? (
+              <DatabaseSection
+                onImported={(savedSettings) => {
+                  settings.setData(savedSettings);
+                  applyTheme(savedSettings.theme);
+                }}
               />
-            ) : settings.error ? (
-              <ErrorBanner message={settings.error} />
-            ) : (
-              <Loading />
-            )
-          ) : null}
-          {section === 'about' ? <AboutSection info={info.data} loading={!info.data && !info.error} error={info.error} /> : null}
-          {section === 'database' ? (
-            <DatabaseSection
-              onImported={(savedSettings) => {
-                settings.setData(savedSettings);
-                applyTheme(savedSettings.theme);
-                setShowProjectTopMenu(savedSettings.showProjectTopMenu);
-              }}
-            />
-          ) : null}
-          {section === 'projects' ? (
-            draft ? (
-              <ProjectsSection draft={draft} onChange={chooseProjectMenu} />
-            ) : settings.error ? (
-              <ErrorBanner message={settings.error} />
-            ) : (
-              <Loading />
-            )
-          ) : null}
-        </div>
-      </form>
+            ) : null}
+          </div>
+        </form>
       )}
     </div>
   );
@@ -279,8 +220,7 @@ function SettingsGroup({
             data-testid="settings-nav"
             data-section={item.id}
             aria-current={section === item.id ? 'page' : undefined}
-            onClick={() => onSelect(item.id)}
-          >
+            onClick={() => onSelect(item.id)}>
             <span className="settings-nav-icon">{item.icon}</span>
             <span className="ellipsis">{item.label}</span>
           </button>
@@ -290,167 +230,141 @@ function SettingsGroup({
   );
 }
 
-function systemColorScheme(): 'dark' | 'light' {
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
 function GeneralSection({ draft, onChoose }: { draft: GlobalSettings; onChoose: (theme: GlobalSettings['theme']) => void }) {
-  const [systemScheme, setSystemScheme] = useState(systemColorScheme);
-  const followSystem = draft.theme === 'system';
-
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => setSystemScheme(media.matches ? 'dark' : 'light');
-    media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
-  }, []);
-
   return (
-    <section className="card stack">
-      <h2>Aparência</h2>
-      <p className="muted">Escolha um tema ou acompanhe o claro e o escuro do sistema.</p>
-      <label className="appearance-follow">
-        <span>Seguir a aparência do sistema</span>
-        <span className="appearance-switch">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={followSystem}
-            aria-label="Seguir a aparência do sistema"
-            onChange={(event) => onChoose(event.target.checked ? 'system' : systemScheme)}
-          />
-          <span className="appearance-switch-track" aria-hidden="true" />
-        </span>
-      </label>
-      <p className="theme-label">Tema</p>
-      <div className="theme-choices" role="radiogroup" aria-label="Tema">
-        <ThemeChoice label="Escuro" mode="dark" selected={draft.theme === 'dark' || (followSystem && systemScheme === 'dark')} onSelect={() => onChoose('dark')} />
-        <ThemeChoice label="Claro" mode="light" selected={draft.theme === 'light' || (followSystem && systemScheme === 'light')} onSelect={() => onChoose('light')} />
+    <section className="settings-sheet">
+      <div className="settings-row">
+        <span className="settings-row-label">Tema</span>
+        <div className="theme-segment" role="radiogroup" aria-label="Tema">
+          <button type="button" role="radio" aria-checked={draft.theme === 'system'} className={draft.theme === 'system' ? 'on' : ''} onClick={() => onChoose('system')}>
+            <MonitorIcon />
+            Sistema
+          </button>
+          <button type="button" role="radio" aria-checked={draft.theme === 'light'} className={draft.theme === 'light' ? 'on' : ''} onClick={() => onChoose('light')}>
+            <SunIcon />
+            Claro
+          </button>
+          <button type="button" role="radio" aria-checked={draft.theme === 'dark'} className={draft.theme === 'dark' ? 'on' : ''} onClick={() => onChoose('dark')}>
+            <MoonIcon />
+            Escuro
+          </button>
+        </div>
       </div>
-    </section>
-  );
-}
-
-function ThemeChoice({ label, mode, selected, onSelect }: { label: string; mode: 'dark' | 'light'; selected: boolean; onSelect: () => void }) {
-  return (
-    <button type="button" className={`theme-choice ${selected ? 'selected' : ''}`} role="radio" aria-checked={selected} onClick={onSelect}>
-      <span className={`theme-preview ${mode}`} aria-hidden="true">
-        <span className="theme-preview-lines">
-          <span />
-          <span />
-          <span />
-        </span>
-      </span>
-      <span className="theme-choice-name">{label}</span>
-    </button>
-  );
-}
-
-function ProjectsSection({ draft, onChange }: { draft: GlobalSettings; onChange(show: boolean): void }) {
-  return (
-    <section className="card stack">
-      <h2>Projetos</h2>
-      <label className="appearance-follow">
-        <span>Mostrar menu superior ao selecionar um projeto</span>
-        <span className="appearance-switch">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={draft.showProjectTopMenu}
-            data-testid="show-project-top-menu"
-            aria-label="Mostrar menu superior ao selecionar um projeto"
-            onChange={(event) => onChange(event.target.checked)}
-          />
-          <span className="appearance-switch-track" aria-hidden="true" />
-        </span>
-      </label>
     </section>
   );
 }
 
 function SecuritySection({
   draft,
+  baseline,
   execs,
   patterns,
   onExecs,
   onPatterns,
-  onChange,
+  onCommit,
 }: {
   draft: GlobalSettings;
+  baseline: GlobalSettings | null;
   execs: string;
   patterns: string;
   onExecs: (value: string) => void;
   onPatterns: (value: string) => void;
-  onChange: (patch: Partial<GlobalSettings['security']>) => void;
+  onCommit: (patch: Partial<GlobalSettings['security']>) => void;
 }) {
   const sec = draft.security;
+  const commitLists = () => {
+    if (!baseline) return;
+    const sameExecs = lines(execs).join('\n') === baseline.security.allowedExecutables.join('\n');
+    const samePatterns = lines(patterns).join('\n') === baseline.security.sensitiveCommandPatterns.join('\n');
+    if (sameExecs && samePatterns) return;
+    onCommit({});
+  };
   return (
-    <>
-      <section className="card stack">
-        <h2>Segurança global</h2>
-        <InfoBanner>Projetos e arquivos de configuração do repositório só podem tornar esta política mais restritiva, nunca removê-la.</InfoBanner>
-        <Field label="Permissão máxima de agentes">
-          <select value={sec.maxAgentPermission} onChange={(e) => onChange({ maxAgentPermission: e.target.value as PermissionMode })}>
-            <option value="read_only">Somente leitura</option>
-            <option value="workspace_write">Escrita no workspace</option>
-            <option value="full_access">Acesso total (sem sandbox)</option>
-          </select>
-        </Field>
-        <label className="check">
-          <input type="checkbox" checked={sec.allowCommandNodes} onChange={(e) => onChange({ allowCommandNodes: e.target.checked })} />
-          Permitir nós de comando em workflows
-        </label>
-        <Field label="Executáveis permitidos em nós de comando" hint="Um por linha. Nome base sem extensão (ex.: git, pnpm). Sempre executados sem shell.">
-          <textarea className="mono" rows={5} value={execs} onChange={(e) => onExecs(e.target.value)} />
-        </Field>
-        <Field label="Padrões de comandos sensíveis (exigem aprovação)" hint="Um por linha; comparação por substring sem diferenciar maiúsculas.">
-          <textarea className="mono" rows={6} value={patterns} onChange={(e) => onPatterns(e.target.value)} />
-        </Field>
-        <div className="grid cols-2">
-          <Field label="Execuções simultâneas">
-            <input type="number" min={1} max={16} value={sec.maxConcurrentRuns} onChange={(e) => onChange({ maxConcurrentRuns: Math.min(16, Math.max(1, Number(e.target.value) || 1)) })} />
-          </Field>
-          <Field label="Processos simultâneos">
+    <div className="about-groups">
+      <section className="about-group">
+        <h2>Política</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <div>
+              <span className="settings-row-label">Permissão máxima de agentes</span>
+              <p className="about-note">Projetos só podem tornar esta política mais restritiva</p>
+            </div>
+            <select value={sec.maxAgentPermission} onChange={(e) => onCommit({ maxAgentPermission: e.target.value as PermissionMode })}>
+              <option value="read_only">Somente leitura</option>
+              <option value="workspace_write">Escrita no workspace</option>
+              <option value="full_access">Acesso total (sem sandbox)</option>
+            </select>
+          </div>
+          <div className="settings-row">
+            <div>
+              <span className="settings-row-label">Segredos nos logs</span>
+              <p className="about-note">Oculta tokens e senhas nos registros</p>
+            </div>
+            <div className="theme-segment" role="radiogroup" aria-label="Segredos nos logs">
+              <button type="button" role="radio" aria-checked={sec.redactSecretsInLogs} className={sec.redactSecretsInLogs ? 'on' : ''} onClick={() => onCommit({ redactSecretsInLogs: true })}>
+                Ocultar
+              </button>
+              <button type="button" role="radio" aria-checked={!sec.redactSecretsInLogs} className={sec.redactSecretsInLogs ? '' : 'on'} onClick={() => onCommit({ redactSecretsInLogs: false })}>
+                Mostrar
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section className="about-group">
+        <h2>Comandos</h2>
+        <div className="settings-sheet">
+          <div className="settings-row about-key-row">
+            <div>
+              <span className="settings-row-label">Executáveis</span>
+              <p className="about-note">Um por linha, sem extensão. Ex.: git, pnpm. Sempre sem shell</p>
+            </div>
+            <textarea className="mono" rows={5} value={execs} onChange={(e) => onExecs(e.target.value)} onBlur={commitLists} />
+          </div>
+          <div className="settings-row about-key-row">
+            <div>
+              <span className="settings-row-label">Padrões sensíveis</span>
+              <p className="about-note">Um por linha. A comparação ignora maiúsculas e exige aprovação</p>
+            </div>
+            <textarea className="mono" rows={6} value={patterns} onChange={(e) => onPatterns(e.target.value)} onBlur={commitLists} />
+          </div>
+        </div>
+      </section>
+      <section className="about-group">
+        <h2>Concorrência</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <span className="settings-row-label">Execuções simultâneas</span>
+            <input
+              type="number"
+              min={1}
+              max={16}
+              value={sec.maxConcurrentRuns}
+              onChange={(e) => onCommit({ maxConcurrentRuns: Math.min(16, Math.max(1, Number(e.target.value) || 1)) })}
+            />
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-label">Processos simultâneos</span>
             <input
               type="number"
               min={1}
               max={32}
               value={sec.maxConcurrentProcesses}
-              onChange={(e) => onChange({ maxConcurrentProcesses: Math.min(32, Math.max(1, Number(e.target.value) || 1)) })}
+              onChange={(e) => onCommit({ maxConcurrentProcesses: Math.min(32, Math.max(1, Number(e.target.value) || 1)) })}
             />
-          </Field>
+          </div>
         </div>
-        <label className="check">
-          <input type="checkbox" checked disabled />
-          Redigir segredos nos logs (sempre ativo)
-        </label>
       </section>
-      <section className="card stack">
-        <h2>Limites do isolamento</h2>
-        <ul className="small">
-          <li>O diretório do projeto não é uma sandbox completa. Agentes rodam com o seu usuário do sistema operacional.</li>
-          <li>O isolamento de arquivos e rede de um agente depende da sandbox oferecida pelo próprio assistente (ex.: modos de sandbox do Codex).</li>
-          <li>Nós de comando nunca usam shell, aceitam apenas executáveis da allowlist e têm o diretório restrito ao projeto.</li>
-          <li>Variáveis de ambiente com aparência de segredo são removidas dos processos filhos, exceto as necessárias para o assistente autenticar.</li>
-        </ul>
-      </section>
-    </>
+    </div>
   );
 }
-
-const EXPORT_HINT = 'Grava uma cópia do banco SQLite. Os segredos continuam cifrados com a chave deste computador.';
-const IMPORT_HINT = 'Substitui o banco atual pela cópia escolhida. As pastas no disco não mudam. Credenciais cifradas em outro computador podem não abrir.';
-const CLEAR_HINT =
-  'Apaga o cadastro de todos os projetos e grupos, com tarefas, colunas, workflows, execuções, agentes, skills e MCP desses projetos. As pastas no disco, as configurações, a biblioteca global e as integrações permanecem.';
 
 function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings) => void }) {
   const { reloadProjects, reloadGroups, refreshApprovals } = useApp();
   const action = useAction();
   const [kind, setKind] = useState<'export' | 'import' | 'clear' | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const run = (next: 'export' | 'import' | 'clear', fn: () => Promise<void>) => {
-    setNotice(null);
     setKind(next);
     void action.run(async () => {
       try {
@@ -463,17 +377,11 @@ function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings
 
   const exportDatabase = () => {
     run('export', async () => {
-      const result = await call('database.export', {});
-      if (result.path) setNotice('Banco exportado.');
+      await call('database.export', {});
     });
   };
 
-  const importDatabase = async () => {
-    const ok = await confirmAction(
-      'O banco atual será substituído pela cópia escolhida. Projetos, grupos, configurações, biblioteca e integrações passam a ser os do arquivo. As pastas no disco não mudam.',
-      { title: 'Importar banco de dados', confirmLabel: 'Importar' },
-    );
-    if (!ok) return;
+  const importDatabase = () => {
     run('import', async () => {
       const result = await call('database.import', {});
       if (!result.imported) return;
@@ -481,7 +389,6 @@ function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings
       onImported(savedSettings);
       await Promise.all([reloadProjects(), reloadGroups()]);
       refreshApprovals();
-      setNotice('Banco importado.');
     });
   };
 
@@ -495,114 +402,149 @@ function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings
       await call('database.clear', {});
       await Promise.all([reloadProjects(), reloadGroups()]);
       refreshApprovals();
-      setNotice('Dados dos projetos e grupos apagados.');
     });
   };
 
   return (
-    <section className="card data-clear">
-      <div className="data-clear-head">
-        <DatabaseIcon />
-        <div>
-          <h2>Banco de dados</h2>
-          <p className="muted">Cópia, restauração e limpeza neste computador.</p>
-        </div>
-      </div>
+    <div className="about-groups">
       <ErrorBanner message={action.error} onClose={action.clear} />
-      <div className="data-clear-box data-action">
-        <div>
-          <div className="data-clear-label">
-            <span>Exportar banco de dados</span>
-            <button type="button" className="data-clear-info" aria-label="O que é exportado" title={EXPORT_HINT}>
-              <InfoIcon />
+      <section className="about-group">
+        <h2>Banco de dados</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <div>
+              <span className="settings-row-label">Exportar</span>
+              <p className="about-note">Grava uma cópia do banco neste computador</p>
+            </div>
+            <button type="button" className="about-action" disabled={action.busy} data-testid="export-database" onClick={exportDatabase}>
+              {kind === 'export' ? 'Exportando…' : 'Exportar'}
+            </button>
+          </div>
+          <div className="settings-row">
+            <div>
+              <span className="settings-row-label">Importar</span>
+              <p className="about-note">Substitui o banco atual pela cópia escolhida. As pastas no disco não mudam</p>
+            </div>
+            <button type="button" className="about-action" disabled={action.busy} data-testid="import-database" onClick={importDatabase}>
+              {kind === 'import' ? 'Importando…' : 'Importar'}
+            </button>
+          </div>
+          <div className="settings-row">
+            <div>
+              <span className="settings-row-label">Limpar</span>
+              <p className="about-note">Remove projetos, grupos e os dados deles. As pastas no disco não são apagadas</p>
+            </div>
+            <button type="button" className="about-action" disabled={action.busy} data-testid="clear-database" onClick={() => void clearDatabase()}>
+              {kind === 'clear' ? 'Limpando…' : 'Limpar'}
             </button>
           </div>
         </div>
-        <Button type="button" disabled={action.busy} data-testid="export-database" onClick={exportDatabase}>
-          <DownloadIcon />
-          {kind === 'export' ? 'Exportando…' : 'Exportar'}
-        </Button>
-      </div>
-      <div className="data-clear-box data-action">
-        <div>
-          <div className="data-clear-label">
-            <span>Importar banco de dados</span>
-            <button type="button" className="data-clear-info" aria-label="O que a importação substitui" title={IMPORT_HINT}>
-              <InfoIcon />
-            </button>
-          </div>
-        </div>
-        <Button type="button" disabled={action.busy} data-testid="import-database" onClick={() => void importDatabase()}>
-          <UploadIcon />
-          {kind === 'import' ? 'Importando…' : 'Importar'}
-        </Button>
-      </div>
-      <div className="data-clear-box data-action">
-        <div>
-          <div className="data-clear-label">
-            <span>Limpar banco de dados</span>
-            <button type="button" className="data-clear-info" aria-label="O que é apagado" title={CLEAR_HINT}>
-              <InfoIcon />
-            </button>
-          </div>
-        </div>
-        <Button type="button" variant="danger" disabled={action.busy} data-testid="clear-database" onClick={() => void clearDatabase()}>
-          <TrashIcon />
-          {kind === 'clear' ? 'Limpando…' : 'Limpar dados'}
-        </Button>
-      </div>
-      {notice ? <p className="data-clear-done">{notice}</p> : null}
-    </section>
+      </section>
+    </div>
   );
 }
 
 function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loading: boolean; error: string | null }) {
-  const folder = useAction();
+  const restart = useAction();
+  const { openIntro } = useApp();
+  const relaunch = () => restart.run(() => call('app.relaunch', {}));
   return (
-    <section className="card stack">
-      <h2>Sobre</h2>
-      <ErrorBanner message={error ?? folder.error} />
-      {info ? (
-        <dl className="about-info">
-          <div>
-            <dt>Versão</dt>
-            <dd>{info.version}</dd>
+    <div className="about-groups">
+      <ErrorBanner message={error ?? restart.error} />
+      <section className="about-group">
+        <h2>Atualizações</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <span className="settings-row-label">Versão</span>
+            <span className="about-value">{loading ? '…' : (info?.version ?? '—')}</span>
           </div>
-          <div>
-            <dt>Electron / Chrome / Node</dt>
-            <dd>
-              {info.electron} / {info.chrome} / {info.node}
-            </dd>
+          <div className="settings-row">
+            <span className="settings-row-label">Atualizações</span>
+            <button type="button" className="about-action" disabled>
+              <RefreshIcon />
+              Verificar atualizações
+            </button>
           </div>
-          <div>
-            <dt>Plataforma</dt>
-            <dd>{info.platform}</dd>
+          <div className="settings-row">
+            <span className="settings-row-label">Novidades</span>
+            <span className="about-link is-disabled">
+              Ver todas as novidades
+              <ExternalIcon />
+            </span>
           </div>
-          <div>
-            <dt>SQLite</dt>
-            <dd>{info.sqliteVersion}</dd>
+        </div>
+      </section>
+      <section className="about-group">
+        <h2>Licença</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <span className="settings-row-label">Status</span>
+            <span className="about-value">Sem licença</span>
           </div>
-          <div>
-            <dt>Banco de dados</dt>
-            <dd className="about-path">
-              <span>{info.databasePath}</span>
-              <button
-                type="button"
-                className="task-icon"
-                title="Abrir pasta"
-                aria-label="Abrir pasta do banco de dados"
-                disabled={folder.busy}
-                onClick={() => void folder.run(() => call('app.openDataFolder', {}))}
-              >
-                <FolderIcon />
+          <div className="settings-row about-key-row">
+            <span className="about-key-line">
+              <input aria-label="Licença" placeholder="Cole a chave da licença" disabled />
+              <button type="button" className="about-action" disabled>
+                Ativar
               </button>
-            </dd>
+            </span>
+            <p className="about-note">
+              A licença é individual e pode ser usada em apenas 1 computador ao mesmo tempo. Para gerenciar ou comprar, clique em <span className="about-link is-disabled">Gerenciar licença</span>
+            </p>
           </div>
-        </dl>
-      ) : loading ? (
-        <Loading />
-      ) : null}
-    </section>
+        </div>
+      </section>
+      <section className="about-group">
+        <h2>Ajuda</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <span className="settings-row-label">Introdução</span>
+            <button type="button" className="about-action" onClick={openIntro}>
+              Iniciar
+            </button>
+          </div>
+          <div className="settings-row">
+            <div>
+              <span className="settings-row-label">Reiniciar</span>
+            </div>
+            <button type="button" className="about-action" disabled={restart.busy} onClick={() => void relaunch()}>
+              Reiniciar
+            </button>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-label">Suporte</span>
+            <a className="about-link" href="mailto:renerlemess@gmail.com">
+              renerlemess@gmail.com
+            </a>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-label">Documentos</span>
+            <span className="about-docs">
+              <span className="about-link is-disabled">Termos de uso</span>
+              <span className="about-link is-disabled">Privacidade</span>
+              <span className="about-link is-disabled">Reembolso</span>
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function RefreshIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M12.2 2.6v2.6H9.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ExternalIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M6.2 3.4H3.6v9h9V9.8M8.2 3.4h4.4V7.8M12.4 3.6 7.2 8.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
@@ -625,37 +567,47 @@ function DatabaseIcon() {
   );
 }
 
-function DownloadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 2.4v7.1M5.1 6.7 8 9.6l2.9-2.9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.4v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function UploadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.1V3h3.6v1.1M4.4 4.2l.6 8.2h5.9l.6-8.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function AppearanceIcon() {
+function GeneralIcon() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M8 2.8a5.2 5.2 0 0 1 0 10.4V2.8z" fill="currentColor" />
+      <path d="M2.2 4.2h11.6M2.2 8h11.6M2.2 11.8h11.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <circle cx="5.2" cy="4.2" r="1.35" fill="var(--bg)" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="10.6" cy="8" r="1.35" fill="var(--bg)" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="6.4" cy="11.8" r="1.35" fill="var(--bg)" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+function MonitorIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="2.2" y="2.6" width="11.6" height="8.2" rx="1.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M6 13.2h4M8 10.8v2.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function SunIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="2.3" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M8 2.4v1.4M8 12.2v1.4M2.4 8h1.4M12.2 8h1.4M4 4l1 1M11 11l1 1M12 4l-1 1M5 11l-1 1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M9.2 2.4a4.8 4.8 0 1 0 4.4 6.6 3.8 3.8 0 0 1-4.4-6.6z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function BackIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M13 8H3.2M6.4 4.6 3 8l3.4 3.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -673,14 +625,6 @@ function ShieldIcon() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <path d="M8 2.2 12.8 4v4.1c0 2.7-1.9 4.5-4.8 5.5-2.9-1-4.8-2.8-4.8-5.5V4L8 2.2z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function ProjectsIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.2 4.2h4.1l1.1 1.3h6.2v6.4H2.2z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -709,14 +653,6 @@ function SkillIcon() {
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <path d="M4.2 2.4h5.2L12.6 5.6v8H4.2z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
       <path d="M9.2 2.6v3.1h3.2M6 8.2h4.2M6 10.6h4.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function FolderIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.25 4.25h4l1.2 1.4h6.3v6.1a.8.8 0 0 1-.8.8H3.05a.8.8 0 0 1-.8-.8Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
     </svg>
   );
 }

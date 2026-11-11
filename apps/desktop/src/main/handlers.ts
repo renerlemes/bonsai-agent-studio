@@ -44,6 +44,8 @@ export interface HostPlatform {
   openPath(path: string): Promise<void>;
   /** Abre o navegador na página de autorização OAuth do MCP. */
   openExternal(url: string): Promise<void>;
+  /** Fecha e abre o aplicativo de novo. */
+  relaunch(): void;
 }
 
 export interface HandlerDeps {
@@ -122,6 +124,10 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
       if (!path.isAbsolute(databasePath)) throw new Error('A pasta do banco de dados não está disponível.');
       await platform.openPath(path.dirname(databasePath));
       return { opened: true };
+    },
+    'app.relaunch': () => {
+      platform.relaunch();
+      return { restarted: true };
     },
     'dialog.pickFolder': () => platform.pickFolder(),
     'dashboard.summary': () => {

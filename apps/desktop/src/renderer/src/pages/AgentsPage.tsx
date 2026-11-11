@@ -209,7 +209,7 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
           </div>
           {ordered.map((agent) => (
             <div key={agent.id} className="task-row">
-              <strong className="ellipsis">{agent.name}</strong>
+              <span className="ellipsis">{agent.name}</span>
               <span className="ellipsis">{agent.role || <span className="muted">—</span>}</span>
               <span className="ellipsis">{assistantName(agent.adapterId)}</span>
               <span>

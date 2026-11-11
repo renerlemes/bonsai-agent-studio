@@ -92,6 +92,7 @@ export interface DashboardSummary {
 export const ipcContract = {
   'app.info': Empty,
   'app.openDataFolder': Empty,
+  'app.relaunch': Empty,
   'dialog.pickFolder': Empty,
   'dashboard.summary': Empty,
   'database.clear': Empty,
@@ -209,6 +210,7 @@ export type IpcParsedInput<C extends IpcChannel> = z.output<(typeof ipcContract)
 export interface IpcOutputs {
   'app.info': AppInfo;
   'app.openDataFolder': { opened: true };
+  'app.relaunch': { restarted: true };
   'dialog.pickFolder': string | null;
   'dashboard.summary': DashboardSummary;
   'database.clear': { cleared: true };

@@ -42,6 +42,7 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
           opened.push(folder);
         },
         openExternal: async () => {},
+        relaunch: () => {},
       },
     });
   });
@@ -164,6 +165,7 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
         pickOpenFile: async () => open,
         openPath: async () => {},
         openExternal: async () => {},
+        relaunch: () => {},
       },
     });
     const call = (channel: unknown, input?: unknown) => dispatch(fileHandlers, fileRuntime.redactor, channel, input);

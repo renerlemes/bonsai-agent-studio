@@ -105,6 +105,7 @@ export class RuntimeService {
 
   constructor(private readonly opts: RuntimeServiceOptions) {
     const security = opts.db.settings.getGlobal().security;
+    this.redactor.enabled = security.redactSecretsInLogs;
     this.supervisor = new ProcessSupervisor(security.maxConcurrentProcesses, this.redactor);
     this.runSlots = new Semaphore(security.maxConcurrentRuns);
   }
@@ -116,6 +117,7 @@ export class RuntimeService {
   /** Reaplica limites após mudança de configuração global. */
   applySettings(): void {
     const security = this.db.settings.getGlobal().security;
+    this.redactor.enabled = security.redactSecretsInLogs;
     this.supervisor.setMaxConcurrent(security.maxConcurrentProcesses);
     this.runSlots.setLimit(security.maxConcurrentRuns);
     this.adapterCache = null;

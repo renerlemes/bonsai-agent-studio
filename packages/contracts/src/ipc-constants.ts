@@ -10,6 +10,7 @@ export const IPC_EVENT_NAMES = ['run.event', 'run.updated', 'adapter.login'] as 
 export const IPC_CHANNELS = [
   'app.info',
   'app.openDataFolder',
+  'app.relaunch',
   'dialog.pickFolder',
   'dashboard.summary',
   'database.clear',

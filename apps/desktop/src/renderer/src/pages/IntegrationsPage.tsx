@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { BoardColumn, IntegrationConnection, ProjectIntegrationBinding, TaskProviderInfo } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, Empty, ErrorBanner, Field, InfoBanner, Loading, PageHeader, confirmAction, formatDate } from '../ui';
+import { Button, Empty, ErrorBanner, Field, InfoBanner, Loading, PageHeader, confirmAction, formatDate } from '../ui';
 
 const INTEGRATION_CATEGORIES = [{ id: 'tasks', label: 'Tarefas', providers: ['azure_devops', 'linear', 'jira'] }] as const;
 
@@ -90,21 +90,16 @@ export function AppIntegrationsSection() {
       {connections.data && providers.data && saved.length === 0 ? <Empty title="Nenhuma integração" /> : null}
       {providers.data
         ? groups.map((group) => (
-            <section key={group.id} className="integration-group" aria-label={group.label}>
-              <h3 className="integration-category">{group.label}</h3>
-              {group.items.map((connection) => {
+            <IntegrationTable
+              key={group.id}
+              label={group.label}
+              rows={group.items.flatMap((connection) => {
                 const provider = providers.data?.find((item) => item.id === connection.provider);
-                return provider ? (
-                  <ConnectionCard
-                    key={connection.id}
-                    connection={connection}
-                    provider={provider}
-                    onEdit={() => setup.edit(provider, connection)}
-                    onChanged={connections.reload}
-                  />
-                ) : null;
+                return provider ? [{ connection, provider }] : [];
               })}
-            </section>
+              onEdit={(provider, connection) => setup.edit(provider, connection)}
+              onChanged={connections.reload}
+            />
           ))
         : null}
     </div>
@@ -149,50 +144,41 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
       {!waiting && connections.data && saved.length === 0 ? <Empty title="Nenhuma integração" /> : null}
       {!waiting && columns.data
         ? groups.map((group) => (
-            <section key={group.id} className="integration-group" aria-label={group.label}>
-              <h3 className="integration-category">{group.label}</h3>
+            <div key={group.id}>
+              <IntegrationTable
+                label={group.label}
+                rows={group.items.flatMap((connection) => {
+                  const provider = providers.data?.find((item) => item.id === connection.provider);
+                  return provider ? [{ connection, provider, configured: binding.data?.connectionId === connection.id }] : [];
+                })}
+                onEdit={(_provider, connection) => setEditingId(connection.id)}
+                onChanged={() => {
+                  connections.reload();
+                  binding.reload();
+                }}
+              />
               {group.items.map((connection) => {
                 const provider = providers.data?.find((item) => item.id === connection.provider);
-                if (!provider) return null;
+                if (!provider || editingId !== connection.id) return null;
                 const bound = binding.data?.connectionId === connection.id;
-                const editing = editingId === connection.id;
                 return (
-                  <div key={connection.id} className="card stack">
-                    <div className="row between">
-                      <div>
-                        <h3>{connection.name}</h3>
-                        <div className="muted small">{provider.displayName}</div>
-                      </div>
-                      {bound ? <Badge tone="success">Configurada</Badge> : null}
-                    </div>
-                    <ConnectionCommands
-                      connection={connection}
-                      removeLabel="Excluir"
-                      onEdit={() => setEditingId(connection.id)}
-                      onChanged={() => {
-                        connections.reload();
-                        binding.reload();
-                      }}
-                    />
-                    {editing ? (
-                      <ProjectSettingsDialog
-                        connection={connection}
-                        provider={provider}
-                        projectId={projectId}
-                        initial={bound ? (binding.data ?? null) : null}
-                        columns={columns.data ?? []}
-                        blocked={Boolean(binding.error)}
-                        onClose={() => setEditingId(null)}
-                        onSaved={() => {
-                          binding.reload();
-                          setEditingId(null);
-                        }}
-                      />
-                    ) : null}
-                  </div>
+                  <ProjectSettingsDialog
+                    key={connection.id}
+                    connection={connection}
+                    provider={provider}
+                    projectId={projectId}
+                    initial={bound ? (binding.data ?? null) : null}
+                    columns={columns.data ?? []}
+                    blocked={Boolean(binding.error)}
+                    onClose={() => setEditingId(null)}
+                    onSaved={() => {
+                      binding.reload();
+                      setEditingId(null);
+                    }}
+                  />
                 );
               })}
-            </section>
+            </div>
           ))
         : null}
     </div>
@@ -696,8 +682,52 @@ function Dialog({ title, testId, onClose, actions, children }: { title: string; 
   );
 }
 
-function ConnectionCommands({ connection, onEdit, onChanged, removeLabel }: { connection: IntegrationConnection; onEdit(): void; onChanged(): void; removeLabel: string }) {
+function IntegrationTable({
+  label,
+  rows,
+  onEdit,
+  onChanged,
+}: {
+  label: string;
+  rows: { connection: IntegrationConnection; provider: TaskProviderInfo; configured?: boolean }[];
+  onEdit(provider: TaskProviderInfo, connection: IntegrationConnection): void;
+  onChanged(): void;
+}) {
+  if (rows.length === 0) return null;
+  return (
+    <section className="integration-group" aria-label={label}>
+      <h3 className="integration-category">{label}</h3>
+      <div className="task-table integration-table">
+        <div className="task-table-head">
+          <span>Tipo</span>
+          <span>Nome</span>
+          <span>Última validação</span>
+          <span />
+        </div>
+        {rows.map((row) => (
+          <IntegrationRow key={row.connection.id} {...row} onEdit={() => onEdit(row.provider, row.connection)} onChanged={onChanged} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function IntegrationRow({
+  connection,
+  provider,
+  configured,
+  onEdit,
+  onChanged,
+}: {
+  connection: IntegrationConnection;
+  provider: TaskProviderInfo;
+  configured?: boolean;
+  onEdit(): void;
+  onChanged(): void;
+}) {
   const action = useAction();
+  const connected = connection.status === 'connected';
+  const authenticated = connection.hasSecret;
   const test = () =>
     action.run(async () => {
       await call('integrations.test', { id: connection.id });
@@ -717,38 +747,86 @@ function ConnectionCommands({ connection, onEdit, onChanged, removeLabel }: { co
   };
   return (
     <>
-      <ErrorBanner message={action.error} onClose={action.clear} />
-      <div className="row gap wrap">
-        <Button onClick={() => void test()} disabled={action.busy}>
-          Testar conexão
-        </Button>
-        <Button onClick={onEdit}>Editar</Button>
-        <Button variant="danger" onClick={remove} disabled={action.busy}>
-          {removeLabel}
-        </Button>
+      <div className="task-row">
+        <span className="ellipsis">{provider.displayName}</span>
+        <span className="ellipsis">
+          {connection.name}
+          {configured ? <span className="muted"> · Configurada</span> : null}
+        </span>
+        <span className="ellipsis">{formatDate(connection.lastTestedAt)}</span>
+        <div className="task-actions">
+          <button type="button" className="task-icon" title="Testar conexão" aria-label={`Testar conexão ${connection.name}`} disabled={action.busy} onClick={() => void test()}>
+            <TestIcon />
+          </button>
+          <span className={`task-icon integration-state ${connected ? 'on' : 'off'}`} title={connected ? 'Conectado' : 'Desconectado'} aria-label={connected ? 'Conectado' : 'Desconectado'}>
+            <StatusIcon connected={connected} />
+          </span>
+          <span className={`task-icon integration-state ${authenticated ? 'on' : 'off'}`} title={authenticated ? 'Autenticado' : 'Não autenticado'} aria-label={authenticated ? 'Autenticado' : 'Não autenticado'}>
+            <AuthIcon />
+          </span>
+          <button type="button" className="task-icon" title="Editar" aria-label={`Editar ${connection.name}`} onClick={onEdit}>
+            <PencilIcon />
+          </button>
+          <button type="button" className="task-icon danger" title="Excluir" aria-label={`Excluir ${connection.name}`} disabled={action.busy} onClick={remove}>
+            <TrashIcon />
+          </button>
+        </div>
       </div>
+      {action.error ? (
+        <div className="integration-row-error">
+          <ErrorBanner message={action.error} onClose={action.clear} />
+        </div>
+      ) : null}
     </>
   );
 }
 
-function ConnectionCard({ connection, provider, onEdit, onChanged }: { connection: IntegrationConnection; provider: TaskProviderInfo; onEdit(): void; onChanged(): void }) {
+function TestIcon() {
   return (
-    <div className="card stack">
-      <div className="row between">
-        <div>
-          <h3>{connection.name}</h3>
-          <div className="muted small">
-            {provider.displayName} · {connection.lastTestedAt ? `testado em ${formatDate(connection.lastTestedAt)}` : 'nunca testado'}
-          </div>
-        </div>
-        <span className="row gap">
-          <Badge tone={connection.status === 'connected' ? 'success' : connection.status === 'error' ? 'danger' : 'neutral'}>
-            {connection.status === 'connected' ? 'Conectado' : connection.status === 'error' ? 'Erro' : 'Não testado'}
-          </Badge>
-          <Badge>{connection.hasSecret ? 'Credencial salva' : 'Sem credencial'}</Badge>
-        </span>
-      </div>
-      <ConnectionCommands connection={connection} onEdit={onEdit} onChanged={onChanged} removeLabel="Remover" />
-    </div>
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M6.1 2.2v2.7M9.9 2.2v2.7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M3.8 5.1h8.4v2.2a4.2 4.2 0 0 1-8.4 0Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M8 11.5v2.3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function StatusIcon({ connected }: { connected: boolean }) {
+  return connected ? (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M5.4 8.1 7.1 9.8 10.7 6.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M5.6 5.6 10.4 10.4M10.4 5.6 5.6 10.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function AuthIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="5.5" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M3.6 12.8c.8-2.2 2.4-3.3 4.4-3.3s3.6 1.1 4.4 3.3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M9.2 3.3 12.7 6.8 6.1 13.4 2.4 13.6 2.6 9.9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M8.2 4.3 11.7 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

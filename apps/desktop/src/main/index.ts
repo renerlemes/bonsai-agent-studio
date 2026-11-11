@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BrowserWindow, Notification, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron';
@@ -17,6 +17,14 @@ const rendererIndex = path.join(__dirname, '..', 'renderer', 'index.html');
 const rendererBase = DEV_URL ?? pathToFileURL(path.dirname(rendererIndex)).href + '/';
 
 const APP_USER_MODEL_ID = 'dev.agentstudio.desktop';
+
+function appIconPath(): string | undefined {
+  const packaged = path.join(process.resourcesPath, 'icon.png');
+  const dev = path.join(__dirname, '../../build/icon.png');
+  if (existsSync(packaged)) return packaged;
+  if (existsSync(dev)) return dev;
+  return undefined;
+}
 
 if (process.env.AGENT_STUDIO_DATA_DIR) app.setPath('userData', path.resolve(process.env.AGENT_STUDIO_DATA_DIR));
 if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
@@ -106,6 +114,7 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#0e1116',
     title: 'Agent Studio',
+    icon: appIconPath(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.cjs'),
@@ -147,7 +156,7 @@ async function bootstrap(): Promise<void> {
     onDesktopNotice: (notice) => {
       if (SMOKE_OUT || !Notification.isSupported()) return;
       try {
-        new Notification({ title: notice.title, body: notice.body }).show();
+        new Notification({ title: notice.title, body: notice.body, icon: appIconPath() }).show();
       } catch {
         // A notificação não desfaz a automação.
       }
@@ -220,6 +229,10 @@ async function bootstrap(): Promise<void> {
           throw new Error('Só é possível abrir um endereço https de autorização.');
         }
         await shell.openExternal(url);
+      },
+      relaunch: () => {
+        app.relaunch();
+        app.exit(0);
       },
     },
   });

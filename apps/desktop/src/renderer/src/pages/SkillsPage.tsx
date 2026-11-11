@@ -150,7 +150,7 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
           </div>
           {ordered.map((skill) => (
             <div key={skill.id} className="task-row">
-              <strong className="ellipsis">{skill.name}</strong>
+              <span className="ellipsis">{skill.name}</span>
               <span className="ellipsis">{skill.description || <span className="muted">—</span>}</span>
               <div className="task-actions">
                 <button type="button" className="task-icon" aria-label={`Exportar ${skill.name}`} title="Exportar" onClick={() => exportSkill(skill)}>

@@ -18,15 +18,15 @@ export const SecurityPolicySchema = z.object({
   maxConcurrentRuns: z.number().int().min(1).max(16).default(2),
   maxConcurrentProcesses: z.number().int().min(1).max(32).default(4),
   /** Redigir segredos conhecidos e padrões de tokens nos logs. */
-  redactSecretsInLogs: z.literal(true).default(true),
+  redactSecretsInLogs: z.boolean().default(true),
 });
 export type SecurityPolicy = z.infer<typeof SecurityPolicySchema>;
 
 export const GlobalSettingsSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   theme: z.enum(['dark', 'light', 'system']).default('dark'),
-  /** Com um projeto selecionado, a barra lista as seções. Desmarcado, ficam o Dashboard e o título. */
-  showProjectTopMenu: z.boolean().default(false),
+  /** A introdução de abertura já foi concluída ou pulada. */
+  introCompleted: z.boolean().default(false),
   security: SecurityPolicySchema.default(SecurityPolicySchema.parse({})),
   defaultAdapterId: z.string().default('codex-cli'),
   /** Caminhos explícitos de executáveis por adapter (opcional). */

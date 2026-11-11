@@ -477,8 +477,8 @@ function ProjectSecurity({ projectId }: { projectId: string }) {
       }}
     >
       <InfoBanner>
-        Estas opções só podem <strong>restringir</strong> a política global (Configurações). Executáveis são intersectados; o modo de permissão e a concorrência usam o
-        menor valor. O arquivo <span className="mono">.agent-studio/config.json</span> no repositório também é aplicado com a mesma regra.
+        Estas opções só podem <strong>restringir</strong> a política global (Configurações). Executáveis são intersectados; o modo de permissão e a concorrência usam o menor valor. O arquivo{' '}
+        <span className="mono">.agent-studio/config.json</span> no repositório também é aplicado com a mesma regra.
       </InfoBanner>
       <Field label="Executáveis permitidos (restringe a lista global)" hint="Separados por vírgula. Vazio = usar a lista global.">
         <input value={execs} onChange={(e) => (setSaved(false), setExecs(e.target.value))} placeholder="ex.: git, pnpm" />
@@ -493,10 +493,6 @@ function ProjectSecurity({ projectId }: { projectId: string }) {
           ))}
         </select>
       </Field>
-      <label className="check">
-        <input type="checkbox" checked={sec.allowCommandNodes === false} onChange={(e) => setSec({ allowCommandNodes: e.target.checked ? false : undefined })} />
-        Desabilitar nós de comando neste projeto
-      </label>
       <div className="row gap">
         <Button type="button" onClick={cancel} disabled={action.busy || !baseline}>
           Cancelar

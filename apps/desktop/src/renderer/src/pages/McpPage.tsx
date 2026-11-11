@@ -299,9 +299,9 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
           </div>
           {ordered.map((server) => (
             <div key={server.id} className="task-row">
-              <strong className="ellipsis" title={server.description}>
+              <span className="ellipsis" title={server.description}>
                 {server.name}
-              </strong>
+              </span>
               <span>{transportLabel(server.transport)}</span>
               <span className="ellipsis" title={destination(server)}>
                 {destination(server) || <span className="muted">—</span>}

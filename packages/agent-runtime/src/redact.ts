@@ -16,12 +16,15 @@ export const REDACTED = '[REDACTED]';
 /** Remove segredos conhecidos e padrões comuns de tokens de textos destinados a logs. */
 export class SecretRedactor {
   private readonly known = new Set<string>();
+  /** Quando falso, os logs ficam como foram emitidos. */
+  enabled = true;
 
   addSecret(value: string | null | undefined): void {
     if (value && value.length >= 6) this.known.add(value);
   }
 
   redact(text: string): string {
+    if (!this.enabled) return text;
     let out = text;
     for (const secret of this.known) {
       if (out.includes(secret)) out = out.split(secret).join(REDACTED);
