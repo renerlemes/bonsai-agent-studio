@@ -279,6 +279,9 @@ export function ConfirmDialogHost() {
   }, []);
   useEffect(() => {
     if (!request) return;
+    const frame = requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>('[data-testid="confirm-accept"]')?.focus();
+    });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         request.resolve(false);
@@ -286,7 +289,10 @@ export function ConfirmDialogHost() {
       }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [request]);
   if (!request) return null;
   const close = (ok: boolean) => {
@@ -321,7 +327,7 @@ export function ConfirmDialogHost() {
         <p className="confirm-body">{request.message}</p>
         <div className="confirm-actions">
           <Button onClick={() => close(false)}>Cancelar</Button>
-          <Button variant="danger" onClick={() => close(true)}>
+          <Button variant="danger" autoFocus data-testid="confirm-accept" onClick={() => close(true)}>
             {request.confirmLabel}
           </Button>
         </div>

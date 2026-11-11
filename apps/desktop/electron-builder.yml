@@ -15,11 +15,14 @@ files:
 extraResources:
   - from: build/icon.png
     to: icon.png
+  - from: build/icon.ico
+    to: icon.ico
 asar: true
 npmRebuild: false
 # Publicação/auto-update ainda não configurados (ver docs/DISTRIBUTION.md).
 publish: null
 win:
+  icon: build/icon.ico
   # Sem arch fixa: `electron-builder --win` usa a da máquina. O workflow passa `--x64 --arm64`.
   target: nsis
   artifactName: Agent-Studio-Setup-${version}-${arch}.${ext}

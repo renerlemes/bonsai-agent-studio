@@ -4,9 +4,9 @@ export interface NamedGroup {
 }
 
 export const PROJECT_MENU_ACTIONS = [
-  { id: 'rename', label: 'Renomear', danger: false },
   { id: 'open', label: 'Abrir pasta', danger: false },
   { id: 'settings', label: 'Configurações', danger: false },
+  { id: 'rename', label: 'Renomear', danger: false },
   { id: 'delete', label: 'Excluir', danger: true },
 ] as const;
 

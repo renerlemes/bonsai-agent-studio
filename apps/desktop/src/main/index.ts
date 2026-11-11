@@ -16,12 +16,24 @@ const SMOKE_OUT = process.env.AGENT_STUDIO_SMOKE_OUT ?? null;
 const rendererIndex = path.join(__dirname, '..', 'renderer', 'index.html');
 const rendererBase = DEV_URL ?? pathToFileURL(path.dirname(rendererIndex)).href + '/';
 
-const APP_USER_MODEL_ID = 'dev.agentstudio.desktop';
+// O instalador registra o appId; o desenvolvimento usa outro id para não herdar o ícone do Electron que o Windows guarda por id.
+const APP_USER_MODEL_ID = app.isPackaged ? 'dev.agentstudio.desktop' : 'dev.agentstudio.desktop.dev';
 
+/** No Windows a barra de tarefas ignora o PNG da janela; só o .ico troca o ícone do Electron. */
 function appIconPath(): string | undefined {
-  const packaged = path.join(process.resourcesPath, 'icon.png');
-  const dev = path.join(__dirname, '../../build/icon.png');
-  if (existsSync(packaged)) return packaged;
+  const names = process.platform === 'win32' ? ['icon.ico', 'icon.png'] : ['icon.png'];
+  for (const name of names) {
+    const packaged = path.join(process.resourcesPath, name);
+    if (existsSync(packaged)) return packaged;
+    const dev = path.join(__dirname, '../../build', name);
+    if (existsSync(dev)) return dev;
+  }
+  return undefined;
+}
+
+/** A barra de tarefas do Windows lê o ícone do atalho, não o PNG da janela. */
+function appIconIcoPath(): string | undefined {
+  const dev = path.join(__dirname, '../../build/icon.ico');
   if (existsSync(dev)) return dev;
   return undefined;
 }
@@ -33,13 +45,17 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 function ensureWindowsNotificationName(): void {
   if (process.platform !== 'win32' || app.isPackaged || SMOKE_OUT) return;
   const shortcutPath = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Agent Studio.lnk');
-  const created = shell.writeShortcutLink(shortcutPath, 'replace', {
+  const base = {
     target: process.execPath,
     args: app.getAppPath(),
     cwd: app.getAppPath(),
     description: 'Agent Studio',
     appUserModelId: APP_USER_MODEL_ID,
-  });
+  };
+  const icon = appIconIcoPath();
+  // create também substitui. replace falha quando o atalho ainda não existe, e a barra fica com o ícone do Electron.
+  let created = shell.writeShortcutLink(shortcutPath, 'create', icon ? { ...base, icon, iconIndex: 0 } : base);
+  if (!created && icon) created = shell.writeShortcutLink(shortcutPath, 'create', base);
   if (!created) console.warn('[agent-studio] Não foi possível registrar o nome Agent Studio na notificação do Windows.');
 }
 

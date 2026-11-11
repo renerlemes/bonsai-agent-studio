@@ -37,7 +37,7 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
     check('sem barra de status', !document.querySelector('.status-bar') && !document.querySelector('[data-testid="status-version"]'));
 
     const navLabels = () => [...document.querySelectorAll('[data-testid="nav-item"]')].map((n) => n.getAttribute('data-label'));
-    const projectNav = ['Tarefas', 'Integrações', 'Agentes', 'Skills', 'MCP', 'Workflows', 'Execuções'];
+    const projectNav = ['Agentes', 'Configurações', 'Execuções', 'Integrações', 'MCP', 'Skills', 'Tarefas', 'Workflows'];
     const initialNav = navLabels();
     check('sem projeto: menu superior vazio', initialNav.length === 0, initialNav);
     check('sem projeto: seções do projeto ocultas', projectNav.every((label) => !initialNav.includes(label)));
@@ -147,22 +147,17 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
         await waitFor(() => document.querySelector('[data-testid="project-settings-panel"][data-section="general"]'));
       };
       await openProjectSettings();
-      const projectSections = () => [...document.querySelectorAll('[data-testid="project-settings-nav"]')].map((item) => item.textContent.trim());
-      check(
-        'projeto: menu em ordem alfabética',
-        projectSections().join('|') === 'Agentes|Execuções|Geral|Integrações|MCP|Skills|Workflows',
-        projectSections(),
-      );
+      check('projeto: sem menu lateral', document.querySelectorAll('[data-testid="project-settings-nav"]').length === 0);
       const sectionTitle = { agents: 'Agentes', skills: 'Skills', mcp: 'MCP', workflows: 'Workflows', runs: 'Execuções', integrations: 'Integrações' };
       for (const id of Object.keys(sectionTitle)) {
-        document.querySelector('[data-testid="project-settings-nav"][data-section="' + id + '"]')?.click();
+        document.querySelector('[data-testid="nav-item"][data-label="' + sectionTitle[id] + '"]')?.click();
         const heading = await waitFor(() => {
           const title = document.querySelector('[data-testid="page-title"]');
           return title && title.textContent.trim() === sectionTitle[id] ? title : null;
         });
         check('projeto: ' + sectionTitle[id], !!heading);
       }
-      document.querySelector('[data-testid="project-settings-nav"][data-section="workflows"]')?.click();
+      document.querySelector('[data-testid="nav-item"][data-label="Workflows"]')?.click();
       (await waitFor(() => byText('button', 'Novo Workflow'))).click();
       await waitFor(() => document.querySelectorAll('.react-flow__node').length === 2);
       byText('.wf-palette-item', '◉ Agente')?.click();
@@ -191,19 +186,17 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       });
       check('projeto aparece na interface', !!opened);
 
-      const byText = (sel, text) => [...document.querySelectorAll(sel)].find((e) => e.textContent.trim() === text);
-      (await waitFor(() => byText('[role="tab"]', 'Revisão de alterações'))).click();
-      const fileItem = await waitFor(() => [...document.querySelectorAll('.review-files .select-item')].find((e) => e.textContent.includes('leia-me.txt')));
-      check('revisão: alteração pendente listada', !!fileItem);
-      fileItem.click();
-      const diffShown = await waitFor(() => [...document.querySelectorAll('.review-diff .diff-line')].some((l) => l.textContent.includes('versão alterada')));
-      check('revisão: diff exibido', diffShown, document.querySelector('.review-diff')?.textContent.slice(0, 200));
-      (await waitFor(() => byText('[data-testid="review-actions"] button', 'Aceitar'))).click();
-      const accepted = await waitFor(() => byText('[data-testid="review-actions"] button', 'Aceito'));
-      check('revisão: arquivo aceito pela interface (git add)', !!accepted);
-      const diffAfter = await waitFor(() => [...document.querySelectorAll('.review-diff .diff-line')].some((l) => l.textContent.includes('versão alterada')));
-      check('revisão: diff continua exibido após aceitar', diffAfter, document.querySelector('.review-diff')?.textContent.slice(0, 200));
+      check('projeto: geral com nome, descrição e grupo', !!document.querySelector('.settings-sheet') && [...document.querySelectorAll('.settings-row-label')].map((e) => e.textContent.trim()).join('|') === 'Nome|Descrição|Grupo');
       const project = projects.find((p) => p.name === 'Projeto smoke');
+      const changes = await call('projects.changedFiles', { id: project.id });
+      check('revisão: alteração pendente listada', changes.isGitRepo && changes.files.some((f) => f.path === 'leia-me.txt'), changes.files.map((f) => f.path));
+      const diff = await call('projects.fileDiff', { id: project.id, path: 'leia-me.txt' });
+      check('revisão: diff exibido', diff.diff.includes('versão alterada'));
+      await call('projects.acceptFile', { id: project.id, path: 'leia-me.txt' });
+      const after = await call('projects.changedFiles', { id: project.id });
+      check('revisão: arquivo aceito (git add)', !!after.files.find((f) => f.path === 'leia-me.txt' && f.staged));
+      const diffAfter = await call('projects.fileDiff', { id: project.id, path: 'leia-me.txt' });
+      check('revisão: diff continua exibido após aceitar', diffAfter.diff.includes('versão alterada'));
       const audit = await call('projects.audit', { id: project.id, limit: 5 });
       check('revisão: ação registrada na auditoria', audit.some((e) => e.action === 'review.accept' && e.target === 'leia-me.txt' && e.outcome === 'ok'), audit);
 
@@ -319,7 +312,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
         setTimeout(() => {
           [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.getAttribute('data-label') === 'Configurações')?.click();
           setTimeout(() => {
-            document.querySelector('[data-testid="project-settings-nav"][data-section="workflows"]')?.click();
+            document.querySelector('[data-testid="nav-item"][data-label="Workflows"]')?.click();
             setTimeout(() => document.querySelector('.workflow-table .task-icon[title="Editar"]')?.click(), 400);
           }, 400);
         }, 200)`,

@@ -9,7 +9,11 @@ import { Empty, ErrorBanner, TaskActivityMark, confirmAction } from '../ui';
 import { PROJECT_MENU_ACTIONS, projectMenuHasMove, projectMoveTargets } from './project-menu';
 import { filterProjectTree } from './project-tree-filter';
 
-const baseName = (p: string): string => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? p;
+const baseName = (p: string): string =>
+  p
+    .replace(/[\\/]+$/, '')
+    .split(/[\\/]/)
+    .pop() ?? p;
 const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name, 'pt-BR');
 
 /** O quadro também arrasta com text/plain. Este tipo evita soltar uma tarefa em um grupo. */
@@ -21,10 +25,7 @@ interface DraggedProject {
   groupId: string | null;
 }
 
-type MenuEntry =
-  | { kind: 'action'; id: string; label: string; icon: ReactNode; danger?: boolean; onSelect(): void }
-  | { kind: 'label'; id: string; label: string }
-  | { kind: 'separator'; id: string };
+type MenuEntry = { kind: 'action'; id: string; label: string; icon: ReactNode; danger?: boolean; onSelect(): void } | { kind: 'label'; id: string; label: string } | { kind: 'separator'; id: string };
 
 function isProjectDrag(event: DragEvent): boolean {
   return [...event.dataTransfer.types].includes(PROJECT_DRAG);
@@ -229,14 +230,7 @@ export function ProjectTree() {
     <div className="tree">
       <div className="tree-heading">
         <span>Projetos</span>
-        <button
-          type="button"
-          className="tree-heading-add"
-          title="Adicionar um grupo"
-          aria-label="Adicionar um grupo"
-          disabled={action.busy}
-          onClick={() => void addGroup()}
-        >
+        <button type="button" className="tree-heading-add" title="Adicionar um grupo" aria-label="Adicionar um grupo" disabled={action.busy} onClick={() => void addGroup()}>
           <IconPlus />
         </button>
       </div>
@@ -248,9 +242,7 @@ export function ProjectTree() {
         <input type="search" value={query} placeholder="Pesquisar projeto" aria-label="Pesquisar projeto" onChange={(e) => setQuery(e.target.value)} />
       </label>
       <ErrorBanner message={action.error} onClose={action.clear} />
-      {groups.length === 0 && projects.length === 0 ? (
-        <Empty title="Nenhum projeto">Crie um grupo e, dentro dele, adicione a pasta de cada projeto.</Empty>
-      ) : null}
+      {groups.length === 0 && projects.length === 0 ? <Empty title="Nenhum projeto">Crie um grupo e, dentro dele, adicione a pasta de cada projeto.</Empty> : null}
       {searching && visibleGroups.length === 0 && filtered.ungrouped.length === 0 ? <div className="tree-empty">Nenhum projeto encontrado.</div> : null}
       {visibleGroups.map(({ group, projects: children }) => {
         const inGroup = naming?.groupId === group.id ? naming : null;
@@ -428,18 +420,13 @@ function GroupNode({
               event.preventDefault();
               onToggle();
             }
-          }}
-        >
+          }}>
           <span className={`tree-chevron ${collapsed ? '' : 'open'}`} aria-hidden>
             <IconChevron />
           </span>
           <span className="tree-name">
             <span className="tree-edit-slot">
-              {editing ? (
-                <InlineName ariaLabel="Novo nome do grupo" initial={group.name} onCommit={onRename} onCancel={onCancelEdit} />
-              ) : (
-                <span className="tree-edit-text">{group.name}</span>
-              )}
+              {editing ? <InlineName ariaLabel="Novo nome do grupo" initial={group.name} onCommit={onRename} onCancel={onCancelEdit} /> : <span className="tree-edit-text">{group.name}</span>}
             </span>
           </span>
           <span className="tree-count">{projects.length}</span>
@@ -535,7 +522,7 @@ function ProjectNodes({
   const { navigate, selectProject } = useApp();
   const pinned = pinnedId ? projects.find((p) => p.id === pinnedId) : undefined;
   const rows = pinned ? [...projects.filter((p) => p.id !== pinned.id), pinned] : projects;
-  if (rows.length === 0) return <div className="tree-empty">Nenhum projeto neste grupo.</div>;
+  if (rows.length === 0) return <div className="tree-empty">Nenhum projeto neste grupo</div>;
   return (
     <ul className="tree-children">
       {rows.map((project) => {
@@ -561,8 +548,7 @@ function ProjectNodes({
               else if (action.id === 'settings') {
                 void selectProject(project.id);
                 navigate({ page: 'projects', id: project.id });
-              }
-              else onDeleteProject(project);
+              } else onDeleteProject(project);
             },
           });
         }
@@ -626,8 +612,7 @@ function ProjectNodes({
                   event.preventDefault();
                   onOpen(project.id);
                 }
-              }}
-            >
+              }}>
               <span className="tree-edit-slot">
                 {renaming ? (
                   <InlineName ariaLabel="Novo nome do projeto" initial={project.name} holdFocus={freshProjectId === project.id} onCommit={onRename} onCancel={onCancelEdit} />
@@ -765,23 +750,7 @@ function selectText(el: HTMLElement) {
   selection?.addRange(range);
 }
 
-function KebabMenu({
-  label,
-  open,
-  busy,
-  items,
-  className,
-  onOpen,
-  onClose,
-}: {
-  label: string;
-  open: boolean;
-  busy: boolean;
-  items: MenuEntry[];
-  className?: string;
-  onOpen(): void;
-  onClose(): void;
-}) {
+function KebabMenu({ label, open, busy, items, className, onOpen, onClose }: { label: string; open: boolean; busy: boolean; items: MenuEntry[]; className?: string; onOpen(): void; onClose(): void }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLUListElement>(null);
   const [box, setBox] = useState<{ top: number; left: number } | null>(null);
@@ -848,20 +817,14 @@ function KebabMenu({
           event.stopPropagation();
           if (open) onClose();
           else onOpen();
-        }}
-      >
+        }}>
         <span className="tree-action-icon">
           <IconDots />
         </span>
       </button>
       {open
         ? createPortal(
-            <ul
-              ref={panelRef}
-              className="tree-dropdown"
-              role="menu"
-              style={{ top: box?.top ?? 0, left: box?.left ?? 0, visibility: box ? 'visible' : 'hidden' }}
-            >
+            <ul ref={panelRef} className="tree-dropdown" role="menu" style={{ top: box?.top ?? 0, left: box?.left ?? 0, visibility: box ? 'visible' : 'hidden' }}>
               {items.map((item) => {
                 if (item.kind === 'separator') return <li key={item.id} className="tree-dropdown-sep" role="separator" />;
                 if (item.kind === 'label') {
@@ -881,8 +844,7 @@ function KebabMenu({
                       onClick={() => {
                         onClose();
                         item.onSelect();
-                      }}
-                    >
+                      }}>
                       {item.icon}
                       <span>{item.label}</span>
                     </button>
@@ -975,4 +937,3 @@ function IconFolderMinus() {
     </svg>
   );
 }
-

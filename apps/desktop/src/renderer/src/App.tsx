@@ -14,17 +14,18 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { greetingDate, greetingForHour } from './dashboard-greeting';
 
 const NAV: { id: PageId; label: string; description: string }[] = [
-  { id: 'board', label: 'Tarefas', description: 'Quadro e lista das tarefas deste projeto' },
-  { id: 'integrations', label: 'Integrações', description: 'Conexões ligadas a este projeto' },
   { id: 'agents', label: 'Agentes', description: 'Agentes usados neste projeto' },
-  { id: 'skills', label: 'Skills', description: 'Skills deste projeto' },
-  { id: 'mcp', label: 'MCP', description: 'Servidores MCP deste projeto' },
-  { id: 'workflows', label: 'Workflows', description: 'Fluxos de trabalho deste projeto' },
+  { id: 'projects', label: 'Configurações', description: 'Nome, pasta e opções deste projeto' },
   { id: 'runs', label: 'Execuções', description: 'Histórico e aprovações' },
+  { id: 'integrations', label: 'Integrações', description: 'Conexões ligadas a este projeto' },
+  { id: 'mcp', label: 'MCP', description: 'Servidores MCP deste projeto' },
+  { id: 'skills', label: 'Skills', description: 'Skills deste projeto' },
+  { id: 'board', label: 'Tarefas', description: 'Quadro e lista das tarefas deste projeto' },
+  { id: 'workflows', label: 'Workflows', description: 'Fluxos de trabalho deste projeto' },
 ];
 
 /** Só entram no menu depois que um projeto é escolhido. */
-const PROJECT_NAV = new Set<PageId>(['board', 'tasks', 'integrations', 'agents', 'skills', 'mcp', 'workflows', 'runs']);
+const PROJECT_NAV = new Set<PageId>(['board', 'tasks', 'integrations', 'agents', 'skills', 'mcp', 'workflows', 'runs', 'projects']);
 
 const PAGES: Record<PageId, () => ReactNode> = {
   dashboard: () => <DashboardPage />,
@@ -285,10 +286,15 @@ export function App() {
         <div className="workspace">
           {appSettings ? null : (
           <header className="topbar">
-            {projectTitle ? (
-              <span className="topbar-title" data-testid="project-title" title={projectTitle}>
-                {projectTitle}
-              </span>
+            {projectTitle && current ? (
+              <div className="topbar-heading">
+                <span className="topbar-title" data-testid="project-title" title={projectTitle}>
+                  {projectTitle}
+                </span>
+                <span className="topbar-path" title={current.path}>
+                  {current.path}
+                </span>
+              </div>
             ) : (
               <div className="dashboard-hello">
                 <h1 data-testid="dashboard-greeting">{greeting}</h1>
@@ -296,6 +302,21 @@ export function App() {
               </div>
             )}
             <div className="topbar-end">
+              <nav className="topbar-icons theme-segment theme-segment-icons" aria-label="Dashboard">
+                <button
+                  type="button"
+                  className={`top-icon ${target.page === 'dashboard' ? 'on' : ''}`}
+                  aria-label="Dashboard. Visão geral, sem um projeto aberto"
+                  aria-current={target.page === 'dashboard' ? 'page' : undefined}
+                  onClick={openDashboard}
+                >
+                  <DashboardIcon />
+                  <span className="top-icon-tip" aria-hidden="true">
+                    <strong>Dashboard</strong>
+                    <span>Visão geral, sem um projeto aberto</span>
+                  </span>
+                </button>
+              </nav>
               {navItems.length === 0 ? null : (
               <nav className="topbar-icons theme-segment theme-segment-icons" aria-label="Projeto">
                 {navItems.map((item) => {
