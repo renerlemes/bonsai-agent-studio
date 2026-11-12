@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SaveAgentInputSchema, type AdapterStatus, type AgentDefinition, type PermissionMode, type SaveAgentInput, type SkillDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
+import { listedAssistants } from '../listed-assistants';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { Badge, Button, ErrorBanner, Field, InfoBanner, Loading, PageHeader, TableEmpty, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
@@ -405,6 +406,13 @@ function AgentEditor({
   const perms = { mode: 'read_only' as PermissionMode, requireApprovalForSensitive: true, allowNetwork: false, ...form.permissions };
   const skillIds = form.skillIds ?? [];
   const skillChoices = (skills.data ?? []).filter((skill) => (globalOnly ? skill.scope === 'global' : skill.scope === 'project' && skill.projectId === form.projectId));
+  const visibleAssistants = listedAssistants(adapters.data);
+  const assistantOptions = [
+    ...visibleAssistants.map((item) => ({ id: item.adapterId, label: item.displayName, disabled: !assistantConfigured(item) })),
+    ...(!visibleAssistants.some((item) => item.adapterId === form.adapterId) && form.adapterId
+      ? [{ id: form.adapterId, label: adapters.data?.find((item) => item.adapterId === form.adapterId)?.displayName ?? form.adapterId, disabled: true }]
+      : []),
+  ];
   const maxPermission = settings.data?.security.maxAgentPermission;
   const order: PermissionMode[] = ['read_only', 'workspace_write', 'full_access'];
   const exceedsGlobal = maxPermission ? order.indexOf(perms.mode) > order.indexOf(maxPermission) : false;
@@ -443,10 +451,7 @@ function AgentEditor({
         <Field label="Assistente" required>
           <AssistantSelect
             value={form.adapterId}
-            options={[
-              ...(adapters.data ?? []).map((item) => ({ id: item.adapterId, label: item.displayName, disabled: !assistantConfigured(item) })),
-              ...(!adapters.data?.some((item) => item.adapterId === form.adapterId) && form.adapterId ? [{ id: form.adapterId, label: form.adapterId, disabled: true }] : []),
-            ]}
+            options={assistantOptions}
             onChange={(adapterId) => setForm({ ...form, adapterId })}
           />
         </Field>

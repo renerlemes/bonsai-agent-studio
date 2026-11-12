@@ -2125,10 +2125,17 @@ a.board-card-key:hover {
   min-width: 0;
 }
 .assistant-card {
+  align-items: center;
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 16px 18px 14px;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 14px 18px;
+}
+.assistant-card-text {
+  min-width: 0;
 }
 .assistant-card h2 {
   color: var(--text);
@@ -2146,12 +2153,9 @@ a.board-card-key:hover {
   color: #9aa3ad;
 }
 .assistant-card-actions {
-  border-top: 1px solid var(--border);
   display: flex;
+  flex: none;
   gap: 8px;
-  justify-content: flex-end;
-  margin-top: 16px;
-  padding-top: 12px;
 }
 .assistant-feedback {
   margin: 0;

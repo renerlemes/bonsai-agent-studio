@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { AdapterStatus } from '@agent-studio/contracts';
 import { call, errorMessage } from '../api';
+import { listedAssistants } from '../listed-assistants';
 import { useAsync } from '../hooks';
 import { ErrorBanner, Loading, PageHeader, confirmAction } from '../ui';
 
@@ -56,7 +57,7 @@ export function AssistantsPage({
       <ErrorBanner message={adapters.error ?? issue} onClose={() => setIssue(null)} />
       {adapters.loading && !adapters.data ? <Loading /> : null}
       <div className="about-groups">
-        {adapters.data?.filter((a) => a.adapterId !== 'opencode').map((a) => (
+        {listedAssistants(adapters.data).map((a) => (
           <AdapterCard
             key={a.adapterId}
             status={a}
@@ -89,35 +90,26 @@ function AdapterCard({
   const showLogin = installed && a.canLogin && a.auth !== 'authenticated';
   const blocked = busy || locked;
   const showFile = a.manageable;
-  if (!showFile && !showLogin) {
-    return (
-      <section className="assistant-card">
-        <h2>{a.displayName}</h2>
-        <p className="assistant-version">{a.version ?? '—'}</p>
-      </section>
-    );
-  }
   return (
     <section className="assistant-card">
-      <h2>{a.displayName}</h2>
-      <p className="assistant-version">{a.version ?? '—'}</p>
-      <div className="assistant-card-actions">
-        {showLogin ? (
-          <button type="button" className="about-action" disabled={blocked} onClick={() => onManage('login')}>
-            {busy && pendingAction === 'login' ? 'Autenticando…' : 'Autenticar'}
-          </button>
-        ) : null}
-        {showFile ? (
-          <button
-            type="button"
-            className="about-action"
-            disabled={blocked}
-            onClick={() => onManage(fileAction)}
-          >
-            {busy && pendingAction !== 'login' ? (fileAction === 'remove' ? 'Removendo…' : 'Instalando…') : fileAction === 'remove' ? 'Remover' : 'Instalar'}
-          </button>
-        ) : null}
+      <div className="assistant-card-text">
+        <h2>{a.displayName}</h2>
+        <p className="assistant-version">{a.version ?? '—'}</p>
       </div>
+      {showFile || showLogin ? (
+        <div className="assistant-card-actions">
+          {showLogin ? (
+            <button type="button" className="about-action" disabled={blocked} onClick={() => onManage('login')}>
+              {busy && pendingAction === 'login' ? 'Autenticando…' : 'Autenticar'}
+            </button>
+          ) : null}
+          {showFile ? (
+            <button type="button" className="about-action" disabled={blocked} onClick={() => onManage(fileAction)}>
+              {busy && pendingAction !== 'login' ? (fileAction === 'remove' ? 'Removendo…' : 'Instalando…') : fileAction === 'remove' ? 'Remover' : 'Instalar'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }
