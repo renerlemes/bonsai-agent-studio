@@ -76,6 +76,13 @@ export const AppInfoSchema = z.object({
 });
 export type AppInfo = z.infer<typeof AppInfoSchema>;
 
+export const UpdateStatusSchema = z.object({
+  version: z.string().nullable(),
+  progress: z.number().nullable(),
+  busy: z.boolean(),
+});
+export type UpdateStatus = z.infer<typeof UpdateStatusSchema>;
+
 export interface DashboardSummary {
   recentProjects: Project[];
   agentCount: number;
@@ -93,6 +100,9 @@ export const ipcContract = {
   'app.info': Empty,
   'app.openDataFolder': Empty,
   'app.relaunch': Empty,
+  'update.status': Empty,
+  'update.check': Empty,
+  'update.download': Empty,
   'dialog.pickFolder': Empty,
   'dashboard.summary': Empty,
   'database.clear': Empty,
@@ -211,6 +221,9 @@ export interface IpcOutputs {
   'app.info': AppInfo;
   'app.openDataFolder': { opened: true };
   'app.relaunch': { restarted: true };
+  'update.status': UpdateStatus;
+  'update.check': UpdateStatus;
+  'update.download': UpdateStatus;
   'dialog.pickFolder': string | null;
   'dashboard.summary': DashboardSummary;
   'database.clear': { cleared: true };
@@ -302,6 +315,7 @@ export interface IpcEvents {
   'run.event': RunEvent;
   'run.updated': { runId: string; status: string; taskId: string | null; columnId: string | null };
   'adapter.login': { adapterId: string; line: string };
+  'update.status': UpdateStatus;
 }
 export type IpcEventName = keyof IpcEvents;
 

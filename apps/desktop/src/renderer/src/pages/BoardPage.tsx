@@ -168,7 +168,7 @@ export function BoardPage() {
   if (!currentProject) {
     return (
       <div className="page">
-        <PageHeader title="Tarefas" subtitle="Selecione um projeto na árvore à esquerda." />
+        <PageHeader title="Tarefas" subtitle="Selecione um projeto na árvore à esquerda" />
         <Empty title="Nenhum projeto selecionado">Clique em um projeto na árvore para abrir o board dele.</Empty>
       </div>
     );
@@ -459,6 +459,7 @@ export function BoardPage() {
           setCreatingTask(true);
         }}
         onImport={() => setImportOpen(true)}
+        showColumnFilter={false}
       />
       {importOpen ? (
         <ImportTasksDialog
@@ -469,7 +470,7 @@ export function BoardPage() {
       ) : null}
       <ErrorBanner message={action.error ?? columns.error ?? tasks.error} onClose={action.clear} />
       <div className="board" ref={boardRef}>
-        {(taskColumnId ? savedColumns.filter((column) => column.id === taskColumnId) : savedColumns).map((column) => {
+        {savedColumns.map((column) => {
           const cards = columnSlots(boardTasks, column.id, taskDrag);
           const backlog = column.backlog;
           return (

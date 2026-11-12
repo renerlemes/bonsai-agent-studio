@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { SaveAgentInputSchema, type AgentDefinition, type PermissionMode, type SaveAgentInput, type SkillDefinition } from '@agent-studio/contracts';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { SaveAgentInputSchema, type AdapterStatus, type AgentDefinition, type PermissionMode, type SaveAgentInput, type SkillDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, Empty, EmptySelectOption, ErrorBanner, Field, InfoBanner, Loading, PageHeader, confirmAction, downloadJson, pickTextFile, safeFileName } from '../ui';
+import { Badge, Button, ErrorBanner, Field, InfoBanner, Loading, PageHeader, TableEmpty, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
 
 const PERMISSION_LABEL: Record<PermissionMode, string> = {
   read_only: 'Somente leitura',
@@ -12,7 +13,7 @@ const PERMISSION_LABEL: Record<PermissionMode, string> = {
 };
 
 const newAgent = (adapterId: string, projectId: string | null): SaveAgentInput => ({
-  name: 'Novo agente',
+  name: '',
   role: '',
   instructions: '',
   provider: '',
@@ -25,6 +26,95 @@ const newAgent = (adapterId: string, projectId: string | null): SaveAgentInput =
   permissions: { mode: 'read_only', requireApprovalForSensitive: true, allowNetwork: false },
   projectId,
 });
+
+const assistantConfigured = (status: AdapterStatus): boolean => status.installed && (!status.canLogin || status.auth === 'authenticated');
+
+function AssistantSelect({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: { id: string; label: string; disabled: boolean }[];
+  onChange(id: string): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
+  const current = options.find((option) => option.id === value);
+
+  const openMenu = () => {
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setBox({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', close, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', close, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="menu-select" ref={rootRef}>
+      <button type="button" className="menu-select-button" aria-haspopup="listbox" aria-expanded={open} onClick={() => (open ? setOpen(false) : openMenu())}>
+        <span>{current?.label || (options.length === 0 ? 'Nenhum registro...' : '')}</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M4.2 6.2 8 10l3.8-3.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && box
+        ? createPortal(
+            <ul ref={menuRef} className="workspace-corner-menu menu-select-menu" role="listbox" style={{ top: box.top, left: box.left, width: box.width }}>
+              {options.length === 0 ? (
+                <li>
+                  <button type="button" disabled>
+                    <span>Nenhum registro...</span>
+                  </button>
+                </li>
+              ) : (
+                options.map((option) => (
+                  <li key={option.id}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={option.id === value}
+                      disabled={option.disabled}
+                      onClick={() => {
+                        if (option.disabled) return;
+                        onChange(option.id);
+                        setOpen(false);
+                      }}
+                    >
+                      <span>{option.label}</span>
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>,
+            document.body,
+          )
+        : null}
+    </div>
+  );
+}
 
 const toInput = (a: AgentDefinition): SaveAgentInput => {
   const { createdAt: _c, updatedAt: _u, ...rest } = a;
@@ -46,29 +136,81 @@ async function ensureProjectSkill(skill: SkillDefinition, projectId: string, kno
   return saved.id;
 }
 
-function exportAgent(agent: AgentDefinition) {
-  const { id: _id, skillIds: _skills, mcpIds: _mcps, createdAt: _c, updatedAt: _u, ...rest } = agent;
-  downloadJson(`${safeFileName(agent.name)}.agent.json`, { kind: 'agent-studio/agent', schemaVersion: 1, agent: rest });
+type AgentFileSkill = { name: string; description: string; contentMd: string };
+type AgentFileAgent = { input: SaveAgentInput; skillNames: string[] };
+
+function exportAgent(agent: AgentDefinition, catalog: readonly SkillDefinition[]) {
+  const linked = agent.skillIds.flatMap((id) => {
+    const skill = catalog.find((item) => item.id === id);
+    return skill ? [skill] : [];
+  });
+  const { id: _id, skillIds: _skills, mcpIds: _mcps, createdAt: _c, updatedAt: _u, projectId: _project, ...rest } = agent;
+  downloadJson(exportFileName('Agente', agent.name), {
+    kind: 'agent-studio/agent',
+    schemaVersion: 2,
+    agents: [{ ...rest, skillNames: linked.map((skill) => skill.name) }],
+    skills: linked.map(({ name, description, contentMd }) => ({ name, description, contentMd })),
+  });
 }
 
 const INVALID_AGENT_JSON = 'O JSON não é válido.';
 
-function parseAgentFile(text: string, projectId: string | null): SaveAgentInput {
+function skillNamesOf(value: object, fallback: string[]): string[] {
+  if (!('skillNames' in value)) return fallback;
+  const names = (value as { skillNames?: unknown }).skillNames;
+  if (!Array.isArray(names)) return fallback;
+  return names.filter((name): name is string => typeof name === 'string' && name.trim() !== '');
+}
+
+function parseSkill(value: unknown): AgentFileSkill {
+  if (!value || typeof value !== 'object') throw new Error(INVALID_AGENT_JSON);
+  const record = value as { name?: unknown; description?: unknown; contentMd?: unknown };
+  const name = typeof record.name === 'string' ? record.name.trim() : '';
+  if (!name) throw new Error(INVALID_AGENT_JSON);
+  return {
+    name,
+    description: typeof record.description === 'string' ? record.description : '',
+    contentMd: typeof record.contentMd === 'string' ? record.contentMd : '',
+  };
+}
+
+function parseAgentFile(text: string, projectId: string | null): { agents: AgentFileAgent[]; skills: AgentFileSkill[] } {
   try {
     const parsed: unknown = JSON.parse(text);
-    const data = parsed && typeof parsed === 'object' && 'kind' in parsed && parsed.kind === 'agent-studio/agent' && 'agent' in parsed ? parsed.agent : parsed;
-    if (!data || typeof data !== 'object') throw new Error(INVALID_AGENT_JSON);
-    return SaveAgentInputSchema.parse({
-      ...data,
-      id: undefined,
-      skillIds: [],
-      mcpIds: [],
-      projectId,
-    });
+    if (!parsed || typeof parsed !== 'object') throw new Error(INVALID_AGENT_JSON);
+    const record = parsed as { kind?: unknown; agent?: unknown; agents?: unknown; skills?: unknown };
+    const skills = Array.isArray(record.skills) ? record.skills.map(parseSkill) : [];
+    const fallbackNames = skills.map((skill) => skill.name);
+    const rawAgents = Array.isArray(record.agents) ? record.agents : record.agent && typeof record.agent === 'object' ? [record.agent] : [parsed];
+    if (rawAgents.length === 0) throw new Error(INVALID_AGENT_JSON);
+    return {
+      skills,
+      agents: rawAgents.map((raw) => {
+        if (!raw || typeof raw !== 'object') throw new Error(INVALID_AGENT_JSON);
+        return {
+          skillNames: skillNamesOf(raw, fallbackNames),
+          input: SaveAgentInputSchema.parse({ ...raw, id: undefined, skillIds: [], mcpIds: [], projectId }),
+        };
+      }),
+    };
   } catch (err) {
     if (err instanceof Error && err.message === INVALID_AGENT_JSON) throw err;
     throw new Error(INVALID_AGENT_JSON);
   }
+}
+
+async function ensureImportedSkill(skill: AgentFileSkill, projectId: string | null, known: SkillDefinition[]): Promise<string> {
+  const found = known.find((item) => item.projectId === projectId && item.name === skill.name);
+  if (found) return found.id;
+  const saved = await call('skills.save', {
+    name: skill.name,
+    description: skill.description,
+    contentMd: skill.contentMd,
+    scope: projectId ? 'project' : 'global',
+    projectId,
+  });
+  known.push(saved);
+  return saved.id;
 }
 
 export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnly?: boolean; embedded?: boolean }) {
@@ -78,7 +220,6 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
   const settings = useAsync(() => call('settings.get', {}), []);
   const action = useAction();
   const [draft, setDraft] = useState<SaveAgentInput | null>(null);
-  const [globalChoice, setGlobalChoice] = useState('');
   const projectId = globalOnly ? null : (currentProject?.id ?? null);
   const list = globalOnly
     ? agents.data?.filter((agent) => agent.projectId === null)
@@ -97,8 +238,17 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
       if (!globalOnly && !projectId) return;
       const text = await pickTextFile();
       if (!text) return;
-      const input = parseAgentFile(text, projectId);
-      await call('agents.save', input);
+      const file = parseAgentFile(text, projectId);
+      const catalog = await call('skills.list', {});
+      const idsByName = new Map<string, string>();
+      for (const skill of file.skills) idsByName.set(skill.name, await ensureImportedSkill(skill, projectId, catalog));
+      for (const agent of file.agents) {
+        const skillIds = agent.skillNames.flatMap((name) => {
+          const id = idsByName.get(name);
+          return id ? [id] : [];
+        });
+        await call('agents.save', { ...agent.input, skillIds, projectId });
+      }
       agents.reload();
     });
 
@@ -114,10 +264,10 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
     })();
   };
 
-  const installGlobal = () =>
+  const installGlobal = (sourceId: string) =>
     action.run(async () => {
-      if (!projectId || !globalChoice) return;
-      const source = globalAgents.find((agent) => agent.id === globalChoice);
+      if (!projectId) return;
+      const source = globalAgents.find((agent) => agent.id === sourceId);
       if (!source) return;
       const catalog = await call('skills.list', {});
       const skillIds: string[] = [];
@@ -140,7 +290,6 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
         const { id: _id, ...rest } = toInput(source);
         await call('agents.save', { ...rest, skillIds, mcpIds: [], projectId });
       }
-      setGlobalChoice('');
       agents.reload();
     });
 
@@ -154,32 +303,24 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
     <div className={globalOnly || embedded ? 'settings-embed' : 'page'}>
       <PageHeader
         title="Agentes"
-        subtitle={globalOnly ? 'Agentes globais, disponíveis em todos os projetos.' : 'Agentes deste projeto.'}
+        count={embedded && list ? ordered.length : undefined}
+        subtitle={embedded ? undefined : globalOnly ? 'Agentes globais, disponíveis em todos os projetos' : 'Agentes deste projeto'}
         actions={
           <>
-            {globalOnly ? null : (
-              <span className="row gap">
-                <select value={globalChoice} onChange={(e) => setGlobalChoice(e.target.value)} aria-label="Agente global">
-                  <EmptySelectOption empty={globalAgents.length === 0} />
-                  {globalAgents.length > 0 ? <option value="">Agentes globais…</option> : null}
-                  {globalAgents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.name}
-                    </option>
-                  ))}
-                </select>
-                <Button onClick={() => void installGlobal()} disabled={!globalChoice || action.busy}>
-                  Instalar
-                </Button>
-              </span>
-            )}
-            <Button onClick={() => void importFile()}>
-              <UploadIcon />
-              Importar
-            </Button>
-            <Button variant="primary" onClick={startNew}>
-              + Adicionar
-            </Button>
+            {globalOnly ? (
+              <Button onClick={() => void importFile()}>
+                <UploadIcon />
+                Importar
+              </Button>
+            ) : null}
+            <AddCapsule
+              onClick={startNew}
+              label="Adicionar Agente"
+              disabled={action.busy || (!globalOnly && !projectId)}
+              importItems={globalOnly ? undefined : globalAgents.map((agent) => ({ id: agent.id, label: agent.name }))}
+              importLabel="Importar Agente global"
+              onImport={(id) => void installGlobal(id)}
+            />
           </>
         }
       />
@@ -197,12 +338,18 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
         />
       ) : null}
       {agents.loading && !agents.data ? <Loading /> : null}
-      {list?.length === 0 ? <Empty title={globalOnly ? 'Nenhum agente global' : 'Nenhum agente neste projeto'}>Crie um agente ou importe um JSON.</Empty> : null}
+      {list?.length === 0 ? (
+        globalOnly ? (
+          <TableEmpty>Nenhum agente global. Crie um agente ou importe um JSON.</TableEmpty>
+        ) : (
+          <TableEmpty>Nenhum agente neste projeto</TableEmpty>
+        )
+      ) : null}
       {ordered.length > 0 ? (
         <div className="task-table agent-table">
           <div className="task-table-head">
             <span>Nome</span>
-            <span>Papel</span>
+            <span>Descrição</span>
             <span>Assistente</span>
             <span>Permissão</span>
             <span />
@@ -218,9 +365,11 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
                 </Badge>
               </span>
               <div className="task-actions">
-                <button type="button" className="task-icon" aria-label={`Exportar ${agent.name}`} title="Exportar" onClick={() => exportAgent(agent)}>
-                  <DownloadIcon />
-                </button>
+                {globalOnly ? (
+                  <button type="button" className="task-icon" aria-label={`Exportar ${agent.name}`} title="Exportar" onClick={() => void action.run(async () => exportAgent(agent, await call('skills.list', {})))}>
+                    <DownloadIcon />
+                  </button>
+                ) : null}
                 <button type="button" className="task-icon" aria-label={`Editar ${agent.name}`} title="Editar" onClick={() => setDraft(toInput(agent))}>
                   <PencilIcon />
                 </button>
@@ -259,14 +408,13 @@ function AgentEditor({
   const maxPermission = settings.data?.security.maxAgentPermission;
   const order: PermissionMode[] = ['read_only', 'workspace_write', 'full_access'];
   const exceedsGlobal = maxPermission ? order.indexOf(perms.mode) > order.indexOf(maxPermission) : false;
-  const adapter = adapters.data?.find((a) => a.adapterId === form.adapterId);
   const close = () => {
     if (!action.busy) onCancel?.();
   };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || document.querySelector('[data-testid="confirm-dialog"]')) return;
+      if (event.key !== 'Escape' || document.querySelector('[data-testid="confirm-dialog"]') || document.querySelector('.menu-select-menu')) return;
       close();
     };
     document.addEventListener('keydown', onKey);
@@ -289,19 +437,18 @@ function AgentEditor({
         <Field label="Nome" required>
           <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={120} />
         </Field>
-        <Field label="Papel">
-          <input value={form.role ?? ''} onChange={(e) => setForm({ ...form, role: e.target.value })} placeholder="ex.: Desenvolvedor, Revisor" maxLength={200} />
+        <Field label="Descrição">
+          <input value={form.role ?? ''} onChange={(e) => setForm({ ...form, role: e.target.value })} maxLength={200} />
         </Field>
-        <Field label="Assistente" required hint={adapter ? (adapter.installed ? `Encontrado: ${adapter.version ?? adapter.executablePath ?? ''}` : 'Assistente não encontrado neste computador') : undefined}>
-          <select value={form.adapterId} onChange={(e) => setForm({ ...form, adapterId: e.target.value })}>
-            <EmptySelectOption empty={!adapters.data?.length && !form.adapterId} />
-            {adapters.data?.map((a) => (
-              <option key={a.adapterId} value={a.adapterId}>
-                {a.displayName}
-              </option>
-            ))}
-            {!adapters.data?.some((a) => a.adapterId === form.adapterId) ? <option value={form.adapterId}>{form.adapterId}</option> : null}
-          </select>
+        <Field label="Assistente" required>
+          <AssistantSelect
+            value={form.adapterId}
+            options={[
+              ...(adapters.data ?? []).map((item) => ({ id: item.adapterId, label: item.displayName, disabled: !assistantConfigured(item) })),
+              ...(!adapters.data?.some((item) => item.adapterId === form.adapterId) && form.adapterId ? [{ id: form.adapterId, label: form.adapterId, disabled: true }] : []),
+            ]}
+            onChange={(adapterId) => setForm({ ...form, adapterId })}
+          />
         </Field>
         <Field label="Modelo" hint="Vazio = padrão do assistente. Passado com a opção de modelo dele.">
           <input value={form.model ?? ''} onChange={(e) => setForm({ ...form, model: e.target.value })} maxLength={120} />
@@ -312,30 +459,27 @@ function AgentEditor({
       </Field>
 
       <h3>Permissões</h3>
-      <div className="grid cols-2">
-        <Field label="Modo de permissão" hint="Mapeado para o modo de sandbox/aprovação do assistente.">
-          <select value={perms.mode} onChange={(e) => setForm({ ...form, permissions: { ...perms, mode: e.target.value as PermissionMode } })}>
-            {order.map((m) => (
-              <option key={m} value={m}>
-                {PERMISSION_LABEL[m]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <div className="stack">
-          <label className="check">
-            <input type="checkbox" checked={perms.allowNetwork} onChange={(e) => setForm({ ...form, permissions: { ...perms, allowNetwork: e.target.checked } })} />
-            Permitir acesso à rede (quando o assistente suportar o controle)
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={perms.requireApprovalForSensitive}
-              onChange={(e) => setForm({ ...form, permissions: { ...perms, requireApprovalForSensitive: e.target.checked } })}
-            />
-            Exigir aprovação para comandos sensíveis
-          </label>
-        </div>
+      <Field label="Modo de permissão" hint="Mapeado para o modo de sandbox/aprovação do assistente.">
+        <select value={perms.mode} onChange={(e) => setForm({ ...form, permissions: { ...perms, mode: e.target.value as PermissionMode } })}>
+          {order.map((m) => (
+            <option key={m} value={m}>
+              {PERMISSION_LABEL[m]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="cm-toggle-row">
+        <strong>Exigir aprovação para comandos sensíveis</strong>
+        <button
+          type="button"
+          role="switch"
+          className={perms.requireApprovalForSensitive ? 'switch on' : 'switch'}
+          aria-checked={perms.requireApprovalForSensitive}
+          aria-label="Exigir aprovação para comandos sensíveis"
+          onClick={() => setForm({ ...form, permissions: { ...perms, requireApprovalForSensitive: !perms.requireApprovalForSensitive } })}
+        >
+          <span />
+        </button>
       </div>
       {exceedsGlobal ? (
         <InfoBanner tone="warn">A política global limita agentes a “{PERMISSION_LABEL[maxPermission!]}”. Na execução, a permissão será reduzida automaticamente.</InfoBanner>
@@ -370,18 +514,32 @@ function AgentEditor({
       <aside className="agent-form-skills">
         <div className="stack">
           <h3>Skills</h3>
-          {skills.data && skillChoices.length === 0 ? <Empty title={globalOnly ? 'Nenhuma skill global' : 'Nenhuma skill neste projeto'} /> : null}
-          <div className="checks">
-            {skillChoices.map((s) => (
-              <label key={s.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={skillIds.includes(s.id)}
-                  onChange={(e) => setForm({ ...form, skillIds: e.target.checked ? [...skillIds, s.id] : skillIds.filter((x) => x !== s.id) })}
-                />
-                {s.name}
-              </label>
-            ))}
+          {skills.data && skillChoices.length === 0 ? (
+            <div className="empty">
+              <span>{globalOnly ? 'Nenhuma skill global' : 'Nenhuma skill neste projeto'}</span>
+            </div>
+          ) : null}
+          <div className="agent-skill-list">
+            {skillChoices.map((s) => {
+              const on = skillIds.includes(s.id);
+              return (
+                <div key={s.id} className="agent-skill-row">
+                  <span className="ellipsis" title={s.description || undefined}>
+                    {s.name}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    className={on ? 'switch on' : 'switch'}
+                    aria-checked={on}
+                    aria-label={s.name}
+                    onClick={() => setForm({ ...form, skillIds: on ? skillIds.filter((id) => id !== s.id) : [...skillIds, s.id] })}
+                  >
+                    <span />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       </aside>

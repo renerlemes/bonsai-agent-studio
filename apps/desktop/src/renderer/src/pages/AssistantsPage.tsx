@@ -52,7 +52,7 @@ export function AssistantsPage({
 
   return (
     <div className={embedded ? 'settings-embed settings-centered' : 'page'}>
-      <PageHeader title="Assistentes" subtitle="Codex CLI, Claude Code e Gemini CLI." />
+      <PageHeader title="Assistentes" subtitle="Codex CLI, Claude Code e Gemini CLI" />
       <ErrorBanner message={adapters.error ?? issue} onClose={() => setIssue(null)} />
       {adapters.loading && !adapters.data ? <Loading /> : null}
       <div className="about-groups">

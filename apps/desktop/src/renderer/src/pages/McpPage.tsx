@@ -3,7 +3,7 @@ import { MCP_OAUTH_REDIRECT_URI, SaveMcpInputSchema, type McpAuth, type McpServe
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Button, Empty, EmptySelectOption, ErrorBanner, Field, Loading, PageHeader, confirmAction, downloadJson, pickTextFile, safeFileName } from '../ui';
+import { Button, Empty, ErrorBanner, Field, Loading, PageHeader, TableEmpty, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
 
 const INVALID_MCP_JSON = 'O JSON não é válido.';
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -168,7 +168,7 @@ function serversInFile(text: string) {
 
 function exportServer(server: McpServer) {
   const { id: _id, projectId: _projectId, createdAt: _createdAt, updatedAt: _updatedAt, oauthConnected: _oauthConnected, ...data } = server;
-  downloadJson(`${safeFileName(server.name)}.mcp.json`, { kind: 'agent-studio/mcp', schemaVersion: 1, server: data });
+  downloadJson(exportFileName('MCP', server.name), { kind: 'agent-studio/mcp', schemaVersion: 1, server: data });
 }
 
 function transportLabel(transport: McpTransport): string {
@@ -193,7 +193,6 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
   const servers = useAsync(() => call('mcps.list', globalOnly || !currentProject ? {} : { projectId: currentProject.id }), [globalOnly, currentProject?.id]);
   const action = useAction();
   const [draft, setDraft] = useState<McpDraft | null>(null);
-  const [globalChoice, setGlobalChoice] = useState('');
   const list = servers.data?.filter((server) => (globalOnly ? server.scope === 'global' : server.scope === 'project' && server.projectId === currentProject?.id));
   const globalServers = [...(servers.data ?? []).filter((server) => server.scope === 'global')].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.id.localeCompare(b.id));
   const ordered = [...(list ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.id.localeCompare(b.id));
@@ -221,17 +220,16 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
     })();
   };
 
-  const installGlobal = () =>
+  const installGlobal = (sourceId: string) =>
     action.run(async () => {
-      if (!currentProject || !globalChoice) return;
-      const source = globalServers.find((server) => server.id === globalChoice);
+      if (!currentProject) return;
+      const source = globalServers.find((server) => server.id === sourceId);
       if (!source) return;
       const already = (servers.data ?? []).some((server) => server.projectId === currentProject.id && server.name === source.name);
       if (!already) {
         const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = source;
         await call('mcps.save', { ...rest, scope: 'project', projectId: currentProject.id });
       }
-      setGlobalChoice('');
       servers.reload();
     });
 
@@ -239,36 +237,30 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
     <div className={globalOnly || embedded ? 'settings-embed' : 'page'}>
       <PageHeader
         title="MCP"
+        count={embedded && list ? ordered.length : undefined}
         subtitle={
-          globalOnly
-            ? 'Servidores MCP globais. Dá para instalá-los em cada projeto.'
-            : 'Servidores MCP deste projeto. Qualquer agente da execução pode usá-los.'
+          embedded
+            ? undefined
+            : globalOnly
+              ? 'Servidores MCP globais. Dá para instalá-los em cada projeto'
+              : 'Servidores MCP deste projeto. Qualquer agente da execução pode usá-los'
         }
         actions={
           <>
-            {globalOnly ? null : (
-              <span className="row gap">
-                <select value={globalChoice} onChange={(e) => setGlobalChoice(e.target.value)} aria-label="MCP global">
-                  <EmptySelectOption empty={globalServers.length === 0} />
-                  {globalServers.length > 0 ? <option value="">MCP globais…</option> : null}
-                  {globalServers.map((server) => (
-                    <option key={server.id} value={server.id} title={server.description}>
-                      {server.name}
-                    </option>
-                  ))}
-                </select>
-                <Button onClick={() => void installGlobal()} disabled={!globalChoice || action.busy || !currentProject}>
-                  Instalar
-                </Button>
-              </span>
-            )}
-            <Button onClick={() => void importFile()} disabled={!globalOnly && !currentProject}>
-              <UploadIcon />
-              Importar
-            </Button>
-            <Button variant="primary" onClick={() => setDraft(blankDraft())} disabled={!globalOnly && !currentProject}>
-              + Adicionar
-            </Button>
+            {globalOnly ? (
+              <Button onClick={() => void importFile()}>
+                <UploadIcon />
+                Importar
+              </Button>
+            ) : null}
+            <AddCapsule
+              onClick={() => setDraft(blankDraft())}
+              label="Adicionar MCP"
+              disabled={action.busy || (!globalOnly && !currentProject)}
+              importItems={globalOnly ? undefined : globalServers.map((server) => ({ id: server.id, label: server.name, title: server.description }))}
+              importLabel="Importar MCP global"
+              onImport={(id) => void installGlobal(id)}
+            />
           </>
         }
       />
@@ -287,7 +279,11 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
       ) : null}
       {servers.loading && !servers.data ? <Loading /> : null}
       {list?.length === 0 ? (
-        <Empty title={globalOnly ? 'Nenhum MCP global' : 'Nenhum MCP deste projeto'}>Crie um servidor ou importe um JSON.</Empty>
+        globalOnly ? (
+          <TableEmpty>Nenhum MCP global. Crie um servidor ou importe um JSON.</TableEmpty>
+        ) : (
+          <TableEmpty>Nenhum MCP neste projeto</TableEmpty>
+        )
       ) : null}
       {ordered.length > 0 ? (
         <div className="task-table mcp-table">
@@ -307,9 +303,11 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
                 {destination(server) || <span className="muted">—</span>}
               </span>
               <div className="task-actions">
-                <button type="button" className="task-icon" aria-label={`Exportar ${server.name}`} title="Exportar" onClick={() => exportServer(server)}>
-                  <DownloadIcon />
-                </button>
+                {globalOnly ? (
+                  <button type="button" className="task-icon" aria-label={`Exportar ${server.name}`} title="Exportar" onClick={() => exportServer(server)}>
+                    <DownloadIcon />
+                  </button>
+                ) : null}
                 <button type="button" className="task-icon" aria-label={`Editar ${server.name}`} title="Editar" onClick={() => setDraft(draftFrom(server))}>
                   <PencilIcon />
                 </button>

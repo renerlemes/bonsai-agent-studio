@@ -37,7 +37,7 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
     check('sem barra de status', !document.querySelector('.status-bar') && !document.querySelector('[data-testid="status-version"]'));
 
     const navLabels = () => [...document.querySelectorAll('[data-testid="nav-item"]')].map((n) => n.getAttribute('data-label'));
-    const projectNav = ['Agentes', 'Configurações', 'Execuções', 'Integrações', 'MCP', 'Skills', 'Tarefas', 'Workflows'];
+    const projectNav = ['Tarefas', 'Execuções', 'Plugins', 'Configurações'];
     const initialNav = navLabels();
     check('sem projeto: menu superior vazio', initialNav.length === 0, initialNav);
     check('sem projeto: seções do projeto ocultas', projectNav.every((label) => !initialNav.includes(label)));
@@ -148,7 +148,7 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       };
       await openProjectSettings();
       check('projeto: sem menu lateral', document.querySelectorAll('[data-testid="project-settings-nav"]').length === 0);
-      const sectionTitle = { agents: 'Agentes', skills: 'Skills', mcp: 'MCP', workflows: 'Workflows', runs: 'Execuções', integrations: 'Integrações' };
+      const sectionTitle = { runs: 'Execuções' };
       for (const id of Object.keys(sectionTitle)) {
         document.querySelector('[data-testid="nav-item"][data-label="' + sectionTitle[id] + '"]')?.click();
         const heading = await waitFor(() => {
@@ -157,8 +157,13 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
         });
         check('projeto: ' + sectionTitle[id], !!heading);
       }
-      document.querySelector('[data-testid="nav-item"][data-label="Workflows"]')?.click();
-      (await waitFor(() => byText('button', 'Novo Workflow'))).click();
+      document.querySelector('[data-testid="nav-item"][data-label="Plugins"]')?.click();
+      const pluginTitles = await waitFor(() => {
+        const titles = [...document.querySelectorAll('[data-testid="plugins-panel"] [data-testid="page-title"]')].map((title) => title.textContent.trim());
+        return titles.join('|') === 'Agentes|Integrações|MCP|Skills|Workflows' ? titles : null;
+      });
+      check('projeto: Plugins reúne Agentes, Integrações, MCP, Skills e Workflows', !!pluginTitles, pluginTitles);
+      (await waitFor(() => document.querySelector('[aria-label="Adicionar workflow"]'))).click();
       await waitFor(() => document.querySelectorAll('.react-flow__node').length === 2);
       byText('.wf-palette-item', '◉ Agente')?.click();
       check('editor: nó adicionado pela paleta', await waitFor(() => document.querySelectorAll('.react-flow__node').length === 3));
@@ -182,7 +187,7 @@ const RENDERER_SCRIPT = String.raw`(async (cfg) => {
       const opened = await waitFor(() => {
         const title = document.querySelector('[data-testid="page-title"]');
         const name = document.querySelector('[data-testid="project-settings"]');
-        return title && title.textContent.trim() === 'Configurações' && name && name.textContent.includes('Projeto smoke') ? name : null;
+        return title && title.textContent.trim() === 'Configurações' && name && name.value.includes('Projeto smoke') ? name : null;
       });
       check('projeto aparece na interface', !!opened);
 

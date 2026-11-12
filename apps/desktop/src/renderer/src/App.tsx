@@ -7,6 +7,7 @@ import { ConfirmDialogHost, ErrorBanner } from './ui';
 import { DashboardPage } from './pages/DashboardPage';
 import { BoardPage } from './pages/BoardPage';
 import { ProjectsPage } from './pages/ProjectsPage';
+import { PluginsPage } from './pages/PluginsPage';
 import { TasksPage } from './pages/TasksPage';
 import { AssistantsPage } from './pages/AssistantsPage';
 import { SettingsPage, applyTheme } from './pages/SettingsPage';
@@ -14,31 +15,29 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { greetingDate, greetingForHour } from './dashboard-greeting';
 
 const NAV: { id: PageId; label: string; description: string }[] = [
-  { id: 'agents', label: 'Agentes', description: 'Agentes usados neste projeto' },
-  { id: 'projects', label: 'Configurações', description: 'Nome, pasta e opções deste projeto' },
-  { id: 'runs', label: 'Execuções', description: 'Histórico e aprovações' },
-  { id: 'integrations', label: 'Integrações', description: 'Conexões ligadas a este projeto' },
-  { id: 'mcp', label: 'MCP', description: 'Servidores MCP deste projeto' },
-  { id: 'skills', label: 'Skills', description: 'Skills deste projeto' },
   { id: 'board', label: 'Tarefas', description: 'Quadro e lista das tarefas deste projeto' },
-  { id: 'workflows', label: 'Workflows', description: 'Fluxos de trabalho deste projeto' },
+  { id: 'runs', label: 'Execuções', description: 'Histórico e aprovações' },
+  { id: 'plugins', label: 'Plugins', description: 'Agentes, integrações, MCP, skills e workflows deste projeto' },
+  { id: 'projects', label: 'Configurações', description: 'Nome, pasta e opções deste projeto' },
 ];
 
 /** Só entram no menu depois que um projeto é escolhido. */
-const PROJECT_NAV = new Set<PageId>(['board', 'tasks', 'integrations', 'agents', 'skills', 'mcp', 'workflows', 'runs', 'projects']);
+const PROJECT_NAV = new Set<PageId>(['board', 'tasks', 'integrations', 'agents', 'skills', 'mcp', 'plugins', 'workflows', 'runs', 'projects']);
+const PLUGIN_PAGES = new Set<PageId>(['plugins', 'agents', 'skills', 'mcp', 'integrations', 'workflows']);
 
 const PAGES: Record<PageId, () => ReactNode> = {
   dashboard: () => <DashboardPage />,
   board: () => <BoardPage />,
   projects: () => <ProjectsPage />,
   tasks: () => <TasksPage />,
-  agents: () => <ProjectsPage />,
-  skills: () => <ProjectsPage />,
-  mcp: () => <ProjectsPage />,
-  workflows: () => <ProjectsPage />,
+  agents: () => <PluginsPage />,
+  skills: () => <PluginsPage />,
+  mcp: () => <PluginsPage />,
+  plugins: () => <PluginsPage />,
+  workflows: () => <PluginsPage />,
   runs: () => <ProjectsPage />,
   assistants: () => <AssistantsPage />,
-  integrations: () => <ProjectsPage />,
+  integrations: () => <PluginsPage />,
   settings: () => <SettingsPage />,
 };
 
@@ -320,7 +319,7 @@ export function App() {
               {navItems.length === 0 ? null : (
               <nav className="topbar-icons theme-segment theme-segment-icons" aria-label="Projeto">
                 {navItems.map((item) => {
-                  const active = item.id === 'board' ? target.page === 'board' || target.page === 'tasks' : target.page === item.id;
+                  const active = item.id === 'plugins' ? PLUGIN_PAGES.has(target.page) : item.id === 'board' ? target.page === 'board' || target.page === 'tasks' : target.page === item.id;
                   return (
                     <button
                       key={item.id}
@@ -360,7 +359,7 @@ export function App() {
           <main className="content">
             <ErrorBanner message={error} onClose={() => setError(null)} />
             {ready ? (
-              <div data-testid="app-ready" key={target.page === 'settings' ? 'settings' : `${target.page}:${target.id ?? ''}`}>
+              <div data-testid="app-ready" key={target.page === 'settings' || PLUGIN_PAGES.has(target.page) ? target.page === 'settings' ? 'settings' : 'plugins' : `${target.page}:${target.id ?? ''}`}>
                 {PAGES[target.page]()}
               </div>
             ) : null}
@@ -405,7 +404,7 @@ function NavIcon({ id }: { id: PageId }) {
       </svg>
     );
   }
-  if (id === 'mcp') {
+  if (id === 'mcp' || id === 'plugins') {
     return (
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <path d="M5.2 2.4v2.2M10.8 2.4v2.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />

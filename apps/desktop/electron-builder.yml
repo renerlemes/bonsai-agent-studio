@@ -19,8 +19,11 @@ extraResources:
     to: icon.ico
 asar: true
 npmRebuild: false
-# Publicação/auto-update ainda não configurados (ver docs/DISTRIBUTION.md).
-publish: null
+# Releases em https://github.com/renerlemes/agent-studio (ainda sem release publicada).
+publish:
+  provider: github
+  owner: renerlemes
+  repo: agent-studio
 win:
   icon: build/icon.ico
   # Sem arch fixa: `electron-builder --win` usa a da máquina. O workflow passa `--x64 --arm64`.

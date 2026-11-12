@@ -2,6 +2,8 @@ name: Release - GitHub
 
 on:
   workflow_dispatch:
+  # push:
+  #   branches: [main]
 
 permissions:
   contents: write
@@ -83,6 +85,22 @@ jobs:
       - name: Electron - Build
         run: pnpm --filter @agent-studio/desktop exec electron-builder -- ${{ matrix.args }} --publish never --config electron-builder.yml
 
+      - name: Instalador - Verificar
+        shell: pwsh
+        run: |
+          $release = 'apps/desktop/release'
+          $missing = @()
+          if ('${{ matrix.name }}' -eq 'Windows') {
+            if (-not (Get-ChildItem $release -Filter '*.exe' -File)) { $missing += 'instalador .exe' }
+            if (-not (Get-ChildItem $release -Filter '*.blockmap' -File)) { $missing += '.blockmap' }
+            if (-not (Test-Path (Join-Path $release 'latest.yml'))) { $missing += 'latest.yml' }
+          } elseif ('${{ matrix.name }}' -eq 'Linux') {
+            if (-not (Test-Path (Join-Path $release 'latest-linux.yml'))) { $missing += 'latest-linux.yml' }
+          } else {
+            if (-not (Test-Path (Join-Path $release 'latest-mac.yml'))) { $missing += 'latest-mac.yml' }
+          }
+          if ($missing.Count -gt 0) { throw "Arquivo de publicação ausente: $($missing -join ', ')" }
+
       - name: Artifacts - Upload
         uses: actions/upload-artifact@v7
         with:
@@ -90,6 +108,7 @@ jobs:
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
             apps/desktop/release/*.dmg
@@ -110,12 +129,26 @@ jobs:
 
       - name: Release - Publish
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION_APP: ${{ needs.version.outputs.version }}
+        shell: pwsh
         run: |
-          gh release create "v$VERSION_APP" artifacts/build-*/* \
-            --title "Agent Studio $VERSION_APP" \
-            --notes "Release manual. Windows x64 e ARM64, Linux x64 (AppImage e deb), macOS x64 e ARM64. Instaladores não assinados."
+          $required = @(
+            'artifacts/build-Windows/latest.yml',
+            'artifacts/build-Linux/latest-linux.yml',
+            'artifacts/build-macOS/latest-mac.yml'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path $file)) { throw "Arquivo de publicação ausente: $file" }
+          }
+          $setup = @(Get-ChildItem 'artifacts/build-Windows' -Filter '*.exe' -File)
+          $blockmap = @(Get-ChildItem 'artifacts/build-Windows' -Filter '*.blockmap' -File)
+          if ($setup.Count -eq 0 -or $blockmap.Count -eq 0) { throw 'Arquivo de publicação ausente: instalador Windows ou .blockmap' }
+          $assets = @(Get-ChildItem 'artifacts' -Recurse -File | ForEach-Object { $_.FullName })
+          gh release create "v$env:VERSION_APP" @assets `
+            --repo '${{ github.repository }}' `
+            --title "Agent Studio $env:VERSION_APP" `
+            --notes "Release manual. Instalador Windows (NSIS, x64 e ARM64) com latest.yml e blockmap, Linux x64 (AppImage e deb) e macOS x64 e ARM64. Instaladores não assinados."
 
       - name: Artifacts - Delete
         if: success()

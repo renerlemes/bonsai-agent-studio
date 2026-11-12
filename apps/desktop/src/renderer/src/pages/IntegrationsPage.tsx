@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { BoardColumn, IntegrationConnection, ProjectIntegrationBinding, TaskProviderInfo } from '@agent-studio/contracts';
+import { SaveConnectionInputSchema, type BoardColumn, type IntegrationConnection, type ProjectIntegrationBinding, type TaskProviderInfo } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useAction, useAsync } from '../hooks';
-import { Button, Empty, ErrorBanner, Field, InfoBanner, Loading, PageHeader, confirmAction, formatDate } from '../ui';
+import { Badge, Button, Empty, ErrorBanner, Field, InfoBanner, Loading, PageHeader, TableEmpty, AddCapsule, confirmAction, formatDate, pickTextFile } from '../ui';
 
 const INTEGRATION_CATEGORIES = [{ id: 'tasks', label: 'Tarefas', providers: ['azure_devops', 'linear', 'jira'] }] as const;
 
@@ -62,32 +62,68 @@ function useIntegrationSetup(onSaved: () => void) {
   };
 }
 
+const INVALID_INTEGRATION_JSON = 'O JSON não é válido.';
+
+function parseIntegrationFile(text: string) {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const data =
+      parsed && typeof parsed === 'object' && 'kind' in parsed && parsed.kind === 'agent-studio/integration' && 'connection' in parsed
+        ? parsed.connection
+        : parsed;
+    if (!data || typeof data !== 'object') throw new Error(INVALID_INTEGRATION_JSON);
+    const record = data as Record<string, unknown>;
+    return SaveConnectionInputSchema.parse({
+      provider: record.provider,
+      name: record.name,
+      config: record.config ?? {},
+      secret: typeof record.secret === 'string' && record.secret.trim() ? record.secret : undefined,
+      allowWrite: record.allowWrite ?? false,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === INVALID_INTEGRATION_JSON) throw err;
+    throw new Error(INVALID_INTEGRATION_JSON);
+  }
+}
+
 export function AppIntegrationsSection() {
   const providers = useAsync(() => call('integrations.providers', {}), []);
   const connections = useAsync(() => call('integrations.list', {}), []);
   const info = useAsync(() => call('app.info', {}), []);
+  const action = useAction();
   const saved = connections.data ?? [];
   const setup = useIntegrationSetup(connections.reload);
   const groups = groupedConnections(saved);
+  const importFile = () =>
+    action.run(async () => {
+      const text = await pickTextFile();
+      if (!text) return;
+      await call('integrations.save', parseIntegrationFile(text));
+      connections.reload();
+    });
 
   return (
     <div className="settings-embed stack">
       <PageHeader
         title="Integrações"
-        subtitle="A conexão fica neste computador e pode ser usada em vários projetos."
+        subtitle="A conexão fica neste computador e pode ser usada em vários projetos"
         actions={
-          <Button variant="primary" onClick={setup.start} disabled={setup.busy}>
-            + Adicionar
-          </Button>
+          <>
+            <Button onClick={() => void importFile()} disabled={action.busy || setup.busy}>
+              <UploadIcon />
+              Importar
+            </Button>
+            <AddCapsule onClick={setup.start} disabled={setup.busy || action.busy} label="Adicionar Integração" />
+          </>
         }
       />
       {info.data && !info.data.secureStorageAvailable ? (
         <InfoBanner tone="warn">Armazenamento seguro do sistema indisponível: não é possível salvar credenciais.</InfoBanner>
       ) : null}
-      <ErrorBanner message={providers.error ?? connections.error} />
+      <ErrorBanner message={action.error ?? providers.error ?? connections.error} onClose={action.clear} />
       <IntegrationDialogs providers={providers.data} providersLoading={providers.loading} setup={setup} />
       {(connections.loading && !connections.data) || (providers.loading && !providers.data) ? <Loading /> : null}
-      {connections.data && providers.data && saved.length === 0 ? <Empty title="Nenhuma integração" /> : null}
+      {connections.data && providers.data && saved.length === 0 ? <TableEmpty>Nenhuma integração</TableEmpty> : null}
       {providers.data
         ? groups.map((group) => (
             <IntegrationTable
@@ -128,11 +164,20 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
     <div className="stack">
       <PageHeader
         title="Integrações"
-        subtitle="As conexões deste computador. Editar abre o projeto, o time, a coluna da importação e as colunas."
+        count={connections.data ? saved.length : undefined}
         actions={
-          <Button variant="primary" onClick={setup.start} disabled={setup.busy}>
-            + Adicionar
-          </Button>
+          <AddCapsule
+            onClick={setup.start}
+            disabled={setup.busy || editingId !== null}
+            label="Adicionar Integração"
+            importItems={saved.map((connection) => ({
+              id: connection.id,
+              label: connection.name,
+              title: providers.data?.find((item) => item.id === connection.provider)?.displayName,
+            }))}
+            importLabel="Importar Integração global"
+            onImport={setEditingId}
+          />
         }
       />
       {info.data && !info.data.secureStorageAvailable ? (
@@ -141,7 +186,7 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
       <ErrorBanner message={providers.error ?? connections.error ?? binding.error ?? columns.error} />
       <IntegrationDialogs providers={providers.data} providersLoading={providers.loading} setup={setup} />
       {waiting ? <Loading /> : null}
-      {!waiting && connections.data && saved.length === 0 ? <Empty title="Nenhuma integração" /> : null}
+      {!waiting && connections.data && saved.length === 0 ? <TableEmpty>Nenhuma integração nesse projeto</TableEmpty> : null}
       {!waiting && columns.data
         ? groups.map((group) => (
             <div key={group.id}>
@@ -696,7 +741,10 @@ function IntegrationTable({
   if (rows.length === 0) return null;
   return (
     <section className="integration-group" aria-label={label}>
-      <h3 className="integration-category">{label}</h3>
+      <h3 className="integration-category">
+        {label}
+        <Badge>{rows.length}</Badge>
+      </h3>
       <div className="task-table integration-table">
         <div className="task-table-head">
           <span>Tipo</span>
@@ -778,6 +826,15 @@ function IntegrationRow({
         </div>
       ) : null}
     </>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 

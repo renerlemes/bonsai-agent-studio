@@ -7,6 +7,7 @@ import type { IpcEventName, IpcEvents } from '@agent-studio/contracts';
 import { RuntimeService, TaskSyncService, ensureDefaultAgents, ensureDefaultSkills } from '@agent-studio/orchestrator';
 import { AgentStudioDatabase, type SecretCipher } from '@agent-studio/persistence';
 import { dispatch } from './dispatch';
+import { createUpdater } from './updater';
 import { createHandlers } from './handlers';
 import { readBuildStamp, resetDatabaseForNewBuild } from './installer-database';
 import { runSmoke } from './smoke';
@@ -205,6 +206,7 @@ async function bootstrap(): Promise<void> {
   const interrupted = rt.recoverInterrupted();
   if (interrupted.length > 0) console.warn(`[agent-studio] ${interrupted.length} execução(ões) interrompida(s) aguardando decisão do usuário.`);
 
+  const updater = createUpdater((snapshot) => broadcast('update.status', snapshot));
   const handlers = createHandlers({
     db,
     runtime: rt,
@@ -250,6 +252,9 @@ async function bootstrap(): Promise<void> {
         app.relaunch();
         app.exit(0);
       },
+      updateStatus: () => updater.snapshot(),
+      checkForUpdate: () => updater.check(),
+      downloadUpdate: () => updater.download(),
     },
   });
 

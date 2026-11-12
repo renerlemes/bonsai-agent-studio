@@ -3,7 +3,7 @@ import type { SaveSkillInput, SkillDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Button, Empty, EmptySelectOption, ErrorBanner, Field, Loading, PageHeader, confirmAction, downloadJson, pickTextFile, safeFileName } from '../ui';
+import { Button, ErrorBanner, Field, Loading, PageHeader, TableEmpty, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
 
 const toInput = (s: SkillDefinition): SaveSkillInput => ({
   id: s.id,
@@ -33,7 +33,7 @@ function parseSkillFile(text: string, fileFallbackName: string): Omit<SaveSkillI
 
 function exportSkill(skill: SkillDefinition) {
   const { id: _id, projectId: _p, createdAt: _c, updatedAt: _u, ...data } = skill;
-  downloadJson(`${safeFileName(skill.name)}.skill.json`, { kind: 'agent-studio/skill', schemaVersion: 1, skill: data });
+  downloadJson(exportFileName('Skill', skill.name), { kind: 'agent-studio/skill', schemaVersion: 1, skill: data });
 }
 
 export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnly?: boolean; embedded?: boolean }) {
@@ -41,7 +41,6 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
   const skills = useAsync(() => call('skills.list', globalOnly || !currentProject ? {} : { projectId: currentProject.id }), [globalOnly, currentProject?.id]);
   const action = useAction();
   const [draft, setDraft] = useState<SaveSkillInput | null>(null);
-  const [globalChoice, setGlobalChoice] = useState('');
   const list = skills.data?.filter((skill) => (globalOnly ? skill.scope === 'global' : skill.scope === 'project' && skill.projectId === currentProject?.id));
   const globalSkills = [...(skills.data ?? []).filter((skill) => skill.scope === 'global')].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.id.localeCompare(b.id));
   const ordered = [...(list ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.id.localeCompare(b.id));
@@ -75,17 +74,16 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
     })();
   };
 
-  const installGlobal = () =>
+  const installGlobal = (sourceId: string) =>
     action.run(async () => {
-      if (!currentProject || !globalChoice) return;
-      const source = globalSkills.find((skill) => skill.id === globalChoice);
+      if (!currentProject) return;
+      const source = globalSkills.find((skill) => skill.id === sourceId);
       if (!source) return;
       const already = (skills.data ?? []).some((skill) => skill.projectId === currentProject.id && skill.name === source.name);
       if (!already) {
         const { id: _id, ...rest } = toInput(source);
         await call('skills.save', { ...rest, scope: 'project', projectId: currentProject.id });
       }
-      setGlobalChoice('');
       skills.reload();
     });
 
@@ -95,32 +93,24 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
     <div className={globalOnly || embedded ? 'settings-embed' : 'page'}>
       <PageHeader
         title="Skills"
-        subtitle={globalOnly ? 'Skills globais, disponíveis em todos os projetos.' : 'Skills deste projeto.'}
+        count={embedded && list ? ordered.length : undefined}
+        subtitle={embedded ? undefined : globalOnly ? 'Skills globais, disponíveis em todos os projetos' : 'Skills deste projeto'}
         actions={
           <>
-            {globalOnly ? null : (
-              <span className="row gap">
-                <select value={globalChoice} onChange={(e) => setGlobalChoice(e.target.value)} aria-label="Skill global">
-                  <EmptySelectOption empty={globalSkills.length === 0} />
-                  {globalSkills.length > 0 ? <option value="">Skills globais…</option> : null}
-                  {globalSkills.map((skill) => (
-                    <option key={skill.id} value={skill.id} title={skill.description}>
-                      {skill.name}
-                    </option>
-                  ))}
-                </select>
-                <Button onClick={() => void installGlobal()} disabled={!globalChoice || action.busy || !currentProject}>
-                  Instalar
-                </Button>
-              </span>
-            )}
-            <Button onClick={() => void importFile()}>
-              <UploadIcon />
-              Importar
-            </Button>
-            <Button variant="primary" onClick={startNew} disabled={!globalOnly && !currentProject}>
-              + Adicionar
-            </Button>
+            {globalOnly ? (
+              <Button onClick={() => void importFile()}>
+                <UploadIcon />
+                Importar
+              </Button>
+            ) : null}
+            <AddCapsule
+              onClick={startNew}
+              label="Adicionar Skill"
+              disabled={action.busy || (!globalOnly && !currentProject)}
+              importItems={globalOnly ? undefined : globalSkills.map((skill) => ({ id: skill.id, label: skill.name, title: skill.description }))}
+              importLabel="Importar Skill global"
+              onImport={(id) => void installGlobal(id)}
+            />
           </>
         }
       />
@@ -139,7 +129,11 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
       ) : null}
       {skills.loading && !skills.data ? <Loading /> : null}
       {list?.length === 0 ? (
-        <Empty title={globalOnly ? 'Nenhuma skill global' : 'Nenhuma skill deste projeto'}>Crie uma skill ou importe um arquivo.</Empty>
+        globalOnly ? (
+          <TableEmpty>Nenhuma skill global. Crie uma skill ou importe um arquivo.</TableEmpty>
+        ) : (
+          <TableEmpty>Nenhuma skill neste projeto</TableEmpty>
+        )
       ) : null}
       {ordered.length > 0 ? (
         <div className="task-table skill-table">
@@ -153,9 +147,11 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
               <span className="ellipsis">{skill.name}</span>
               <span className="ellipsis">{skill.description || <span className="muted">—</span>}</span>
               <div className="task-actions">
-                <button type="button" className="task-icon" aria-label={`Exportar ${skill.name}`} title="Exportar" onClick={() => exportSkill(skill)}>
-                  <DownloadIcon />
-                </button>
+                {globalOnly ? (
+                  <button type="button" className="task-icon" aria-label={`Exportar ${skill.name}`} title="Exportar" onClick={() => exportSkill(skill)}>
+                    <DownloadIcon />
+                  </button>
+                ) : null}
                 <button type="button" className="task-icon" aria-label={`Editar ${skill.name}`} title="Editar" onClick={() => setDraft(toInput(skill))}>
                   <PencilIcon />
                 </button>

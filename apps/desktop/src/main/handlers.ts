@@ -1,6 +1,6 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
-import type { AppInfo, IpcChannel, IpcOutputs, IpcParsedInput } from '@agent-studio/contracts';
+import type { AppInfo, IpcChannel, IpcOutputs, IpcParsedInput, UpdateStatus } from '@agent-studio/contracts';
 import { TASK_PROVIDERS } from '@agent-studio/integrations';
 import {
   RuntimeError,
@@ -46,6 +46,12 @@ export interface HostPlatform {
   openExternal(url: string): Promise<void>;
   /** Fecha e abre o aplicativo de novo. */
   relaunch(): void;
+  /** Estado atual da verificação de release, sem consultar o GitHub. */
+  updateStatus(): UpdateStatus;
+  /** Consulta as releases do GitHub e devolve a versão mais nova, se houver. */
+  checkForUpdate(): Promise<UpdateStatus>;
+  /** Baixa a release encontrada e instala ao terminar. */
+  downloadUpdate(): Promise<UpdateStatus>;
 }
 
 export interface HandlerDeps {
@@ -129,6 +135,9 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
       platform.relaunch();
       return { restarted: true };
     },
+    'update.status': () => platform.updateStatus(),
+    'update.check': () => platform.checkForUpdate(),
+    'update.download': () => platform.downloadUpdate(),
     'dialog.pickFolder': () => platform.pickFolder(),
     'dashboard.summary': () => {
       const projects = db.projects.list();

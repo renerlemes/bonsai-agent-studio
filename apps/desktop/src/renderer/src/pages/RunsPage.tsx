@@ -3,12 +3,12 @@ import { TERMINAL_RUN_STATUSES, RunStatusSchema, type Approval, type RunEvent, t
 import { call, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, Empty, EmptySelectOption, ErrorBanner, Field, InfoBanner, Loading, PageHeader, StatusBadge, Tabs, confirmAction, formatDate, formatDuration, formatRelative, statusLabel } from '../ui';
+import { Badge, Button, Empty, EmptySelectOption, ErrorBanner, Field, InfoBanner, Loading, PageHeader, StatusBadge, TableEmpty, Tabs, confirmAction, formatDate, formatDuration, formatRelative, statusLabel } from '../ui';
 import { processCommandLine } from '../components/task-session';
 import { ChangesReview } from './ProjectsPage';
 
 export function RunsPage({ embedded = false }: { embedded?: boolean } = {}) {
-  const { target, currentProject, groups } = useApp();
+  const { target, currentProject } = useApp();
   const runs = useAsync(() => (currentProject ? call('runs.list', { limit: 500 }) : Promise.resolve([] as WorkflowRun[])), [currentProject?.id]);
   const tasks = useAsync(() => (currentProject ? call('tasks.list', { projectId: currentProject.id }) : Promise.resolve([] as Task[])), [currentProject?.id]);
   const agents = useAsync(() => call('agents.list', {}), []);
@@ -28,13 +28,12 @@ export function RunsPage({ embedded = false }: { embedded?: boolean } = {}) {
   if (!currentProject) {
     return (
       <div className={embedded ? 'settings-embed' : 'page'}>
-        <PageHeader title="Execuções" subtitle="Selecione um projeto na árvore à esquerda." />
+        <PageHeader title="Execuções" />
         <Empty title="Nenhum projeto selecionado">Clique em um projeto na árvore para ver as execuções dele.</Empty>
       </div>
     );
   }
 
-  const groupName = groups.find((group) => group.id === currentProject.groupId)?.name ?? 'Sem grupo';
   const projectRuns = (runs.data ?? []).filter((run) => run.projectId === currentProject.id);
   const clearRuns = () => {
     void (async () => {
@@ -64,30 +63,26 @@ export function RunsPage({ embedded = false }: { embedded?: boolean } = {}) {
 
   return (
     <div className={embedded ? 'settings-embed' : 'page'}>
-      <PageHeader
-        title="Execuções"
-        subtitle={`${groupName} · ${currentProject.name}`}
-        actions={
-          <Button variant="danger" onClick={clearRuns} disabled={action.busy || projectRuns.length === 0}>
-            <TrashIcon />
-            Limpar
-          </Button>
-        }
-      />
+      <PageHeader title="Execuções" />
       <div className="toolbar">
         <input placeholder="Buscar por tarefa, agente ou workflow…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select value={status} onChange={(e) => setStatus(e.target.value as RunStatus | '')} aria-label="Status">
-          <option value="">Todos os status</option>
+        <select className="run-status-select" value={status} onChange={(e) => setStatus(e.target.value as RunStatus | '')} aria-label="Status">
+          <option value="">Todos</option>
           {RunStatusSchema.options.map((id) => (
             <option key={id} value={id}>
               {statusLabel(id)}
             </option>
           ))}
         </select>
+        <div className="theme-segment theme-segment-icons danger-capsule">
+          <button type="button" aria-label="Limpar" title="Limpar" onClick={clearRuns} disabled={action.busy || projectRuns.length === 0}>
+            <TrashIcon />
+          </button>
+        </div>
       </div>
       <ErrorBanner message={runs.error ?? action.error} onClose={action.clear} />
       {runs.loading && !runs.data ? <Loading /> : null}
-      {runs.data && visible.length === 0 ? <Empty title="Nenhuma execução encontrada">Inicie uma execução a partir de um workflow ou de uma tarefa.</Empty> : null}
+      {runs.data && visible.length === 0 ? <TableEmpty>Nenhuma execução nesse projeto</TableEmpty> : null}
       {visible.length > 0 ? (
         <div className="task-table run-table">
           <div className="task-table-head">

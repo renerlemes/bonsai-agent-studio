@@ -8,11 +8,14 @@ export function EmptySelectOption({ empty }: { empty: boolean }) {
   return <option value="">Nenhum registro...</option>;
 }
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, subtitle, actions, count }: { title: string; subtitle?: ReactNode; actions?: ReactNode; count?: number }) {
   return (
     <header className="page-header">
       <div>
-        <h1 data-testid="page-title">{title}</h1>
+        <div className="page-title-row">
+          <h1 data-testid="page-title">{title}</h1>
+          {count === undefined ? null : <Badge>{count}</Badge>}
+        </div>
         {subtitle ? <p className="muted">{subtitle}</p> : null}
       </div>
       {actions ? <div className="row gap">{actions}</div> : null}
@@ -23,6 +26,103 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 export function Button({ variant = 'secondary', className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   return <button type="button" className={`btn btn-${variant} ${className ?? ''}`} {...rest} />;
+}
+
+export function AddCapsule({
+  disabled,
+  onClick,
+  label = 'Adicionar',
+  importItems,
+  importLabel = 'Importar',
+  onImport,
+}: {
+  disabled?: boolean;
+  onClick(): void;
+  label?: string;
+  importItems?: { id: string; label: string; title?: string }[];
+  importLabel?: string;
+  onImport?(id: string): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const canImport = importItems !== undefined;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <>
+      {canImport ? (
+        <div className="add-capsule" ref={rootRef}>
+          <div className="theme-segment theme-segment-icons">
+            <button
+              type="button"
+              className="workspace-corner-btn"
+              aria-label={importLabel}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              title={importLabel}
+              disabled={disabled}
+              onClick={() => setOpen((current) => !current)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 2.6v6.8M5.2 6.6 8 9.4l2.8-2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+          {open ? (
+            <ul className="workspace-corner-menu" role="menu" aria-label={importLabel}>
+              {importItems.length === 0 ? (
+                <li>
+                  <button type="button" disabled>
+                    <span>Nenhum registro</span>
+                  </button>
+                </li>
+              ) : (
+                importItems.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      title={item.title}
+                      onClick={() => {
+                        setOpen(false);
+                        onImport?.(item.id);
+                      }}
+                    >
+                      <span>{item.label}</span>
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="theme-segment theme-segment-icons">
+        <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 3.25v9.5M3.25 8h9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
+      </div>
+    </>
+  );
 }
 
 export function Field({ label, hint, required = false, children }: { label: string; hint?: ReactNode; required?: boolean; children: ReactNode }) {
@@ -69,6 +169,14 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
     <div className="empty">
       <strong>{title}</strong>
       {children ? <div className="muted">{children}</div> : null}
+    </div>
+  );
+}
+
+export function TableEmpty({ children }: { children: ReactNode }) {
+  return (
+    <div className="task-table">
+      <div className="table-empty">{children}</div>
     </div>
   );
 }
@@ -363,3 +471,9 @@ export function pickTextFile(accept = '.json,application/json'): Promise<string 
 }
 
 export const safeFileName = (name: string): string => name.replace(/[^\p{L}\p{N}_.-]+/gu, '-').replace(/-+/g, '-').slice(0, 80) || 'export';
+
+/** Nome do arquivo exportado: `Recurso - Nome.json`. */
+export function exportFileName(resource: string, name: string): string {
+  const clean = (value: string) => value.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim();
+  return `${clean(resource) || 'Recurso'} - ${clean(name).slice(0, 80) || 'export'}.json`;
+}

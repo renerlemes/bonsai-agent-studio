@@ -43,6 +43,9 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
         },
         openExternal: async () => {},
         relaunch: () => {},
+        updateStatus: () => ({ version: null, progress: null, busy: false }),
+        checkForUpdate: async () => ({ version: null, progress: null, busy: false }),
+        downloadUpdate: async () => ({ version: null, progress: null, busy: false }),
       },
     });
   });
@@ -166,6 +169,9 @@ describe('IPC do processo principal (dispatch + handlers)', () => {
         openPath: async () => {},
         openExternal: async () => {},
         relaunch: () => {},
+        updateStatus: () => ({ version: null, progress: null, busy: false }),
+        checkForUpdate: async () => ({ version: null, progress: null, busy: false }),
+        downloadUpdate: async () => ({ version: null, progress: null, busy: false }),
       },
     });
     const call = (channel: unknown, input?: unknown) => dispatch(fileHandlers, fileRuntime.redactor, channel, input);

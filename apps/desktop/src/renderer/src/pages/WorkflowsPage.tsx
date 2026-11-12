@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { WorkflowExportSchema, type WorkflowDefinition } from '@agent-studio/contracts';
+import type { WorkflowDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Button, Empty, ErrorBanner, Loading, PageHeader, confirmAction, downloadJson, formatDate, formatRelative, pickTextFile, safeFileName } from '../ui';
-import { TemplatesMenu } from '../components/TemplatesMenu';
+import { AddCapsule, Empty, ErrorBanner, Loading, PageHeader, TableEmpty, confirmAction, downloadJson, exportFileName, formatDate, formatRelative } from '../ui';
 import { starterGraph } from '../workflow/graph';
 import { WorkflowEditor } from '../workflow/WorkflowEditor';
 
@@ -39,23 +38,10 @@ export function WorkflowsPage({ embedded = false }: { embedded?: boolean } = {})
     setOpenId(NEW_ID);
   };
 
-  const importFile = () =>
-    action.run(async () => {
-      if (!projectId) return;
-      const text = await pickTextFile();
-      if (!text) return;
-      const data = WorkflowExportSchema.parse(JSON.parse(text));
-      const def = await call('workflows.import', { data, projectId });
-      setDraft(def);
-      setSession(def.id);
-      setOpenId(def.id);
-      workflows.reload();
-    });
-
   const exportWorkflow = (workflow: WorkflowDefinition) =>
     action.run(async () => {
       const data = await call('workflows.export', { id: workflow.id });
-      downloadJson(`${safeFileName(data.name)}.workflow.json`, data);
+      downloadJson(exportFileName('Workflow', data.name), data);
     });
 
   const removeWorkflow = (workflow: WorkflowDefinition) => {
@@ -84,34 +70,20 @@ export function WorkflowsPage({ embedded = false }: { embedded?: boolean } = {})
     <div className={embedded ? 'settings-embed' : 'page'}>
       <PageHeader
         title="Workflows"
-        subtitle="Workflows deste projeto."
+        count={embedded && workflows.data ? ordered.length : undefined}
+        subtitle={embedded ? undefined : 'Workflows deste projeto'}
         actions={
-          <>
-            <TemplatesMenu
-              kind="workflow"
-              projectId={projectId}
-              onInstalled={(id) => {
-                setDraft(null);
-                setSession(id);
-                setOpenId(id);
-                workflows.reload();
-              }}
-            />
-            <Button onClick={() => void importFile()} disabled={!projectId}>
-              <UploadIcon />
-              Importar
-            </Button>
-            <Button variant="primary" onClick={createNew} disabled={!projectId}>
-              <PlusIcon />
-              Novo Workflow
-            </Button>
-          </>
+          <AddCapsule onClick={createNew} disabled={action.busy || !projectId} label="Adicionar Workflow" />
         }
       />
       <ErrorBanner message={workflows.error ?? action.error} onClose={action.clear} />
       {workflows.loading && !workflows.data ? <Loading /> : null}
       {workflows.data && visible.length === 0 ? (
-        <Empty title="Nenhum workflow neste projeto">Crie um workflow do zero ou instale o template “Implementar → revisar → aprovar”.</Empty>
+        embedded ? (
+          <TableEmpty>Nenhum workflow neste projeto</TableEmpty>
+        ) : (
+          <Empty title="Nenhum workflow neste projeto">Crie um workflow do zero ou instale o template “Implementar → revisar → aprovar”.</Empty>
+        )
       ) : null}
       {ordered.length > 0 ? (
         <div className="task-table workflow-table">
@@ -131,9 +103,11 @@ export function WorkflowsPage({ embedded = false }: { embedded?: boolean } = {})
                 {formatRelative(workflow.updatedAt)}
               </span>
               <div className="task-actions">
-                <button type="button" className="task-icon" aria-label={`Exportar ${workflow.name}`} title="Exportar" onClick={() => void exportWorkflow(workflow)}>
-                  <DownloadIcon />
-                </button>
+                {embedded ? null : (
+                  <button type="button" className="task-icon" aria-label={`Exportar ${workflow.name}`} title="Exportar" onClick={() => void exportWorkflow(workflow)}>
+                    <DownloadIcon />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="task-icon"
@@ -177,23 +151,6 @@ function DownloadIcon() {
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
       <path d="M8 2.6v6.8M5.2 6.6 8 9.4l2.8-2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function UploadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 3.2v9.6M3.2 8h9.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }

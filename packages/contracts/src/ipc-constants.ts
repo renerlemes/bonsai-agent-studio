@@ -5,12 +5,15 @@
 export const IPC_INVOKE_CHANNEL = 'agent-studio:invoke';
 export const IPC_EVENT_CHANNEL_PREFIX = 'agent-studio:event:';
 
-export const IPC_EVENT_NAMES = ['run.event', 'run.updated', 'adapter.login'] as const;
+export const IPC_EVENT_NAMES = ['run.event', 'run.updated', 'adapter.login', 'update.status'] as const;
 
 export const IPC_CHANNELS = [
   'app.info',
   'app.openDataFolder',
   'app.relaunch',
+  'update.status',
+  'update.check',
+  'update.download',
   'dialog.pickFolder',
   'dashboard.summary',
   'database.clear',

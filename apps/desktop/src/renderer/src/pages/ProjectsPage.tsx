@@ -5,17 +5,12 @@ import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { Badge, Button, Empty, EmptySelectOption, ErrorBanner, InfoBanner, Loading, PageHeader, confirmAction, formatDate } from '../ui';
 import { DiffView } from '../components/DiffView';
-import { AgentsPage } from './AgentsPage';
-import { McpPage } from './McpPage';
 import { RunsPage } from './RunsPage';
-import { SkillsPage } from './SkillsPage';
-import { WorkflowsPage } from './WorkflowsPage';
-import { ProjectIntegrationsSection } from './IntegrationsPage';
 
-type ProjectSettingsSection = 'agents' | 'runs' | 'general' | 'integrations' | 'mcp' | 'skills' | 'workflows';
+type ProjectSettingsSection = 'runs' | 'general';
 
 function sectionOf(page: string): ProjectSettingsSection {
-  if (page === 'agents' || page === 'skills' || page === 'mcp' || page === 'workflows' || page === 'runs' || page === 'integrations') return page;
+  if (page === 'runs') return page;
   return 'general';
 }
 
@@ -29,7 +24,7 @@ export function ProjectsPage() {
     <div className="settings-page project-page">
       {section === 'general' ? (
         <div className={`settings-main${selected ? ' settings-centered' : ''}`} data-testid="project-settings-panel" data-section="general">
-          <PageHeader title="Configurações" subtitle={selected ? <span data-testid="project-settings">{selected.name}</span> : 'Abra pelo menu do projeto na árvore.'} />
+          <PageHeader title="Configurações" />
           {selected ? (
             <div className="settings-sections">
               <ProjectDetail key={selected.id} project={selected} />
@@ -39,19 +34,8 @@ export function ProjectsPage() {
           )}
         </div>
       ) : (
-        <div className="settings-main" data-testid="project-settings-panel" data-section={section}>
-          {section === 'agents' ? <AgentsPage embedded /> : null}
-          {section === 'skills' ? <SkillsPage embedded /> : null}
-          {section === 'mcp' ? <McpPage embedded /> : null}
-          {section === 'workflows' ? <WorkflowsPage embedded /> : null}
+        <div className={`settings-main${section === 'runs' ? ' settings-centered' : ''}`} data-testid="project-settings-panel" data-section={section}>
           {section === 'runs' ? <RunsPage embedded /> : null}
-          {section === 'integrations' ? (
-            selected ? (
-              <ProjectIntegrationsSection projectId={selected.id} />
-            ) : (
-              <Empty title="Nenhum projeto selecionado">Use Configurações no menu do projeto na árvore.</Empty>
-            )
-          ) : null}
         </div>
       )}
     </div>
@@ -86,7 +70,7 @@ function ProjectDetail({ project }: { project: Project }) {
       <section className="settings-sheet">
         <div className="settings-row about-key-row">
           <span className="settings-row-label">Nome</span>
-          <input value={name} maxLength={200} aria-label="Nome" onChange={(e) => setName(e.target.value)} onBlur={() => save({ name })} />
+          <input value={name} maxLength={200} aria-label="Nome" data-testid="project-settings" onChange={(e) => setName(e.target.value)} onBlur={() => save({ name })} />
         </div>
         <div className="settings-row about-key-row">
           <span className="settings-row-label">Descrição</span>

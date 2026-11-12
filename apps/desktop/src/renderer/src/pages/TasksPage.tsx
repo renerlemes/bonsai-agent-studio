@@ -114,6 +114,7 @@ export function TaskToolbar({
   onColumnId,
   onAdd,
   onImport,
+  showColumnFilter = true,
 }: {
   search: string;
   columnId: string;
@@ -122,33 +123,26 @@ export function TaskToolbar({
   onColumnId(value: string): void;
   onAdd?(): void;
   onImport?(): void;
+  showColumnFilter?: boolean;
 }) {
   return (
     <div className="toolbar task-toolbar">
       <input placeholder="Buscar por título, descrição ou chave…" value={search} onChange={(event) => onSearch(event.target.value)} />
-      <select value={columnId} onChange={(event) => onColumnId(event.target.value)} aria-label="Coluna">
-        <EmptySelectOption empty={columns.length === 0} />
-        {columns.length > 0 ? <option value="">Todas as colunas</option> : null}
-        {columns.map((column) => (
-          <option key={column.id} value={column.id}>
-            {column.name}
-          </option>
-        ))}
-      </select>
+      {showColumnFilter ? (
+        <select value={columnId} onChange={(event) => onColumnId(event.target.value)} aria-label="Coluna">
+          <EmptySelectOption empty={columns.length === 0} />
+          {columns.length > 0 ? <option value="">Todas as colunas</option> : null}
+          {columns.map((column) => (
+            <option key={column.id} value={column.id}>
+              {column.name}
+            </option>
+          ))}
+        </select>
+      ) : null}
       {onAdd || onImport ? (
         <div className="task-toolbar-actions">
-          {onAdd ? (
-            <Button variant="primary" onClick={onAdd}>
-              <PlusIcon />
-              Adicionar Tarefa
-            </Button>
-          ) : null}
-          {onImport ? (
-            <Button onClick={onImport}>
-              <DownloadIcon />
-              Importar Tarefa
-            </Button>
-          ) : null}
+          {onAdd ? <TaskCapsule label="Adicionar" onClick={onAdd} icon={<PlusIcon />} /> : null}
+          {onImport ? <TaskCapsule label="Importar" onClick={onImport} icon={<DownloadIcon />} /> : null}
         </div>
       ) : null}
     </div>
@@ -222,7 +216,7 @@ export function TasksPage({
     if (embedded) return null;
     return (
       <div className="page">
-        <PageHeader title="Tarefas" subtitle="Selecione um projeto na árvore à esquerda." />
+        <PageHeader title="Tarefas" subtitle="Selecione um projeto na árvore à esquerda" />
         <Empty title="Nenhum projeto selecionado">Clique em um projeto na árvore para ver as tarefas dele.</Empty>
       </div>
     );
@@ -241,18 +235,8 @@ export function TasksPage({
     setCreating(true);
     setEditing(null);
   };
-  const addTask = (
-    <Button variant="primary" onClick={openCreate}>
-      <PlusIcon />
-      Adicionar Tarefa
-    </Button>
-  );
-  const importTask = (
-    <Button onClick={() => setImportOpen(true)}>
-      <DownloadIcon />
-      Importar Tarefa
-    </Button>
-  );
+  const addTask = <TaskCapsule label="Adicionar" onClick={openCreate} icon={<PlusIcon />} />;
+  const importTask = <TaskCapsule label="Importar" onClick={() => setImportOpen(true)} icon={<DownloadIcon />} />;
   const toolbar = (
     <TaskToolbar
       search={search}
@@ -566,11 +550,7 @@ export function ImportTasksDialog({ projectId, onClose, onImported }: { projectI
           </div>
           <div className="form-dialog-body stack">
             {connections.loading || binding.loading ? <Loading /> : null}
-            {ready && azure.length === 0 ? (
-              <Empty title="Nenhuma conexão do Azure DevOps">
-                <Button onClick={() => goSettings('settings')}>Abrir configurações do aplicativo</Button>
-              </Empty>
-            ) : null}
+            {ready && azure.length === 0 ? <Empty title="Nenhuma integração configurada" /> : null}
             {ready && azure.length > 0 && !bound?.externalProjectId ? (
               <Empty title="Escolha o projeto do Azure">
                 <Button onClick={() => goSettings('integrations')}>Abrir configurações do projeto</Button>
@@ -1060,6 +1040,17 @@ function ChevronIcon() {
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
       <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+function TaskCapsule({ label, onClick, icon }: { label: string; onClick(): void; icon: ReactNode }) {
+  return (
+    <div className="theme-segment theme-segment-icons theme-segment-label">
+      <button type="button" onClick={onClick}>
+        {icon}
+        {label}
+      </button>
+    </div>
   );
 }
 

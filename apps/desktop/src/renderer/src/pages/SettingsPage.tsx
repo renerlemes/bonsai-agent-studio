@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { AppInfo, GlobalSettings, PermissionMode } from '@agent-studio/contracts';
-import { call } from '../api';
+import type { AppInfo, GlobalSettings, PermissionMode, UpdateStatus } from '@agent-studio/contracts';
+import { call, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { AgentsPage } from './AgentsPage';
@@ -57,7 +57,7 @@ const LIBRARY_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[
 
 const SUBTITLE: Record<'appearance' | 'security' | 'about' | 'database', string> = {
   appearance: 'Aparência',
-  security: 'Política global de permissão, comandos e concorrência.',
+  security: 'Política global de permissão, comandos e concorrência',
   about: 'Versão, atualizações, licença e ajuda',
   database: 'Cópia, restauração e limpeza do banco neste computador',
 };
@@ -85,6 +85,7 @@ export function SettingsPage() {
 
   const sectionLabel = [...SYSTEM_SECTIONS, ...LIBRARY_SECTIONS].find((item) => item.id === section)?.label ?? 'Geral';
   const embedded = section === 'agents' || section === 'skills' || section === 'mcp' || section === 'assistants' || section === 'integrations';
+  const library = LIBRARY_SECTIONS.some((item) => item.id === section);
 
   const persistSettings = (next: GlobalSettings) => {
     setDraft(next);
@@ -119,7 +120,7 @@ export function SettingsPage() {
         <SettingsGroup label="Recursos" items={LIBRARY_SECTIONS} section={section} onSelect={selectSection} />
       </aside>
       {embedded ? (
-        <div className="settings-main" data-testid="settings-panel" data-section={section}>
+        <div className={library ? 'settings-main settings-centered' : 'settings-main'} data-testid="settings-panel" data-section={section}>
           {section === 'integrations' ? (
             <AppIntegrationsSection />
           ) : section === 'agents' ? (
@@ -448,6 +449,18 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
   const restart = useAction();
   const { openIntro } = useApp();
   const relaunch = () => restart.run(() => call('app.relaunch', {}));
+  const [update, setUpdate] = useState<UpdateStatus>({ version: null, progress: null, busy: false });
+  useEffect(() => subscribe('update.status', setUpdate), []);
+  useEffect(() => {
+    void call('update.status', {}).then(setUpdate).catch(() => undefined);
+  }, []);
+  const checkOrDownload = () => {
+    setUpdate((current) => ({ ...current, busy: true, progress: current.version ? 0 : null }));
+    void call(update.version ? 'update.download' : 'update.check', {})
+      .then(setUpdate)
+      .catch(() => setUpdate((current) => ({ ...current, busy: false, progress: null })));
+  };
+  const updateNote = update.version ? `Disponível: ${update.version}` : 'Nenhuma atualização encontrada';
   return (
     <div className="about-groups">
       <ErrorBanner message={error ?? restart.error} />
@@ -459,11 +472,28 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
             <span className="about-value">{loading ? '…' : (info?.version ?? '—')}</span>
           </div>
           <div className="settings-row">
-            <span className="settings-row-label">Atualizações</span>
-            <button type="button" className="about-action" disabled>
-              <RefreshIcon />
-              Verificar atualizações
-            </button>
+            <div>
+              <span className="settings-row-label">Atualizações</span>
+              <p className="about-note">{updateNote}</p>
+            </div>
+            <span className="about-update">
+              {update.progress !== null ? (
+                <span className="update-progress-wrap">
+                  <progress className="update-progress" max={100} value={update.progress} />
+                  <span className="update-progress-value">{update.progress}%</span>
+                </span>
+              ) : null}
+              <button type="button" className="about-action" disabled={update.busy} onClick={checkOrDownload}>
+                {update.version ? (
+                  'Atualizar'
+                ) : (
+                  <>
+                    <RefreshIcon />
+                    Verificar atualizações
+                  </>
+                )}
+              </button>
+            </span>
           </div>
           <div className="settings-row">
             <span className="settings-row-label">Novidades</span>
