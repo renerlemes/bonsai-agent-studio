@@ -466,6 +466,14 @@ nav.theme-segment.theme-segment-icons {
   text-align: center;
   top: 0;
 }
+.integration-map-add {
+  align-items: flex-end;
+  display: flex;
+  gap: 8px;
+}
+.integration-map-add .field {
+  flex: 1;
+}
 .task-toolbar {
   align-items: center;
   gap: 16px;

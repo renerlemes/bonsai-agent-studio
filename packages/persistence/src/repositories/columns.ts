@@ -18,6 +18,21 @@ import {
 import { z } from 'zod';
 import { ConflictError, NotFoundError, nowIso, strOrNull, type Row, type Sql } from '../sql';
 
+function parseColumnStates(value: unknown): Record<string, string> {
+  if (typeof value !== 'string' || !value.trim()) return {};
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const states: Record<string, string> = {};
+    for (const [key, state] of Object.entries(parsed)) {
+      if (typeof state === 'string' && state.trim()) states[key] = state;
+    }
+    return states;
+  } catch {
+    return {};
+  }
+}
+
 const STATUS_COLUMN: Record<TaskStatus, (typeof DEFAULT_BOARD_COLUMNS)[number]> = {
   todo: 'Backlog',
   blocked: 'Backlog',
@@ -322,6 +337,14 @@ export class ColumnsRepository {
         this.sql.run('UPDATE tasks SET column_id = ?, status = ?, updated_at = ? WHERE column_id = ?', fallback.id, mapped, now, id);
       } else {
         this.sql.run('UPDATE tasks SET column_id = ?, updated_at = ? WHERE column_id = ?', fallback.id, now, id);
+      }
+      const binding = this.sql.get('SELECT column_states_json FROM project_integration_bindings WHERE project_id = ?', column.projectId);
+      if (binding) {
+        const states = parseColumnStates(binding.column_states_json);
+        if (Object.prototype.hasOwnProperty.call(states, id)) {
+          delete states[id];
+          this.sql.run('UPDATE project_integration_bindings SET column_states_json = ? WHERE project_id = ?', JSON.stringify(states), column.projectId);
+        }
       }
       return this.sql.run('DELETE FROM board_columns WHERE id = ?', id).changes > 0;
     });

@@ -80,14 +80,6 @@ function withSavedOption(options: { id: string; label: string }[], id: string, n
   return [{ id, label: name }, ...options];
 }
 
-function savedStateNames(columnStates: Record<string, string>): string[] {
-  return [...new Set(Object.values(columnStates).map((state) => state.trim()).filter(Boolean))];
-}
-
-function stateOptions(states: readonly string[], selected: string): { id: string; label: string }[] {
-  const names = states.includes(selected) || !selected ? states : [selected, ...states];
-  return [{ id: '', label: 'Nenhuma ação' }, ...names.map((state) => ({ id: state, label: state }))];
-}
 
 function choicesFor(categoryId: string | null, providers: TaskProviderInfo[]) {
   if (categoryId !== 'tasks') return [];
@@ -361,6 +353,8 @@ function ProjectBindingForm({
   const [pushState, setPushState] = useState(initial?.pushState ?? false);
   const [importColumnId, setImportColumnId] = useState(initial?.importColumnId ?? '');
   const [columnStates, setColumnStates] = useState<Record<string, string>>(initial?.columnStates ?? {});
+  const [draftColumnId, setDraftColumnId] = useState('');
+  const [draftAction, setDraftAction] = useState('');
   const [azureProjects, setAzureProjects] = useState<{ externalId: string; name: string; key: string | null }[] | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(Boolean(initial?.externalProjectId && !initial.externalProjectName));
   const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
@@ -457,6 +451,26 @@ function ProjectBindingForm({
     });
 
   const canSave = Boolean(externalProjectId && teamId && columns.some((column) => column.id === importColumnId));
+  const knownStates = statesProjectId === externalProjectId ? states : [];
+  const mappings = [
+    ...columns.filter((column) => (columnStates[column.id] ?? '').trim()).map((column) => ({ id: column.id, column: column.name, action: columnStates[column.id]!.trim() })),
+    ...Object.entries(columnStates)
+      .filter(([id, state]) => state.trim() && !columns.some((column) => column.id === id))
+      .map(([id, state]) => ({ id, column: id, action: state.trim() })),
+  ];
+  const addMapping = () => {
+    if (!draftColumnId || !draftAction.trim()) return;
+    setColumnStates((current) => ({ ...current, [draftColumnId]: draftAction.trim() }));
+    setDraftColumnId('');
+    setDraftAction('');
+  };
+  const removeMapping = (id: string) => {
+    setColumnStates((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  };
   return (
     <Dialog
       title={title}
@@ -506,6 +520,8 @@ function ProjectBindingForm({
               setStatesProjectId('');
               setPushState(false);
               setColumnStates({});
+              setDraftColumnId('');
+              setDraftAction('');
             }}
           />
         </Field>
@@ -546,22 +562,63 @@ function ProjectBindingForm({
             </button>
           </div>
         </Field>
-        <div className="stack">
-          {columns.map((column) => (
-            <Field key={column.id} label={column.name}>
-              <MenuSelect
-                searchable
-                label={`Estado de ${column.name}`}
-                value={columnStates[column.id] ?? ''}
-                disabled={!externalProjectId}
-                loading={statesLoading}
-                options={stateOptions(statesProjectId === externalProjectId ? states : savedStateNames(columnStates), columnStates[column.id] ?? '')}
-                onOpen={ensureStates}
-                onChange={(state) => setColumnStates((current) => ({ ...current, [column.id]: state }))}
-              />
-            </Field>
-          ))}
+        <div className="integration-map-add">
+          <Field label="Coluna">
+            <MenuSelect
+              label="Coluna"
+              value={draftColumnId}
+              placeholder=""
+              options={columns.map((column) => ({ id: column.id, label: column.name }))}
+              onChange={setDraftColumnId}
+            />
+          </Field>
+          <Field label="Ação">
+            <MenuSelect
+              searchable
+              label="Ação"
+              value={draftAction}
+              placeholder=""
+              disabled={!externalProjectId}
+              loading={statesLoading}
+              options={knownStates.map((state) => ({ id: state, label: state }))}
+              onOpen={ensureStates}
+              onChange={setDraftAction}
+            />
+          </Field>
+          <Button type="button" disabled={!draftColumnId || !draftAction.trim()} onClick={addMapping}>
+            Adicionar
+          </Button>
         </div>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Coluna</th>
+              <th>Ação</th>
+              <th className="col-tools" />
+            </tr>
+          </thead>
+          <tbody>
+            {mappings.length === 0 ? (
+              <tr>
+                <td className="muted" colSpan={3}>
+                  Nenhum relacionamento
+                </td>
+              </tr>
+            ) : (
+              mappings.map((mapping) => (
+                <tr key={mapping.id}>
+                  <td>{mapping.column}</td>
+                  <td>{mapping.action}</td>
+                  <td>
+                    <button type="button" className="task-icon" aria-label={`Remover ${mapping.column}`} title="Remover" onClick={() => removeMapping(mapping.id)}>
+                      <TrashIcon />
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
         <ErrorBanner message={action.error} onClose={action.clear} />
       </form>
     </Dialog>

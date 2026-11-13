@@ -655,7 +655,7 @@ export function AddTaskMenu({ projectId, onAdd, onImported }: { projectId: strin
               }}
             >
               <HouseIcon />
-              <span>Adicionar</span>
+              <span>Tarefa</span>
             </button>
           </li>
           <li className="workspace-corner-label" role="presentation">
