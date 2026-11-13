@@ -14,6 +14,8 @@ const MODES: { id: ChatMode; label: string; description: string; group: string }
   { id: 'perguntar', label: 'Perguntar', description: 'Pergunte sobre seu projeto', group: 'Modo' },
 ];
 const ATTACHMENT_LIMIT = 500_000;
+const THINKING_WORDS = ['Pensando', 'Analisando', 'Refletindo', 'Raciocinando', 'Avaliando', 'Elaborando', 'Considerando', 'Interpretando'] as const;
+const WORKING_WORDS = ['Trabalhando', 'Escrevendo', 'Organizando', 'Revisando', 'Avançando', 'Continuando', 'Preparando', 'Montando'] as const;
 
 export function ChatPage() {
   const { currentProject } = useApp();
@@ -158,12 +160,13 @@ export function ChatPage() {
           }
         />
       ) : null}
-      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
-        <div className="chat-thread">
-          {items.map((item) => (item.role === 'user' ? <UserMessage key={item.id} item={item} /> : <AssistantMessage key={item.id} item={item} />))}
+      <div className="chat-column">
+        <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
+          <div className="chat-thread">
+            {items.map((item) => (item.role === 'user' ? <UserMessage key={item.id} item={item} /> : <AssistantMessage key={item.id} item={item} />))}
+          </div>
         </div>
-      </div>
-      <div className="chat-dock">
+        <div className="chat-dock">
         <form className="chat-composer" onSubmit={onSubmit}>
           <textarea
             value={text}
@@ -216,6 +219,7 @@ export function ChatPage() {
           </div>
         </form>
         {error ? <p className="chat-error">{error}</p> : null}
+        </div>
       </div>
     </div>
   );
@@ -235,6 +239,20 @@ function UserMessage({ item }: { item: UserChatItem }) {
   );
 }
 
+function ActivityWord({ words }: { words: readonly string[] }) {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    let timer = 0;
+    const tick = () => {
+      setIndex((current) => (current + 1) % words.length);
+      timer = window.setTimeout(tick, Math.random() < 0.5 ? 2000 : 3000);
+    };
+    timer = window.setTimeout(tick, Math.random() < 0.5 ? 2000 : 3000);
+    return () => window.clearTimeout(timer);
+  }, [words]);
+  return words[index] ?? words[0];
+}
+
 function AssistantMessage({ item }: { item: AssistantChatItem }) {
   const lastPart = item.parts[item.parts.length - 1];
   const thinking = item.status === 'running' && !(lastPart?.type === 'tool' && lastPart.status === 'running');
@@ -243,7 +261,12 @@ function AssistantMessage({ item }: { item: AssistantChatItem }) {
       {item.parts.map((part, index) => (
         <AssistantPart key={index} part={part} />
       ))}
-      {thinking ? <p className="chat-thinking">{item.parts.length === 0 ? 'Pensando' : 'Trabalhando'}</p> : null}
+      {thinking ? (
+        <p className="chat-thinking">
+          <ThinkingIcon />
+          <ActivityWord key={item.parts.length === 0 ? 'thinking' : 'working'} words={item.parts.length === 0 ? THINKING_WORDS : WORKING_WORDS} />
+        </p>
+      ) : null}
       {item.status === 'error' && item.error ? <div className="chat-failure">{item.error}</div> : null}
       {item.status !== 'running' ? (
         <p className="chat-meta">
@@ -349,6 +372,20 @@ function FileIcon() {
   return (
     <svg className="chat-step-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
       <path d="M4 1.8h5l3 3v9.4H4z M9 1.8v3h3" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ThinkingIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path
+        d="M5.2 12.2h5.8a2.35 2.35 0 0 0 .35-4.68 3 3 0 0 0-5.75-.55 2 2 0 0 0-.4 5.23z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

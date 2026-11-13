@@ -538,18 +538,49 @@ nav.theme-segment.theme-segment-icons {
   cursor: default;
   opacity: 0.5;
 }
+.chat-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin: 0 auto;
+  min-height: 0;
+  min-width: 0;
+  width: min(880px, 100%);
+}
 .chat-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-color: color-mix(in srgb, var(--muted) 6%, transparent) transparent;
+  scrollbar-gutter: stable;
+}
+.chat-scroll::-webkit-scrollbar,
+.chat-dock::-webkit-scrollbar {
+  width: 1px;
+}
+.chat-scroll::-webkit-scrollbar-button,
+.chat-dock::-webkit-scrollbar-button {
+  display: none;
+  height: 0;
+  width: 0;
+}
+.chat-scroll::-webkit-scrollbar-track,
+.chat-dock::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chat-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 6%, transparent);
+  border-radius: 8px;
+}
+.chat-dock::-webkit-scrollbar-thumb {
+  background: transparent;
 }
 .chat-thread {
   display: flex;
   flex-direction: column;
   gap: 22px;
-  margin: 0 auto;
-  padding: 12px 0 24px;
-  width: min(760px, 100%);
+  padding: 12px 12px 24px 0;
+  width: 100%;
 }
 .chat-user {
   align-items: flex-end;
@@ -582,9 +613,15 @@ nav.theme-segment.theme-segment-icons {
   min-width: 0;
 }
 .chat-thinking {
+  align-items: center;
   animation: chat-shimmer 1.6s ease-in-out infinite;
   color: var(--muted);
+  display: inline-flex;
+  gap: 6px;
   margin: 0;
+}
+.chat-thinking svg {
+  flex: none;
 }
 .chat-thinking::after {
   content: '…';
@@ -793,8 +830,13 @@ details[open] > summary .chat-chevron {
   white-space: pre;
 }
 .chat-dock {
-  margin: 0 auto;
-  width: min(760px, 100%);
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 12px;
+  scrollbar-color: transparent transparent;
+  scrollbar-gutter: stable;
+  width: 100%;
 }
 .chat-composer {
   background: var(--bg-elev);
