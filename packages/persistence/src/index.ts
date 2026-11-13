@@ -14,3 +14,4 @@ export * from './repositories/runs';
 export * from './repositories/integrations';
 export * from './repositories/settings';
 export * from './repositories/secrets';
+export * from './repositories/usage';

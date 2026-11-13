@@ -7,6 +7,7 @@ import type { AgentAdapter } from './types';
 export * from './types';
 export * from './runner';
 export * from './prompt';
+export * from './usage';
 export { codexAdapter, claudeAdapter, geminiAdapter, opencodeAdapter, codexRejectedUntrustedDirectory };
 
 /** Ordem de prioridade definida no roadmap. */

@@ -51,6 +51,7 @@ import {
   type TaskProviderId,
 } from './integrations';
 import { GlobalSettings, GlobalSettingsSchema, ProjectSettings, ProjectSettingsSchema } from './settings';
+import { UsageSummary } from './usage';
 import { ChatGetInputSchema, ChatSendInputSchema, type ChatEventPayload, type ChatTranscript } from './chat';
 import {
   SaveWorkflowInputSchema,
@@ -183,6 +184,7 @@ export const ipcContract = {
   'chat.send': ChatSendInputSchema,
   'chat.cancel': z.object({ turnId: z.string().uuid() }),
   'chat.get': ChatGetInputSchema,
+  'usage.summary': z.object({ adapterId: z.string().trim().min(1).max(80), period: z.union([z.literal(7), z.literal(30)]) }),
 
   'integrations.providers': Empty,
   'integrations.list': Empty,
@@ -303,6 +305,7 @@ export interface IpcOutputs {
   'chat.send': { turnId: string; taskId: string; title: string };
   'chat.cancel': { cancelled: boolean };
   'chat.get': ChatTranscript | null;
+  'usage.summary': UsageSummary;
   'integrations.providers': TaskProviderInfo[];
   'integrations.list': IntegrationConnection[];
   'integrations.save': IntegrationConnection;

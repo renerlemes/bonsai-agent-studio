@@ -5,5 +5,6 @@ export * from './execution';
 export * from './integrations';
 export * from './settings';
 export * from './chat';
+export * from './usage';
 export * from './ipc';
 export * from './ipc-constants';

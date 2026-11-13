@@ -150,20 +150,29 @@ export function App() {
     navigate({ page: 'settings' });
   }, [navigate]);
 
+  const openUsage = useCallback(() => {
+    setMenuOpen(false);
+    navigate({ page: 'settings', id: 'usage' });
+  }, [navigate]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.repeat) return;
       const focused = event.target;
       if (focused instanceof HTMLElement && focused.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (event.code !== 'Comma' && event.code !== 'Home') return;
+      const home = event.code === 'Home';
+      const settings = event.code === 'Comma';
+      const usage = event.code === 'Slash' || event.key === '/';
+      if (!home && !settings && !usage) return;
       event.preventDefault();
       if (introOpen) finishIntro();
-      if (event.code === 'Home') openDashboard();
-      else openSettings();
+      if (home) openDashboard();
+      else if (settings) openSettings();
+      else openUsage();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [finishIntro, introOpen, openDashboard, openSettings]);
+  }, [finishIntro, introOpen, openDashboard, openSettings, openUsage]);
 
   const selectProject = useCallback(async (id: string | null) => {
     if (!id) {
@@ -240,6 +249,13 @@ export function App() {
               <DashboardIcon />
               <span>Dashboard</span>
               <span className="workspace-corner-shortcut">Ctrl+Home</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" role="menuitem" data-label="Consumo" aria-keyshortcuts="Control+/" onClick={openUsage}>
+              <UsageMenuIcon />
+              <span>Consumo</span>
+              <span className="workspace-corner-shortcut">Ctrl+/</span>
             </button>
           </li>
           <li className="workspace-corner-label" role="presentation">
@@ -457,6 +473,15 @@ function DotsIcon() {
       <circle cx="3.1" cy="8" r="1.15" fill="currentColor" />
       <circle cx="8" cy="8" r="1.15" fill="currentColor" />
       <circle cx="12.9" cy="8" r="1.15" fill="currentColor" />
+    </svg>
+  );
+}
+
+function UsageMenuIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M2.4 13.2h11.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M4.2 13.2V9.1M8 13.2V6.2M11.8 13.2V3.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   );
 }

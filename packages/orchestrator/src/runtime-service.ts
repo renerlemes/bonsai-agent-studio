@@ -48,6 +48,7 @@ import {
 } from '@agent-studio/contracts';
 import type { AgentStudioDatabase } from '@agent-studio/persistence';
 import { evaluateCommand } from '@agent-studio/tool-registry';
+import { recordCliUsage } from './record-usage';
 import {
   NodeExecutionError,
   WorkflowExecutor,
@@ -781,6 +782,16 @@ export class RuntimeService {
             reason: result.process.reason ?? result.process.error,
             interpretation: result.interpretation,
           });
+          recordCliUsage(this.db, {
+            adapterId: adapter.id,
+            model: invocation.model,
+            projectId: project.id,
+            projectName: project.name,
+            projectPath: project.path,
+            source: this.usageOrigin(ctx.runId),
+            sessionId: result.sessionId,
+            usage: result.usage,
+          });
           return { result, stderr };
         } finally {
           release();
@@ -847,6 +858,12 @@ export class RuntimeService {
       }
       return { output, exitCode: result.process.exitCode };
     };
+  }
+
+  private usageOrigin(runId: string): 'workflow' | 'agent' {
+    const run = this.db.runs.find(runId);
+    const task = run?.taskId ? this.db.tasks.find(run.taskId) : null;
+    return task?.executionKind === 'agent' ? 'agent' : 'workflow';
   }
 
   private async directoryGitNote(projectPath: string): Promise<string> {

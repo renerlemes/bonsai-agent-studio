@@ -14,6 +14,7 @@ import {
 } from '@agent-studio/contracts';
 import type { AgentStudioDatabase, StoredChatMessage } from '@agent-studio/persistence';
 import { gitRecognizesWorkTree } from './git';
+import { recordCliUsage } from './record-usage';
 import { RuntimeError, type RuntimeService } from './runtime-service';
 
 const CHAT_TIMEOUT_MS = 30 * 60 * 1000;
@@ -236,6 +237,17 @@ export class ChatService {
       if (result.errors.length === 0 && stderr.length > 0) error = `${error}\n${stderr.slice(-3).join('\n')}`;
     }
     const text = joined.trim() || lastMessage;
+    const project = this.db.projects.find(data.projectId);
+    recordCliUsage(this.db, {
+      adapterId: data.adapterId,
+      model: data.model,
+      projectId: project?.id ?? data.projectId,
+      projectName: project?.name ?? '',
+      projectPath: project?.path ?? projectPath,
+      source: 'chat',
+      sessionId: result.sessionId,
+      usage: result.usage,
+    });
     return { ok, cancelled, error, text };
   }
 

@@ -83,6 +83,7 @@ export const IPC_CHANNELS = [
   'chat.send',
   'chat.cancel',
   'chat.get',
+  'usage.summary',
   'integrations.providers',
   'integrations.list',
   'integrations.save',

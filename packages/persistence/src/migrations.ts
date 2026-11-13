@@ -675,6 +675,30 @@ WHERE execution_kind = 'chat'
     name: 'chat_message_status',
     sql: `ALTER TABLE task_messages ADD COLUMN status TEXT NOT NULL DEFAULT 'done';`,
   },
+  {
+    version: 34,
+    name: 'usage_events',
+    sql: `
+CREATE TABLE usage_events (
+  id TEXT PRIMARY KEY,
+  occurred_at TEXT NOT NULL,
+  adapter_id TEXT NOT NULL,
+  model TEXT NOT NULL DEFAULT '',
+  project_id TEXT,
+  project_name TEXT NOT NULL DEFAULT '',
+  project_path TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL CHECK (source IN ('chat', 'workflow', 'agent')),
+  session_id TEXT,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL,
+  cost_source TEXT CHECK (cost_source IS NULL OR cost_source IN ('reported', 'estimated'))
+);
+
+CREATE INDEX idx_usage_events_adapter_time ON usage_events(adapter_id, occurred_at);
+`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {

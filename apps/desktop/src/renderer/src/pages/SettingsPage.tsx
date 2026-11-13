@@ -8,6 +8,7 @@ import { AssistantsPage } from './AssistantsPage';
 import { SkillsPage } from './SkillsPage';
 import { McpPage } from './McpPage';
 import { AppIntegrationsSection } from './IntegrationsPage';
+import { UsagePage } from './UsagePage';
 import { ErrorBanner, ExportIcon, ImportIcon, Loading, PageHeader, confirmAction } from '../ui';
 
 const lines = (s: string): string[] =>
@@ -33,12 +34,12 @@ export const applyTheme = (theme: GlobalSettings['theme'], color: GlobalSettings
   stopWatchingSystemTheme = () => media.removeEventListener('change', paint);
 };
 
-type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'integrations' | 'agents' | 'skills' | 'mcp' | 'chat';
+type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'integrations' | 'agents' | 'skills' | 'mcp' | 'chat' | 'usage';
 
-const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'integrations', 'agents', 'skills', 'mcp', 'chat'];
+const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'integrations', 'agents', 'skills', 'mcp', 'chat', 'usage'];
 
 function settingsSection(id: string | undefined): SettingsSection {
-  return SETTINGS_SECTIONS.find((section) => section === id) ?? 'appearance';
+  return SETTINGS_SECTIONS.find((section) => section === id) ?? 'about';
 }
 
 const SYSTEM_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
@@ -49,6 +50,8 @@ const SYSTEM_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[]
   { id: 'security', label: 'Segurança', icon: <ShieldIcon /> },
   { id: 'about', label: 'Sobre', icon: <InfoIcon /> },
 ];
+
+const VISION_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [{ id: 'usage', label: 'Consumo', icon: <UsageIcon /> }];
 
 const LIBRARY_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'agents', label: 'Agentes', icon: <AgentIcon /> },
@@ -71,7 +74,7 @@ export function SettingsPage() {
   const action = useAction();
   const section = settingsSection(target.page === 'settings' ? target.id : undefined);
   const selectSection = (next: SettingsSection) => {
-    navigate(next === 'appearance' ? { page: 'settings' } : { page: 'settings', id: next });
+    navigate(next === 'about' ? { page: 'settings' } : { page: 'settings', id: next });
   };
   const [draft, setDraft] = useState<GlobalSettings | null>(null);
   const [baseline, setBaseline] = useState<GlobalSettings | null>(null);
@@ -85,7 +88,7 @@ export function SettingsPage() {
     setPatterns(settings.data.security.sensitiveCommandPatterns.join('\n'));
   }, [settings.data]);
 
-  const sectionLabel = [...SYSTEM_SECTIONS, ...LIBRARY_SECTIONS].find((item) => item.id === section)?.label ?? 'Geral';
+  const sectionLabel = [...SYSTEM_SECTIONS, ...VISION_SECTIONS, ...LIBRARY_SECTIONS].find((item) => item.id === section)?.label ?? 'Geral';
   const embedded = section === 'agents' || section === 'skills' || section === 'mcp' || section === 'assistants' || section === 'integrations';
   const library = LIBRARY_SECTIONS.some((item) => item.id === section);
 
@@ -147,6 +150,7 @@ export function SettingsPage() {
           <h1 data-testid="page-title">Configurações</h1>
         </div>
         <SettingsGroup label="Sistema" items={SYSTEM_SECTIONS} section={section} onSelect={selectSection} />
+        <SettingsGroup label="Visão" items={VISION_SECTIONS} section={section} onSelect={selectSection} />
         <SettingsGroup label="Recursos" items={LIBRARY_SECTIONS} section={section} onSelect={selectSection} />
       </aside>
       {embedded ? (
@@ -168,6 +172,10 @@ export function SettingsPage() {
               }}
             />
           )}
+        </div>
+      ) : section === 'usage' ? (
+        <div className="settings-main" data-testid="settings-panel" data-section={section}>
+          <UsagePage />
         </div>
       ) : (
         <form
@@ -684,6 +692,15 @@ function DatabaseIcon() {
       <ellipse cx="8" cy="3.6" rx="4.6" ry="1.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
       <path d="M3.4 3.6v8.8c0 .94 2.06 1.7 4.6 1.7s4.6-.76 4.6-1.7V3.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
       <path d="M3.4 8c0 .94 2.06 1.7 4.6 1.7s4.6-.76 4.6-1.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+function UsageIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.4 13.2h11.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M4.2 13.2V9.1M8 13.2V6.2M11.8 13.2V3.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   );
 }

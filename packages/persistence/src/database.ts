@@ -17,6 +17,7 @@ import { McpsRepository } from './repositories/mcps';
 import { SkillsRepository } from './repositories/skills';
 import { ConversationsRepository } from './repositories/conversations';
 import { TasksRepository } from './repositories/tasks';
+import { UsageRepository } from './repositories/usage';
 import { WorkflowsRepository } from './repositories/workflows';
 
 export interface OpenDatabaseOptions {
@@ -90,6 +91,7 @@ export class AgentStudioDatabase {
   settings!: SettingsRepository;
   secrets!: SecretStore;
   audit!: AuditRepository;
+  usage!: UsageRepository;
   appliedMigrations!: number[];
 
   private db!: DatabaseSync;
@@ -137,6 +139,7 @@ export class AgentStudioDatabase {
     this.integrations = new IntegrationsRepository(this.sql);
     this.settings = new SettingsRepository(this.sql);
     this.audit = new AuditRepository(this.sql);
+    this.usage = new UsageRepository(this.sql);
   }
 
   private assertOutsideLive(target: string): void {
@@ -228,7 +231,7 @@ export class AgentStudioDatabase {
 
   /**
    * Remove projetos, grupos e o que está ligado a eles (tarefas, colunas, workflows,
-   * execuções, agentes, skills e MCP do projeto). Configurações, biblioteca global e integrações ficam.
+   * execuções, agentes, skills, MCP do projeto e o consumo gravado). Configurações, biblioteca global e integrações ficam.
    * Não apaga pastas no disco.
    */
   clearProjectData(): void {
@@ -246,6 +249,7 @@ export class AgentStudioDatabase {
             OR workflow_id IN (SELECT id FROM workflow_definitions WHERE project_id IS NOT NULL)`,
       );
       this.sql.run('DELETE FROM audit_log WHERE project_id IS NOT NULL');
+      this.sql.run('DELETE FROM usage_events');
       this.sql.run('DELETE FROM workflow_definitions WHERE project_id IS NOT NULL');
       this.sql.run('DELETE FROM projects');
       this.sql.run('DELETE FROM project_groups');
