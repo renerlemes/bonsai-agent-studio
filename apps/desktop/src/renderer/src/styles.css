@@ -113,11 +113,19 @@ select:disabled {
   color: color-mix(in srgb, var(--muted) 78%, #fff);
 }
 input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus,
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus-visible,
 select:focus,
+select:focus-visible,
 textarea:focus,
-.split-select-button:focus-visible {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+textarea:focus-visible,
+.menu-select-button:focus,
+.menu-select-button:focus-visible,
+.split-select-button:focus,
+.split-select-button:focus-visible,
+.menu-select-search input:focus,
+.menu-select-search input:focus-visible {
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 1px var(--focus);
   outline: none;
 }
 input[type='checkbox']:focus-visible,
@@ -126,7 +134,7 @@ input[type='color']:focus-visible,
 input[type='file']:focus-visible,
 input[type='range']:focus-visible,
 button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .toolbar select,
@@ -140,6 +148,7 @@ select::picker(select) {
   appearance: base-select;
 }
 select {
+  accent-color: var(--focus);
   align-items: center;
 }
 select:enabled:hover,
@@ -458,9 +467,98 @@ nav.theme-segment.theme-segment-icons {
   display: flex;
   flex-direction: column;
   height: 100%;
-  justify-content: flex-end;
   min-height: 0;
-  padding: 20px 0;
+  padding: 12px 0 20px;
+  position: relative;
+}
+.chat-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 0 12px 8px;
+}
+.chat-icon-btn {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.chat-pane-head {
+  flex: none;
+  min-height: 36px;
+  position: relative;
+}
+.chat-pane-head-gap {
+  height: 36px;
+}
+.chat-import-anchor {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 36px;
+  padding-top: 4px;
+}
+.chat-pane-tools {
+  display: flex;
+  gap: 2px;
+  position: absolute;
+  right: 8px;
+  top: 4px;
+}
+.chat-pane-close {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+.chat-pane-close svg {
+  height: 14px;
+  width: 14px;
+}
+.chat-import-dialog {
+  width: min(480px, 100%);
+}
+.chat-import-table .col-column {
+  width: 160px;
+}
+.chat-import-table tbody tr.is-pick {
+  cursor: pointer;
+}
+.chat-import-table tbody tr.is-open {
+  cursor: default;
+  opacity: 0.45;
+  pointer-events: none;
+}
+.chat-pane-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.chat-stage.is-split .chat-pane-head .page-header {
+  padding-right: 28px;
+}
+.chat-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.chat-stage.is-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.chat-stage.is-split > .chat-pane + .chat-pane {
+  border-left: 1px solid var(--border);
+}
+.chat-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
 }
 .chat-page .page-header {
   align-items: center;
@@ -476,31 +574,22 @@ nav.theme-segment.theme-segment-icons {
 .chat-page > .chat-frame {
   flex: none;
 }
-.chat-new {
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  color: var(--muted);
-  cursor: pointer;
-  display: inline-flex;
-  font-size: 12px;
-  gap: 6px;
-  padding: 5px 8px;
+.chat-gutter {
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  width: 100%;
 }
-.chat-new:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.chat-new:disabled {
-  cursor: default;
-  opacity: 0.5;
+.chat-scroll,
+.chat-gutter {
+  box-sizing: border-box;
 }
 .chat-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   scrollbar-color: color-mix(in srgb, var(--muted) 6%, transparent) transparent;
+  scrollbar-gutter: stable;
   width: 100%;
 }
 .chat-scroll::-webkit-scrollbar,
@@ -783,9 +872,6 @@ details[open] > summary .chat-chevron {
 }
 .chat-dock {
   box-sizing: border-box;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-color: transparent transparent;
   width: 100%;
 }
 .chat-composer {
@@ -836,6 +922,7 @@ details[open] > summary .chat-chevron {
   color: color-mix(in srgb, var(--text) 35%, var(--muted));
 }
 .chat-composer .menu-select-button:hover,
+.chat-composer .menu-select-button:focus,
 .chat-composer .menu-select-button:focus-visible {
   background: var(--bg-hover);
   border: 0;
@@ -1397,7 +1484,7 @@ nav {
 }
 .tree-label:focus-visible,
 .tree-project:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .tree-chevron {
@@ -2146,11 +2233,6 @@ a.board-card-key:hover {
 }
 .menu-select-button.has-clear {
   padding-right: 28px;
-}
-.menu-select-button:focus-visible {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  outline: none;
 }
 .menu-select-button:disabled,
 .menu-select-button:disabled:hover {
@@ -3564,7 +3646,7 @@ a.board-card-key:hover {
   align-items: center;
   display: grid;
   gap: 12px;
-  grid-template-columns: 72px minmax(88px, 120px) minmax(100px, 148px) minmax(0, 1.2fr) minmax(140px, 200px) 84px minmax(96px, 180px) 196px 72px;
+  grid-template-columns: 72px 64px minmax(0, 1.4fr) minmax(140px, 200px) minmax(100px, 160px) minmax(96px, 180px) 84px 72px;
   padding: 10px 14px;
 }
 .task-table-head {
@@ -3598,7 +3680,18 @@ a.board-card-key:hover {
   font-size: 11px;
 }
 .task-origin {
-  font-size: 12px;
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  justify-content: center;
+}
+.task-origin svg {
+  flex: none;
+  height: 14px;
+  width: 14px;
+}
+.task-origin .source-azure {
+  color: #0078d4;
 }
 .task-column {
   min-width: 0;
@@ -3635,6 +3728,9 @@ a.board-card-key:hover {
 .task-title {
   display: block;
   font-weight: 650;
+}
+.task-row .task-title {
+  font-weight: 400;
 }
 .task-desc {
   color: var(--muted);
@@ -4332,8 +4428,8 @@ a.board-card-key:hover {
   background: var(--bg-elev);
 }
 .label-input:focus-within {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 1px var(--focus);
 }
 .label-input input,
 .label-input input:hover,

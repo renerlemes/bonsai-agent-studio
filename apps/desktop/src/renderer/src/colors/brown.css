@@ -1,4 +1,14 @@
-/* Superfícies do tom marrom. Destaque, link e foco continuam em gray.css. */
+/* Superfícies do tom marrom. Destaque e link continuam azuis. O foco usa o marrom do menu de projetos. */
+[data-color='brown'] {
+  --focus: #e7e4dc;
+}
+[data-color='brown'] .task-row:hover,
+[data-color='brown'] .import-table tbody tr:hover td,
+[data-color='brown'] .menu-select-menu button:hover:not(:disabled),
+[data-color='brown'] select::picker(select) option:enabled:hover,
+[data-color='brown'] select::picker(select) option:enabled:focus {
+  background: #f3f2ee;
+}
 [data-color='brown'][data-theme='dark'] {
   --bg: #161412;
   --bg-elev: #1e1b18;

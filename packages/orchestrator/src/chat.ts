@@ -135,11 +135,13 @@ export class ChatService {
       if (permission !== requested) emit({ type: 'notice', text: 'A política de segurança do projeto deixou este chat em somente leitura.' });
 
       const lockMode = permission === 'read_only' ? 'read' : 'write';
-      const holders = this.runtime.locks.holders(projectPath);
-      if (holders.writer || (lockMode === 'write' && holders.readers.length > 0)) {
-        emit({ type: 'notice', text: 'Aguardando outro agente liberar a pasta do projeto.' });
+      if (this.db.projects.getSettings(data.projectId).exclusiveWorkspace) {
+        const holders = this.runtime.locks.holders(projectPath);
+        if (holders.writer || (lockMode === 'write' && holders.readers.length > 0)) {
+          emit({ type: 'notice', text: 'Aguardando outro agente liberar a pasta do projeto.' });
+        }
+        release = await this.runtime.locks.acquire(projectPath, `chat:${data.turnId}`, lockMode, controller.signal);
       }
-      release = await this.runtime.locks.acquire(projectPath, `chat:${data.turnId}`, lockMode, controller.signal);
 
       const once = (sessionId: string | null) => this.turn(data, taskId, projectPath, permission, previous, sessionId, emit, controller);
       let outcome = await once(resumeSessionId);

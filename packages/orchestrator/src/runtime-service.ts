@@ -745,11 +745,12 @@ export class RuntimeService {
       };
       const runOnce = async (skipGitRepoCheck: boolean): Promise<{ result: AgentRunResult; stderr: string[] }> => {
         const stderr: string[] = [];
-        const holders = this.locks.holders(project.path);
-        if (holders.writer || (lockMode === 'write' && holders.readers.length > 0)) {
+        const exclusive = this.db.projects.getSettings(project.id).exclusiveWorkspace;
+        const holders = exclusive ? this.locks.holders(project.path) : null;
+        if (holders && (holders.writer || (lockMode === 'write' && holders.readers.length > 0))) {
           ctx.emit('log', { level: 'info', message: `Aguardando acesso ${lockMode === 'write' ? 'exclusivo' : 'compartilhado'} ao workspace (em uso por outro agente).` });
         }
-        const release = await this.locks.acquire(project.path, holder, lockMode, ctx.signal);
+        const release = exclusive ? await this.locks.acquire(project.path, holder, lockMode, ctx.signal) : () => {};
         try {
           const result = await runAgentProcess(adapter, { ...invocation, skipGitRepoCheck }, this.supervisor, {
             executable: overrides[adapter.id] ?? null,
@@ -938,7 +939,9 @@ export class RuntimeService {
         });
         if (!answer.approved) throw new NodeExecutionError('Comando sensível rejeitado pelo usuário.', { retryable: false });
       }
-      const release = await this.locks.acquire(project.path, `${ctx.runId}:${ctx.node.id}`, 'write', ctx.signal);
+      const release = this.db.projects.getSettings(project.id).exclusiveWorkspace
+        ? await this.locks.acquire(project.path, `${ctx.runId}:${ctx.node.id}`, 'write', ctx.signal)
+        : () => {};
       try {
         const tail: string[] = [];
         const result = await this.supervisor.run(

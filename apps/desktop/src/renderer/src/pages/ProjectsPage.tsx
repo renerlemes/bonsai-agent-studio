@@ -75,8 +75,21 @@ function ProjectDetail({ project }: { project: Project }) {
       <ErrorBanner message={action.error} onClose={action.clear} />
       <div className="about-groups">
         <section className="about-group">
-          <h2>Grupo</h2>
+          <h2>Informações</h2>
           <div className="settings-sheet">
+            <div className="settings-row about-key-row">
+              <span className="settings-row-label">
+                Nome
+                <span className="field-required" title="Obrigatório">
+                  *<span className="field-required-text"> obrigatório</span>
+                </span>
+              </span>
+              <input value={name} maxLength={200} aria-label="Nome" aria-required="true" data-testid="project-settings" onChange={(e) => setName(e.target.value)} onBlur={() => save({ name })} />
+            </div>
+            <div className="settings-row about-key-row">
+              <span className="settings-row-label">Descrição</span>
+              <textarea value={description} rows={3} maxLength={4000} aria-label="Descrição" onChange={(e) => setDescription(e.target.value)} onBlur={() => save({ description })} />
+            </div>
             <div className="settings-row">
               <div>
                 <span className="settings-row-label">
@@ -102,21 +115,9 @@ function ProjectDetail({ project }: { project: Project }) {
           </div>
         </section>
         <section className="about-group">
-          <h2>Detalhes</h2>
+          <h2>Agentes</h2>
           <div className="settings-sheet">
-            <div className="settings-row about-key-row">
-              <span className="settings-row-label">
-                Nome
-                <span className="field-required" title="Obrigatório">
-                  *<span className="field-required-text"> obrigatório</span>
-                </span>
-              </span>
-              <input value={name} maxLength={200} aria-label="Nome" aria-required="true" data-testid="project-settings" onChange={(e) => setName(e.target.value)} onBlur={() => save({ name })} />
-            </div>
-            <div className="settings-row about-key-row">
-              <span className="settings-row-label">Descrição</span>
-              <textarea value={description} rows={3} maxLength={4000} aria-label="Descrição" onChange={(e) => setDescription(e.target.value)} onBlur={() => save({ description })} />
-            </div>
+            <WorkspaceLockSetting projectId={project.id} />
           </div>
         </section>
         <section className="about-group">
@@ -125,6 +126,60 @@ function ProjectDetail({ project }: { project: Project }) {
             <ChatColumnSetting projectId={project.id} />
           </div>
         </section>
+      </div>
+    </>
+  );
+}
+
+function WorkspaceLockSetting({ projectId }: { projectId: string }) {
+  const settings = useAsync(() => call('projects.getSettings', { id: projectId }), [projectId]);
+  const action = useAction();
+  const exclusive = settings.data?.exclusiveWorkspace !== false;
+
+  return (
+    <>
+      <ErrorBanner message={action.error ?? settings.error} onClose={action.clear} />
+      <div className="settings-row">
+        <div>
+          <span className="settings-row-label">Aguardar outro agente</span>
+          <p className="about-note">O chat e os workflows esperam a pasta ficar livre. Desligue para deixar vários agentes ao mesmo tempo</p>
+        </div>
+        <div className="theme-segment" role="radiogroup" aria-label="Aguardar outro agente">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={exclusive}
+            className={exclusive ? 'on' : ''}
+            disabled={!settings.data || action.busy}
+            onClick={() => {
+              const current = settings.data;
+              if (!current || current.exclusiveWorkspace) return;
+              void action.run(async () => {
+                await call('projects.saveSettings', { id: projectId, settings: { ...current, exclusiveWorkspace: true } });
+                settings.reload();
+              });
+            }}
+          >
+            Aguardar
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!exclusive}
+            className={exclusive ? '' : 'on'}
+            disabled={!settings.data || action.busy}
+            onClick={() => {
+              const current = settings.data;
+              if (!current || !current.exclusiveWorkspace) return;
+              void action.run(async () => {
+                await call('projects.saveSettings', { id: projectId, settings: { ...current, exclusiveWorkspace: false } });
+                settings.reload();
+              });
+            }}
+          >
+            Não aguardar
+          </button>
+        </div>
       </div>
     </>
   );

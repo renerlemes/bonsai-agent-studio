@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { chatTaskTitle, type ChatMode, type ChatToolStatus } from '@agent-studio/contracts';
+import { chatTaskTitle, type ChatMode, type ChatToolStatus, type Task } from '@agent-studio/contracts';
 import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
-import { clearChat, failTurn, hydrateChat, rememberChatTask, setChatTitle, startTurn, useChatConversation, type AssistantChatItem, type ChatItem, type ChatPart, type UserChatItem } from '../chat-store';
+import { adoptChat, clearChat, failTurn, hydrateChat, openChatForTask, rememberChatTask, setChatTitle, startTurn, useChatConversation, useOpenChatTaskIds, type AssistantChatItem, type ChatItem, type ChatPart, type UserChatItem } from '../chat-store';
 import { Markdown } from '../components/Markdown';
 import { useAsync } from '../hooks';
 import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
-import { MenuSelect, PageHeader } from '../ui';
+import { ErrorBanner, ImportIcon, Loading, MenuSelect, PageHeader } from '../ui';
 
 const MODES: { id: ChatMode; label: string; description: string; group: string }[] = [
   { id: 'agente', label: 'Agente', description: 'Planeja, pesquisa e executa tudo', group: 'Modo' },
@@ -20,7 +20,51 @@ const WORKING_WORDS = ['Trabalhando', 'Escrevendo', 'Organizando', 'Revisando', 
 export function ChatPage() {
   const { currentProject } = useApp();
   const projectId = currentProject?.id ?? null;
-  const conversation = useChatConversation(projectId);
+  const [split, setSplit] = useState(false);
+  const [paneKey, setPaneKey] = useState(0);
+  const primary = useChatConversation(projectId);
+  const last = primary.items[primary.items.length - 1];
+  const running = last?.role === 'assistant' && last.status === 'running';
+  useEffect(() => setSplit(false), [projectId]);
+  const closePane = (paneId: string) => {
+    if (!projectId) return;
+    const splitPaneId = `${projectId}:split`;
+    if (paneId === projectId) {
+      adoptChat(projectId, splitPaneId);
+      setPaneKey((key) => key + 1);
+    } else clearChat(splitPaneId);
+    setSplit(false);
+  };
+  return (
+    <div className="chat-page">
+      {projectId ? (
+        <div className="chat-actions">
+          <button
+            type="button"
+            className="btn chat-icon-btn"
+            aria-label="Dividir a tela"
+            title="Dividir a tela"
+            disabled={split}
+            onClick={() => setSplit(true)}
+          >
+            <SplitIcon />
+          </button>
+          <button type="button" className="btn" disabled={running} onClick={() => clearChat(projectId)}>
+            <PlusIcon />
+            Nova conversa
+          </button>
+        </div>
+      ) : null}
+      <div className={split ? 'chat-stage is-split' : 'chat-stage'}>
+        <ChatPane key={paneKey} projectId={projectId} paneId={projectId} onClose={split ? () => projectId && closePane(projectId) : undefined} />
+        {split && projectId ? <ChatPane projectId={projectId} paneId={`${projectId}:split`} onClose={() => closePane(`${projectId}:split`)} /> : null}
+      </div>
+    </div>
+  );
+}
+
+function ChatPane({ projectId, paneId, onClose }: { projectId: string | null; paneId: string | null; onClose?: () => void }) {
+  const conversation = useChatConversation(paneId);
   const items = conversation.items;
   const fileRef = useRef<HTMLInputElement>(null);
   const modelTouched = useRef(false);
@@ -32,6 +76,7 @@ export function ChatPage() {
   const [model, setModel] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const modelOptions = useMemo(() => modelChoices(assistants.data), [assistants.data]);
   const last = items[items.length - 1];
   const running = last?.role === 'assistant' && last.status === 'running';
@@ -43,19 +88,26 @@ export function ChatPage() {
   }, [assistants.data, model, modelOptions]);
 
   useEffect(() => {
-    if (!projectId) return;
+    if (!paneId || paneId === projectId || model) return;
+    const first = modelOptions.find((option) => !option.disabled);
+    if (first) setModel(first.id);
+  }, [model, modelOptions, paneId, projectId]);
+
+  useEffect(() => {
+    if (!projectId || !paneId) return;
+    if (paneId !== projectId && !conversation.taskId) return;
     let cancelled = false;
     const taskId = conversation.taskId;
     modelTouched.current = false;
     void call('chat.get', { projectId, taskId }).then((saved) => {
       if (cancelled || modelTouched.current || !saved) return;
-      const applied = hydrateChat(projectId, saved);
+      const applied = hydrateChat(paneId, saved);
       if ((applied || taskId) && saved.adapterId && saved.model) setModel(chatModelValue(saved.adapterId, saved.model));
     });
     return () => {
       cancelled = true;
     };
-  }, [projectId, conversation.taskId]);
+  }, [paneId, projectId, conversation.taskId]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -63,7 +115,7 @@ export function ChatPage() {
   }, [items]);
 
   const send = async () => {
-    if (!canSend || !projectId) return;
+    if (!canSend || !projectId || !paneId) return;
     const option = modelOptions.find((item) => item.id === model);
     const separator = model.indexOf(':');
     const adapterId = model.slice(0, separator);
@@ -100,14 +152,14 @@ export function ChatPage() {
     setFile(null);
     if (fileRef.current) fileRef.current.value = '';
     stickRef.current = true;
-    if (!hadTitle) setChatTitle(projectId, chatTaskTitle(message));
-    startTurn(projectId, user, assistant);
+    if (!hadTitle) setChatTitle(paneId, chatTaskTitle(message));
+    startTurn(paneId, user, assistant);
     try {
       const sent = await call('chat.send', { turnId, projectId, adapterId, model: modelId, mode, message, attachment, taskId });
-      rememberChatTask(projectId, sent.taskId, sent.title);
+      rememberChatTask(paneId, sent.taskId, sent.title);
     } catch (err) {
-      if (!hadTitle) setChatTitle(projectId, null);
-      failTurn(projectId, turnId, errorMessage(err));
+      if (!hadTitle) setChatTitle(paneId, null);
+      failTurn(paneId, turnId, errorMessage(err));
     }
   };
 
@@ -119,7 +171,7 @@ export function ChatPage() {
   const changeModel = (next: string) => {
     modelTouched.current = true;
     setModel(next);
-    if (!projectId || !conversation.taskId) return;
+    if (!projectId || !paneId || !conversation.taskId) return;
     const parts = splitChatModel(next);
     if (!parts) return;
     void call('tasks.setChatModel', { id: conversation.taskId, adapterId: parts.adapterId, model: parts.model }).catch((err) => setError(errorMessage(err)));
@@ -147,20 +199,53 @@ export function ChatPage() {
     if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   };
 
+  const blank = items.length === 0 && conversation.taskId === null;
+  const canImport = blank && projectId !== null && paneId !== null;
+
   return (
-    <div className="chat-page">
-      {conversation.title ? (
-        <div className="chat-frame">
-          <PageHeader
-            title={conversation.title}
-            actions={
-              <button type="button" className="chat-new" disabled={running} onClick={() => projectId && clearChat(projectId)}>
-                <PlusIcon />
-                Nova conversa
+    <div className="chat-pane">
+      {onClose || conversation.title || canImport ? (
+        <div className="chat-pane-head">
+          {conversation.title ? (
+            <div className="chat-gutter">
+              <div className="chat-frame">
+                <PageHeader title={conversation.title} />
+              </div>
+            </div>
+          ) : canImport && !onClose ? (
+            <div className="chat-gutter">
+              <div className="chat-frame chat-import-anchor">
+                <button type="button" className="chat-pane-close" aria-label="Importar conversa" title="Importar conversa" onClick={() => setImportOpen(true)}>
+                  <ImportIcon />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="chat-pane-head-gap" />
+          )}
+          {onClose ? (
+            <div className="chat-pane-tools">
+              {canImport ? (
+                <button type="button" className="chat-pane-close" aria-label="Importar conversa" title="Importar conversa" onClick={() => setImportOpen(true)}>
+                  <ImportIcon />
+                </button>
+              ) : null}
+              <button type="button" className="chat-pane-close" aria-label="Fechar chat" title="Fechar chat" onClick={onClose}>
+                <CloseIcon />
               </button>
-            }
-          />
+            </div>
+          ) : null}
         </div>
+      ) : null}
+      {importOpen && projectId && paneId ? (
+        <ImportChatDialog
+          projectId={projectId}
+          onClose={() => setImportOpen(false)}
+          onPick={(task) => {
+            openChatForTask(paneId, task.id, task.title);
+            setImportOpen(false);
+          }}
+        />
       ) : null}
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         <div className="chat-frame">
@@ -171,7 +256,8 @@ export function ChatPage() {
           </div>
         </div>
       </div>
-      <div className="chat-frame">
+      <div className="chat-gutter">
+        <div className="chat-frame">
         <div className="chat-dock">
         <form className="chat-composer" onSubmit={onSubmit}>
           <textarea
@@ -225,6 +311,77 @@ export function ChatPage() {
           </div>
         </form>
         {error ? <p className="chat-error">{error}</p> : null}
+        </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ImportChatDialog({ projectId, onClose, onPick }: { projectId: string; onClose: () => void; onPick: (task: Task) => void }) {
+  const tasks = useAsync(() => call('tasks.list', { projectId }), [projectId]);
+  const columns = useAsync(() => call('columns.list', { projectId }), [projectId]);
+  const openTaskIds = useOpenChatTaskIds(projectId);
+  const chats = (tasks.data ?? []).filter((task) => task.executionKind === 'chat');
+  const columnById = new Map((columns.data ?? []).map((column) => [column.id, column]));
+  const open = new Set(openTaskIds);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="confirm-backdrop" onMouseDown={onClose}>
+      <div className="form-dialog chat-import-dialog" role="dialog" aria-modal="true" aria-labelledby="chat-import-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="form-dialog-head">
+          <h2 id="chat-import-title">Importar tarefa</h2>
+          <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </div>
+        <div className="form-dialog-body">
+          <ErrorBanner message={tasks.error ?? columns.error} />
+          {tasks.loading && !tasks.data ? <Loading /> : null}
+          {tasks.data ? (
+            <table className="table import-table chat-import-table">
+              <thead>
+                <tr>
+                  <th>Título</th>
+                  <th className="col-column">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {chats.length === 0 ? (
+                  <tr>
+                    <td className="muted" colSpan={2}>
+                      Nenhuma tarefa de chat
+                    </td>
+                  </tr>
+                ) : (
+                  chats.map((task) => {
+                    const column = columnById.get(task.columnId ?? '');
+                    const opened = open.has(task.id);
+                    return (
+                      <tr key={task.id} className={opened ? 'is-open' : 'is-pick'} aria-disabled={opened || undefined} onClick={opened ? undefined : () => onPick(task)}>
+                        <td className="ellipsis">{task.title}</td>
+                        <td>
+                          {column ? (
+                            <span className="column-badge" style={{ color: column.color }}>
+                              {column.name}
+                            </span>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          ) : null}
         </div>
       </div>
     </div>
@@ -409,10 +566,27 @@ function ChevronIcon() {
   );
 }
 
+function CloseIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function PlusIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
       <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function SplitIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <rect x="2" y="3" width="5" height="10" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <rect x="9" y="3" width="5" height="10" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
     </svg>
   );
 }

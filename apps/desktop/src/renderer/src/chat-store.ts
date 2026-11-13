@@ -114,6 +114,34 @@ export function useChatConversation(projectId: string | null): ChatConversation 
   );
 }
 
+const NO_OPEN_TASKS: readonly string[] = [];
+const openTaskSnapshots = new Map<string, readonly string[]>();
+
+function openChatTaskIds(projectId: string): readonly string[] {
+  const ids: string[] = [];
+  for (const [key, conversation] of conversations) {
+    if (!conversation.taskId) continue;
+    if (key !== projectId && !key.startsWith(`${projectId}:`)) continue;
+    ids.push(conversation.taskId);
+  }
+  const previous = openTaskSnapshots.get(projectId);
+  if (previous && previous.length === ids.length && previous.every((id, index) => id === ids[index])) return previous;
+  openTaskSnapshots.set(projectId, ids);
+  return ids;
+}
+
+/** Tarefas de chat já abertas neste projeto, inclusive no painel dividido. */
+export function useOpenChatTaskIds(projectId: string | null): readonly string[] {
+  return useSyncExternalStore(
+    (listener) => {
+      ensureSubscribed();
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => (projectId ? openChatTaskIds(projectId) : NO_OPEN_TASKS),
+  );
+}
+
 export function setChatTitle(projectId: string, title: string | null): void {
   const current = conversations.get(projectId) ?? BLANK;
   conversations.set(projectId, { ...current, title });
@@ -179,6 +207,22 @@ export function clearChat(projectId: string): void {
     if (owner === projectId) turnProjects.delete(turnId);
   }
   conversations.delete(projectId);
+  notify();
+}
+
+/** O painel que fica passa a ser a conversa principal. O outro deixa de receber eventos. */
+export function adoptChat(targetId: string, sourceId: string): void {
+  const source = conversations.get(sourceId) ?? BLANK;
+  const blank = source.items.length === 0 && source.taskId === null;
+  conversations.set(targetId, { ...source, items: source.items });
+  conversations.delete(sourceId);
+  if (blank) fresh.add(targetId);
+  else fresh.delete(targetId);
+  fresh.delete(sourceId);
+  for (const [turnId, owner] of [...turnProjects]) {
+    if (owner === targetId) turnProjects.delete(turnId);
+    else if (owner === sourceId) turnProjects.set(turnId, targetId);
+  }
   notify();
 }
 

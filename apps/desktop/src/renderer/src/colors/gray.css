@@ -12,6 +12,7 @@
   --accent: #5b8cff;
   --accent-strong: #3f74f5;
   --accent-soft: rgba(91, 140, 255, 0.14);
+  --focus: #e7ecf2;
   --success: #3fb97a;
   --warn: #e3a33b;
   --danger: #ef5d5d;
@@ -49,4 +50,11 @@
   --menu-disabled: #c4c4c0;
   --capsule-ink: #6e6e6a;
   --capsule-ink-hover: color-mix(in srgb, #6e6e6a 80%, transparent);
+}
+[data-color='gray'] .task-row:hover,
+[data-color='gray'] .import-table tbody tr:hover td,
+[data-color='gray'] .menu-select-menu button:hover:not(:disabled),
+[data-color='gray'] select::picker(select) option:enabled:hover,
+[data-color='gray'] select::picker(select) option:enabled:focus {
+  background: #f5f7fa;
 }

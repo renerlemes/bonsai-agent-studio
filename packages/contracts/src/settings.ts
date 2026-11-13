@@ -57,5 +57,7 @@ export const ProjectSettingsSchema = z.object({
   defaultWorkflowId: z.string().nullable().default(null),
   /** Coluna do quadro que recebe a tarefa criada por um chat novo. Nulo usa a coluna inicial. */
   chatColumnId: z.string().nullable().default(null),
+  /** Chat e workflows esperam a pasta ficar livre. Falso deixa vários agentes ao mesmo tempo. */
+  exclusiveWorkspace: z.boolean().default(true),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;

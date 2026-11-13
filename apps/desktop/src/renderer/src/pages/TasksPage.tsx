@@ -4,6 +4,8 @@ import { call, errorMessage, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
 import { useAction, useAsync } from '../hooks';
+import { openChatForTask } from '../chat-store';
+import { TaskSession } from '../components/TaskSession';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity } from '../running-tasks';
 import {
   Badge,
@@ -81,29 +83,36 @@ function taskDisplayId(task: Task): string | null {
   return raw.startsWith('#') ? raw : `#${raw}`;
 }
 
-/** `27/10/2026 13:15h`. */
-function formatCreatedAt(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}h`;
+function SourceIcon({ source }: { source: TaskSource }) {
+  if (source === 'local') return <HouseIcon />;
+  if (source === 'azure_devops') return <AzureDevOpsIcon className="source-azure" />;
+  if (source === 'linear') return <LinearIcon />;
+  return <JiraIcon />;
 }
 
-/** Dias de calendário entre a data e hoje. */
-function calendarDaysSince(iso: string): number | null {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const start = (value: Date) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
-  return Math.round((start(new Date()) - start(date)) / 86_400_000);
+function LinearIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M4.3 11.1 11.1 4.3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
 }
 
-/** `hoje`, `ontem` ou `há 2 dias`. */
-function formatCreatedAge(iso: string): string | null {
-  const days = calendarDaysSince(iso);
-  if (days == null) return null;
-  if (days <= 0) return 'hoje';
-  if (days === 1) return 'ontem';
-  return `há ${days} dias`;
+function JiraIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 2.1 13.4 8 8 13.9 2.6 8 8 2.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function DetailsIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3.5 4.2h9M3.5 8h9M3.5 11.8h5.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 function executionKindOf(task: Task): TaskExecutionKind | null {
@@ -116,12 +125,12 @@ function executionKindOf(task: Task): TaskExecutionKind | null {
 function ExecutionKindCell({ task, workflowsById, agentsById }: { task: Task; workflowsById: ReadonlyMap<string, WorkflowDefinition>; agentsById: ReadonlyMap<string, AgentDefinition> }) {
   const kind = executionKindOf(task);
   if (!kind) return <span className="muted">—</span>;
-  if (kind === 'chat') return <strong className="task-title ellipsis">Chat</strong>;
+  if (kind === 'chat') return <span className="ellipsis">Chat</span>;
   const name =
     kind === 'workflow' ? (task.workflowId ? (workflowsById.get(task.workflowId)?.name ?? 'Indisponível') : '—') : task.agentId ? (agentsById.get(task.agentId)?.name ?? 'Indisponível') : '—';
   return (
     <>
-      <strong className="task-title ellipsis">{kind === 'workflow' ? 'Workflow' : 'Agente'}</strong>
+      <span className="ellipsis">{kind === 'workflow' ? 'Workflow' : 'Agente'}</span>
       <div className="task-desc" title={name}>
         {name}
       </div>
@@ -211,7 +220,7 @@ export function TasksPage({
   onSearchChange?(value: string): void;
   onColumnChange?(value: string): void;
 } = {}) {
-  const { currentProject } = useApp();
+  const { currentProject, navigate } = useApp();
   const action = useAction();
   const [searchState, setSearchState] = useState('');
   const [columnState, setColumnState] = useState('');
@@ -226,6 +235,7 @@ export function TasksPage({
   const columnMoves = useColumnMoves();
   const [editing, setEditing] = useState<Task | null>(null);
   const [creating, setCreating] = useState(false);
+  const [sessionTaskId, setSessionTaskId] = useState<string | null>(null);
 
   const tasks = useAsync(
     () =>
@@ -247,6 +257,7 @@ export function TasksPage({
       await action.run(async () => {
         await call('tasks.delete', { id: task.id });
         if (editing?.id === task.id) setEditing(null);
+        setSessionTaskId((current) => (current === task.id ? null : current));
         tasks.reload();
       });
     })();
@@ -267,6 +278,20 @@ export function TasksPage({
     .filter((task) => (columnId ? task.columnId === columnId : !archivedColumnId || task.columnId !== archivedColumnId))
     .sort((a, b) => compareTasksOnBoard(boardColumns.data ?? [], a, b));
   const columnsById = new Map((boardColumns.data ?? []).map((column) => [column.id, column]));
+  const openDetails = (task: Task) => {
+    const kind = executionKindOf(task);
+    if (kind === 'chat' && task.projectId) {
+      openChatForTask(task.projectId, task.id, task.title);
+      navigate({ page: 'chat' });
+      return;
+    }
+    if (kind === 'workflow' && task.workflowId) {
+      navigate({ page: 'workflows', id: task.workflowId });
+      return;
+    }
+    setSessionTaskId(task.id);
+  };
+  const sessionTask = sessionTaskId ? (tasks.data?.find((task) => task.id === sessionTaskId) ?? null) : null;
   const workflowsById = new Map((workflows.data ?? []).filter((workflow) => workflow.projectId === currentProject.id).map((workflow) => [workflow.id, workflow]));
   const agentsById = new Map((agents.data ?? []).map((agent) => [agent.id, agent]));
 
@@ -321,39 +346,39 @@ export function TasksPage({
           <div className="task-table">
             <div className="task-table-head">
               <span>Id</span>
-              <span>Origem</span>
-              <span>Status</span>
+              <span className="task-origin">Origem</span>
               <span>Título</span>
               <span>Tipo de execução</span>
-              <span>Execução</span>
+              <span>Status</span>
               <span>Labels</span>
-              <span>Criada</span>
+              <span>Execução</span>
               <span />
             </div>
             {visibleTasks.map((task) => {
               const mark = activity.tasks.get(task.id) ?? null;
-              const createdAge = formatCreatedAge(task.createdAt);
+              const origin = sourceLabel(task.source);
               return (
                 <div key={task.id} className="task-row">
                   <span className="task-id mono">{taskDisplayId(task) ?? '—'}</span>
-                  <span className="task-origin">{sourceLabel(task.source)}</span>
-                  <div className="task-column">
-                    {mark === 'approval' ? <span className="column-badge is-approval">Aguardando aprovação</span> : <ColumnBadge column={task.columnId ? columnsById.get(task.columnId) : undefined} />}
-                  </div>
+                  <span className="task-origin" title={origin} aria-label={origin}>
+                    <SourceIcon source={task.source} />
+                  </span>
                   <div className="task-main">
-                    <strong className="task-title ellipsis">{task.title}</strong>
+                    <span className="task-title ellipsis">{task.title}</span>
                     {task.description ? <div className="task-desc">{task.description}</div> : null}
                   </div>
                   <div className="task-main">
                     <ExecutionKindCell task={task} workflowsById={workflowsById} agentsById={agentsById} />
                   </div>
-                  <div className="task-activity">{mark ? <TaskActivityMark activity={mark} /> : <span className="muted">—</span>}</div>
-                  <div className="task-labels">{task.labels.length > 0 ? task.labels.map((label) => <Badge key={label}>{label}</Badge>) : <span className="muted">—</span>}</div>
-                  <div className="task-created">
-                    <span className="task-created-at">{formatCreatedAt(task.createdAt)}</span>
-                    {createdAge ? <div className="task-desc">{createdAge}</div> : null}
+                  <div className="task-column">
+                    {mark === 'approval' ? <span className="column-badge is-approval">Aguardando aprovação</span> : <ColumnBadge column={task.columnId ? columnsById.get(task.columnId) : undefined} />}
                   </div>
+                  <div className="task-labels">{task.labels.length > 0 ? task.labels.map((label) => <Badge key={label}>{label}</Badge>) : <span className="muted">—</span>}</div>
+                  <div className="task-activity">{mark ? <TaskActivityMark activity={mark} /> : <span className="muted">—</span>}</div>
                   <div className="task-actions">
+                    <button type="button" className="task-icon" aria-label={`Detalhes de ${task.title}`} title="Detalhes" onClick={() => openDetails(task)}>
+                      <DetailsIcon />
+                    </button>
                     <button
                       type="button"
                       className="task-icon"
@@ -376,6 +401,14 @@ export function TasksPage({
           </div>
         ) : null}
       </div>
+      {sessionTask ? (
+        <TaskSession
+          task={sessionTask}
+          columnName={sessionTask.columnId ? (columnsById.get(sessionTask.columnId)?.name ?? null) : null}
+          onClose={() => setSessionTaskId(null)}
+          onDelete={() => remove(sessionTask)}
+        />
+      ) : null}
     </>
   );
   return embedded ? body : <div className="page">{body}</div>;
