@@ -52,7 +52,7 @@ export class ProjectsRepository {
       throw new ConflictError(`Já existe um projeto para a pasta ${normalized}`);
     }
     const groupId = data.groupId ?? null;
-    this.assertGroup(groupId);
+    this.assertGroup(groupId, true);
     const id = randomUUID();
     const now = nowIso();
     this.sql.run(
@@ -70,8 +70,12 @@ export class ProjectsRepository {
     return this.get(id);
   }
 
-  private assertGroup(groupId: string | null): void {
-    if (groupId && !this.sql.get('SELECT id FROM project_groups WHERE id = ?', groupId)) {
+  private assertGroup(groupId: string | null, required = false): void {
+    if (!groupId) {
+      if (required) throw new ConflictError('O projeto precisa pertencer a um grupo.');
+      return;
+    }
+    if (!this.sql.get('SELECT id FROM project_groups WHERE id = ?', groupId)) {
       throw new NotFoundError('Grupo', groupId);
     }
   }
@@ -80,7 +84,7 @@ export class ProjectsRepository {
     const data = UpdateProjectInputSchema.parse(input);
     const current = this.get(data.id);
     const groupId = data.groupId === undefined ? current.groupId : data.groupId;
-    this.assertGroup(groupId);
+    this.assertGroup(groupId, data.groupId !== undefined);
     this.sql.run(
       'UPDATE projects SET name = ?, description = ?, group_id = ?, updated_at = ? WHERE id = ?',
       data.name ?? current.name,

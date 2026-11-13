@@ -17,8 +17,11 @@ console.log(`[dev] renderer em ${url}`);
 
 let child = null;
 let restarting = false;
+let reload = false;
 function startElectron() {
-  child = spawn(electronPath, [root], { stdio: 'inherit', env: { ...process.env, VITE_DEV_SERVER_URL: url } });
+  const env = { ...process.env, VITE_DEV_SERVER_URL: url };
+  if (reload) env.AGENT_STUDIO_START_MINIMIZED = '1';
+  child = spawn(electronPath, [root], { stdio: 'inherit', env });
   child.on('exit', (code) => {
     if (restarting) return;
     console.log(`[dev] Electron encerrado (código ${code}).`);
@@ -34,6 +37,7 @@ await watchAll(() => {
       restarting = true;
       child.once('exit', () => {
         restarting = false;
+        reload = true;
         startElectron();
       });
       child.kill();

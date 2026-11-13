@@ -27,7 +27,7 @@ export const ProjectSchema = z.object({
   name: z.string().min(1).max(200),
   path: z.string().min(1),
   description: z.string().max(4000).default(''),
-  /** Grupo ao qual o projeto pertence. Nulo = ainda não agrupado. */
+  /** Grupo ao qual o projeto pertence. Todo projeto precisa de um grupo. */
   groupId: IdSchema.nullable(),
   createdAt: IsoDateSchema,
   updatedAt: IsoDateSchema,
@@ -47,7 +47,7 @@ export const UpdateProjectInputSchema = z.object({
   id: IdSchema,
   name: z.string().min(1).max(200).optional(),
   description: z.string().max(4000).optional(),
-  /** Omitir mantém o grupo atual; `null` tira o projeto do grupo. */
+  /** Omitir mantém o grupo atual. Não pode ficar vazio. */
   groupId: IdSchema.nullable().optional(),
 });
 export type UpdateProjectInput = z.input<typeof UpdateProjectInputSchema>;

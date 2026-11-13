@@ -141,9 +141,22 @@ function createWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
+  const startMinimized = Boolean(DEV_URL) && process.env.AGENT_STUDIO_START_MINIMIZED === '1';
   win.once('ready-to-show', () => {
-    win.show();
+    if (!startMinimized) {
+      win.show();
+      return;
+    }
+    win.setOpacity(0);
+    win.showInactive();
+    win.minimize();
+    win.setOpacity(1);
   });
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error(`Renderer encerrado: ${details.reason} (código ${details.exitCode})`);
+    if (details.reason !== 'clean-exit' && !win.isDestroyed()) win.webContents.reload();
+  });
+  win.on('unresponsive', () => console.error('A janela parou de responder.'));
   if (DEV_URL) void win.loadURL(DEV_URL);
   else void win.loadFile(rendererIndex);
   return win;

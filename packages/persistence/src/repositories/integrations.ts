@@ -170,7 +170,9 @@ export class IntegrationsRepository {
       projectId: String(row.project_id),
       connectionId: String(row.connection_id),
       externalProjectId: strOrNull(row.external_project_id),
+      externalProjectName: strOrNull(row.external_project_name),
       teamId: strOrNull(row.team_id),
+      teamName: strOrNull(row.team_name),
       iterationId: strOrNull(row.iteration_id),
       columnStates: json<Record<string, string>>(row.column_states_json, {}),
       importColumnId: strOrNull(row.import_column_id),
@@ -181,13 +183,15 @@ export class IntegrationsRepository {
   saveBinding(input: SaveProjectIntegrationBinding): ProjectIntegrationBinding {
     const data = SaveProjectIntegrationBindingSchema.parse(input);
     this.sql.run(
-      `INSERT INTO project_integration_bindings (project_id, connection_id, external_project_id, team_id, iteration_id, column_states_json, import_column_id, push_state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(project_id) DO UPDATE SET connection_id = excluded.connection_id, external_project_id = excluded.external_project_id, team_id = excluded.team_id, iteration_id = excluded.iteration_id, column_states_json = excluded.column_states_json, import_column_id = excluded.import_column_id, push_state = excluded.push_state`,
+      `INSERT INTO project_integration_bindings (project_id, connection_id, external_project_id, external_project_name, team_id, team_name, iteration_id, column_states_json, import_column_id, push_state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(project_id) DO UPDATE SET connection_id = excluded.connection_id, external_project_id = excluded.external_project_id, external_project_name = excluded.external_project_name, team_id = excluded.team_id, team_name = excluded.team_name, iteration_id = excluded.iteration_id, column_states_json = excluded.column_states_json, import_column_id = excluded.import_column_id, push_state = excluded.push_state`,
       data.projectId,
       data.connectionId,
       data.externalProjectId,
+      data.externalProjectName,
       data.teamId,
+      data.teamName,
       data.iterationId,
       JSON.stringify(data.columnStates),
       data.importColumnId,

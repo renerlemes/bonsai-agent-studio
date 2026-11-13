@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   CapsuleButton,
+  ChevronIcon,
   CloseIcon,
   Empty,
   ErrorBanner,
@@ -702,7 +703,6 @@ function AzureImportDialog({
   const loadItems = (sprintId: string) => {
     itemsFor.current = sprintId;
     setIterationId(sprintId);
-    setItems([]);
     setSelected([]);
     setExpanded([]);
     setAssignee('');
@@ -710,15 +710,19 @@ function AzureImportDialog({
     setDetail(null);
     setItemsLoading(true);
     setLoadError(null);
-    return action.run(async () => {
-      try {
-        const next = await call('integrations.workItems', { connectionId, externalProjectId, teamId, iterationId: sprintId, limit: 100 });
+    void call('integrations.workItems', { connectionId, externalProjectId, teamId, iterationId: sprintId, limit: 100 })
+      .then((next) => {
         if (itemsFor.current !== sprintId) return;
         setItems(next);
-      } finally {
+      })
+      .catch((err: unknown) => {
+        if (itemsFor.current !== sprintId) return;
+        setItems([]);
+        setLoadError(errorMessage(err));
+      })
+      .finally(() => {
         if (itemsFor.current === sprintId) setItemsLoading(false);
-      }
-    });
+      });
   };
   const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   const toggleExpanded = (id: string) => setExpanded((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
@@ -769,7 +773,6 @@ function AzureImportDialog({
                   searchable
                   label="Sprint"
                   value={iterationId}
-                  disabled={itemsLoading}
                   options={sprints.map((sprint) => ({ id: sprint.id, label: sprint.name }))}
                   onChange={(next) => {
                     if (!next) {
@@ -788,41 +791,38 @@ function AzureImportDialog({
               </Field>
             )}
             {!sprintsLoading ? (
-              <div className="import-filters">
-                <Field label="Título">
-                  <input value={query} placeholder="Título" aria-label="Título" onChange={(event) => setQuery(event.target.value)} />
-                </Field>
-                <Field label="Usuário">
-                  <MenuSelect
-                    searchable
-                    label="Usuário"
-                    value={assignee}
-                    disabled={!iterationId || itemsLoading}
-                    loading={itemsLoading}
-                    options={people.map((name) => ({ id: name, label: name }))}
-                    onChange={setAssignee}
-                  />
-                </Field>
-                <div className="field">
-                  <span className="field-label">Status</span>
-                  <MenuSelect
-                    multiple
-                    label="Status"
-                    placeholder="Todos"
-                    value={status}
-                    disabled={!iterationId || itemsLoading}
-                    options={statuses.map((state) => ({ id: state, label: state }))}
-                    onChange={setStatus}
-                  />
+              <fieldset className="group-panel">
+                <legend>Filtros</legend>
+                <div className="import-filters">
+                  <Field label="Título">
+                    <input value={query} aria-label="Título" onChange={(event) => setQuery(event.target.value)} />
+                  </Field>
+                  <Field label="Usuário">
+                    <MenuSelect
+                      searchable
+                      label="Usuário"
+                      value={assignee}
+                      disabled={!iterationId || itemsLoading}
+                      loading={itemsLoading}
+                      options={people.map((name) => ({ id: name, label: name }))}
+                      onChange={setAssignee}
+                    />
+                  </Field>
+                  <Field label="Status">
+                    <MenuSelect
+                      multiple
+                      label="Status"
+                      placeholder="Todos"
+                      value={status}
+                      disabled={!iterationId || itemsLoading}
+                      options={statuses.map((state) => ({ id: state, label: state }))}
+                      onChange={setStatus}
+                    />
+                  </Field>
                 </div>
-              </div>
+              </fieldset>
             ) : null}
-            {itemsLoading ? (
-              <p className="muted" role="status">
-                Carregando tarefas…
-              </p>
-            ) : null}
-            {iterationId && !itemsLoading ? (
+            {iterationId ? (
               <div className="import-work-items">
                 <table className="table import-table">
                   <thead>
@@ -835,31 +835,40 @@ function AzureImportDialog({
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleStories.length === 0 && !action.error ? (
+                    {itemsLoading ? (
+                      <tr>
+                        <td className="muted import-loading" colSpan={5} role="status">
+                          Carregando tarefas…
+                        </td>
+                      </tr>
+                    ) : null}
+                    {!itemsLoading && visibleStories.length === 0 && !action.error ? (
                       <tr>
                         <td className="muted" colSpan={5}>
                           Nenhuma user story encontrada
                         </td>
                       </tr>
                     ) : null}
-                    {visibleStories.map((story) => {
-                      const tasks = tasksOf(story.externalId);
-                      const shown = tasks.filter((task) => matchesAssignee(task, assignee) && (matchesTitle(task, query) || matchesTitle(story, query)));
-                      const open = expanded.includes(story.externalId);
-                      return (
-                        <ImportStoryRows
-                          key={story.externalId}
-                          story={story}
-                          tasks={shown}
-                          expandable={tasks.length > 0}
-                          open={open}
-                          selected={selected}
-                          onToggle={toggle}
-                          onExpand={() => toggleExpanded(story.externalId)}
-                          onOpen={setDetail}
-                        />
-                      );
-                    })}
+                    {!itemsLoading
+                      ? visibleStories.map((story) => {
+                          const tasks = tasksOf(story.externalId);
+                          const shown = tasks.filter((task) => matchesAssignee(task, assignee) && (matchesTitle(task, query) || matchesTitle(story, query)));
+                          const open = expanded.includes(story.externalId);
+                          return (
+                            <ImportStoryRows
+                              key={story.externalId}
+                              story={story}
+                              tasks={shown}
+                              expandable={tasks.length > 0}
+                              open={open}
+                              selected={selected}
+                              onToggle={toggle}
+                              onExpand={() => toggleExpanded(story.externalId)}
+                              onOpen={setDetail}
+                            />
+                          );
+                        })
+                      : null}
                   </tbody>
                 </table>
               </div>
@@ -892,29 +901,40 @@ function AzureImportDialog({
         <div className="confirm-backdrop" onMouseDown={() => setDetail(null)}>
           <div className="form-dialog import-detail" role="dialog" aria-modal="true" aria-labelledby="import-detail-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="form-dialog-head">
-              <h2 id="import-detail-title">
-                {detail.key ? `${detail.key} ` : ''}
-                {detail.title}
-              </h2>
+              <div className="import-detail-title">
+                <div className="import-detail-heading">
+                  <h2 id="import-detail-title">{detail.title}</h2>
+                  {detail.url?.startsWith('https://') ? (
+                    <a className="import-detail-link" href={detail.url} target="_blank" rel="noreferrer" title="Abrir no Azure DevOps" aria-label="Abrir no Azure DevOps">
+                      <ExternalLinkIcon />
+                    </a>
+                  ) : null}
+                </div>
+                <p>#{detail.externalId}</p>
+              </div>
               <button type="button" className="confirm-close" aria-label="Fechar" onClick={() => setDetail(null)}>
                 <CloseIcon />
               </button>
             </div>
             <div className="form-dialog-body">
-              <p className="import-detail-text">{detail.description.trim() || 'Sem descrição.'}</p>
+              <p className="import-detail-text">{detail.description.trim()}</p>
             </div>
             <div className="form-dialog-actions">
-              {detail.url?.startsWith('https://') ? (
-                <a className="btn btn-secondary" href={detail.url} target="_blank" rel="noreferrer">
-                  Abrir no board
-                </a>
-              ) : null}
               <Button onClick={() => setDetail(null)}>Fechar</Button>
             </div>
           </div>
         </div>
       ) : null}
     </>
+  );
+}
+
+function ExternalLinkIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M6.2 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V9.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M9 3.5h3.5V7M12.5 3.5 7.2 8.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 

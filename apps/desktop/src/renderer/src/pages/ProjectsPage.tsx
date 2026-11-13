@@ -56,10 +56,16 @@ function ProjectDetail({ project }: { project: Project }) {
       return;
     }
     const resolvedDescription = next.description ?? description;
+    if (next.groupId !== undefined && !next.groupId) return;
     const resolvedGroup = next.groupId === undefined ? groupId || null : next.groupId;
     if (resolvedName === project.name && resolvedDescription === project.description && resolvedGroup === project.groupId) return;
     void action.run(async () => {
-      await call('projects.update', { id: project.id, name: resolvedName, description: resolvedDescription, groupId: resolvedGroup });
+      await call('projects.update', {
+        id: project.id,
+        name: resolvedName,
+        description: resolvedDescription,
+        ...(resolvedGroup ? { groupId: resolvedGroup } : {}),
+      });
       await reloadProjects();
     });
   };
@@ -69,8 +75,13 @@ function ProjectDetail({ project }: { project: Project }) {
       <ErrorBanner message={action.error} onClose={action.clear} />
       <section className="settings-sheet">
         <div className="settings-row about-key-row">
-          <span className="settings-row-label">Nome</span>
-          <input value={name} maxLength={200} aria-label="Nome" data-testid="project-settings" onChange={(e) => setName(e.target.value)} onBlur={() => save({ name })} />
+          <span className="settings-row-label">
+            Nome
+            <span className="field-required" title="Obrigatório">
+              *<span className="field-required-text"> obrigatório</span>
+            </span>
+          </span>
+          <input value={name} maxLength={200} aria-label="Nome" aria-required="true" data-testid="project-settings" onChange={(e) => setName(e.target.value)} onBlur={() => save({ name })} />
         </div>
         <div className="settings-row about-key-row">
           <span className="settings-row-label">Descrição</span>
@@ -78,17 +89,23 @@ function ProjectDetail({ project }: { project: Project }) {
         </div>
         <div className="settings-row">
           <div>
-            <span className="settings-row-label">Grupo</span>
+            <span className="settings-row-label">
+              Grupo
+              <span className="field-required" title="Obrigatório">
+                *<span className="field-required-text"> obrigatório</span>
+              </span>
+            </span>
             <p className="about-note">Define o grupo de projetos que este projeto pertence</p>
           </div>
           <MenuSelect
             label="Grupo"
             value={groupId}
-            placeholder="— sem grupo —"
-            options={groups.length === 0 ? [] : [{ id: '', label: '— sem grupo —' }, ...groups.map((group) => ({ id: group.id, label: group.name }))]}
+            clearable={false}
+            options={groups.map((group) => ({ id: group.id, label: group.name }))}
             onChange={(next) => {
+              if (!next) return;
               setGroupId(next);
-              save({ groupId: next || null });
+              save({ groupId: next });
             }}
           />
         </div>

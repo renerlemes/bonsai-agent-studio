@@ -1590,6 +1590,9 @@ a.board-card-key:hover {
   right: 0;
   top: calc(100% + 6px);
 }
+.add-capsule .workspace-corner-label {
+  color: #2c333a;
+}
 .workspace-corner-label {
   color: #6e7781;
   font-size: 12px;
@@ -1614,6 +1617,9 @@ a.board-card-key:hover {
   padding: 7px 8px;
   text-align: left;
   width: 100%;
+}
+.workspace-corner-menu button.is-grouped {
+  padding-left: 16px;
 }
 .workspace-corner-menu button svg {
   flex: none;
@@ -2711,6 +2717,10 @@ a.board-card-key:hover {
 .integration-table .task-row {
   grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.3fr) minmax(140px, 0.9fr) 148px;
 }
+.integration-table.is-project .task-table-head,
+.integration-table.is-project .task-row {
+  grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.3fr) 104px;
+}
 .integration-state {
   cursor: default;
 }
@@ -2830,8 +2840,19 @@ a.board-card-key:hover {
 }
 .confirm-body {
   color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin: 0;
   padding: 16px;
+}
+.confirm-body p {
+  margin: 0;
+}
+.confirm-projects {
+  list-style: disc;
+  margin: 0;
+  padding-left: 18px;
 }
 .confirm-actions {
   border-top: 1px solid var(--border);
@@ -2905,6 +2926,18 @@ a.board-card-key:hover {
 .form-dialog-head h2 {
   font-size: 14px;
   font-weight: 650;
+  margin: 0;
+}
+.form-dialog-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.form-dialog-title p {
+  color: var(--text-muted);
+  font-size: 12px;
   margin: 0;
 }
 .form-dialog-body {
@@ -3179,6 +3212,31 @@ a.board-card-key:hover {
 .import-table .col-tools {
   width: 64px;
 }
+.table.import-table td.import-loading {
+  padding: 24px 8px;
+  text-align: center;
+}
+.crash-screen {
+  align-items: center;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  inset: 0;
+  justify-content: center;
+  padding: 24px;
+  position: fixed;
+  text-align: center;
+}
+.crash-screen pre {
+  color: var(--muted);
+  font-size: 12px;
+  max-height: 40vh;
+  max-width: min(720px, 100%);
+  overflow: auto;
+  white-space: pre-wrap;
+}
 .import-table .col-id {
   white-space: nowrap;
   width: 72px;
@@ -3189,6 +3247,20 @@ a.board-card-key:hover {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   position: relative;
   z-index: 2;
+}
+.group-panel {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  margin: 0;
+  min-width: 0;
+  padding: 12px 10px 10px;
+}
+.group-panel legend {
+  background: var(--bg-elev);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 6px;
 }
 .status-multi {
   position: relative;
@@ -3211,12 +3283,20 @@ a.board-card-key:hover {
   cursor: not-allowed;
   opacity: 0.6;
 }
+[data-theme='light'] .status-multi-control {
+  background: var(--bg-elev);
+}
+[data-theme='light'] .status-multi.is-disabled .status-multi-control {
+  background: var(--bg-elev-2);
+}
 .status-multi-control > svg {
   color: var(--muted);
+  height: 14px;
   position: absolute;
   right: 8px;
   top: 50%;
   transform: translateY(-50%);
+  width: 14px;
 }
 .label-input {
   align-items: center;
@@ -3293,6 +3373,9 @@ a.board-card-key:hover {
 .import-table .col-status {
   width: 120px;
 }
+.import-table tr.child .import-title {
+  padding-left: 16px;
+}
 .import-tools {
   align-items: center;
   display: inline-flex;
@@ -3307,8 +3390,14 @@ a.board-card-key:hover {
   height: 22px;
   padding: 0;
 }
+.import-expand svg {
+  display: block;
+  margin: 0 auto;
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
 .import-expand[aria-expanded='true'] svg {
-  transform: rotate(90deg);
+  transform: none;
 }
 .import-title {
   background: transparent;
@@ -3326,6 +3415,36 @@ a.board-card-key:hover {
 }
 .import-detail {
   width: min(480px, 100%);
+}
+.import-detail-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.import-detail-heading {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.import-detail-title h2 {
+  min-width: 0;
+}
+.import-detail-title p {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}
+.import-detail-link {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  flex: none;
+}
+.import-detail-link:hover {
+  color: var(--text);
 }
 .import-detail-text {
   margin: 0;
@@ -4027,10 +4146,6 @@ a.board-card-key:hover {
   gap: 16px;
   justify-content: space-between;
   margin-bottom: 12px;
-}
-.integration-push-row {
-  margin-bottom: 0;
-  margin-top: 12px;
 }
 .cm-toggle-row strong {
   display: block;

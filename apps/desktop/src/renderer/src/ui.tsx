@@ -23,6 +23,10 @@ type MenuSelectBase = {
   className?: string;
   testId?: string;
   searchable?: boolean;
+  /** Quando falso, o valor escolhido não pode ser apagado. */
+  clearable?: boolean;
+  /** Disparado ao abrir a lista, antes das opções precisarem estar carregadas. */
+  onOpen?: () => void;
 };
 
 type MenuSelectSingle = MenuSelectBase & {
@@ -39,7 +43,7 @@ type MenuSelectMany = MenuSelectBase & {
 
 /** Lista no visual do menu de configurações. Busca, vários valores e ícone ficam nas telas que já usam isso. */
 export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
-  const { label, options, disabled = false, loading = false, className, testId, searchable = false } = props;
+  const { label, options, disabled = false, loading = false, className, testId, searchable = false, clearable = true, onOpen } = props;
   const multiple = props.multiple === true;
   const placeholder = props.placeholder ?? (multiple ? 'Todos' : '');
   const blocked = disabled || loading;
@@ -49,6 +53,7 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
   const [box, setBox] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
+  const ignoreOpen = useRef(false);
   const singleValue = multiple ? '' : props.value;
   const manyValue = multiple ? props.value : [];
   const selected = multiple ? undefined : options.find((option) => option.id === singleValue);
@@ -116,7 +121,11 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
     props.onChange(next);
     setOpen(false);
   };
-  const canClear = !blocked && (multiple ? manyValue.length > 0 : Boolean(selected && selected.id !== ''));
+  const openList = () => {
+    if (!open) onOpen?.();
+    setOpen(true);
+  };
+  const canClear = clearable && !blocked && (multiple ? manyValue.length > 0 : Boolean(selected && selected.id !== ''));
   const clearValue = () => {
     setOpen(false);
     setEditing(false);
@@ -213,15 +222,30 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
           disabled={blocked}
           value={loading ? '' : query}
           placeholder={loading ? LOADING_OPTION : emptyLabel}
+          onMouseDown={(event) => {
+            if (!open) return;
+            event.preventDefault();
+            ignoreOpen.current = true;
+            setOpen(false);
+            setEditing(false);
+          }}
+          onClick={() => {
+            if (ignoreOpen.current) {
+              ignoreOpen.current = false;
+              return;
+            }
+            openList();
+          }}
           onFocus={(event) => {
-            setOpen(true);
+            if (ignoreOpen.current) return;
+            openList();
             setEditing(false);
             event.currentTarget.select();
           }}
           onChange={(event) => {
             setQuery(event.target.value);
             setEditing(true);
-            setOpen(true);
+            openList();
             if (!event.target.value.trim() && !props.multiple) props.onChange('');
           }}
           onKeyDown={(event) => {
@@ -268,7 +292,9 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
           data-testid={testId}
           tabIndex={blocked ? -1 : 0}
           onClick={() => {
-            if (!blocked) setOpen((current) => !current);
+            if (blocked) return;
+            if (open) setOpen(false);
+            else openList();
           }}
           onKeyDown={(event) => {
             if (blocked) return;
@@ -315,7 +341,7 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
         aria-expanded={open}
         data-testid={testId}
         disabled={blocked}
-        onClick={() => (open ? setOpen(false) : setOpen(true))}
+        onClick={() => (open ? setOpen(false) : openList())}
       >
         <span className="menu-select-value">
           {selected?.icon ? <span className="menu-select-mark">{selected.icon}</span> : null}
@@ -410,7 +436,7 @@ export function CloseIcon() {
 
 export function ChevronIcon() {
   return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
       <path d="M4.2 6.2 8 10l3.8-3.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -447,7 +473,7 @@ export function AddCapsule({
   disabled?: boolean;
   onClick(): void;
   label?: string;
-  importItems?: { id: string; label: string; title?: string }[];
+  importItems?: { id: string; label: string; title?: string; group?: string }[];
   importLabel?: string;
   onImport?(id: string): void;
 }) {
@@ -494,21 +520,32 @@ export function AddCapsule({
                   </button>
                 </li>
               ) : (
-                importItems.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      title={item.title}
-                      onClick={() => {
-                        setOpen(false);
-                        onImport?.(item.id);
-                      }}
-                    >
-                      <span>{item.label}</span>
-                    </button>
-                  </li>
-                ))
+                importItems.map((item, index) => {
+                  const group = item.group && item.group !== importItems[index - 1]?.group ? item.group : null;
+                  return (
+                    <Fragment key={item.id}>
+                      {group ? (
+                        <li className="workspace-corner-label" role="presentation">
+                          {group}
+                        </li>
+                      ) : null}
+                      <li>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={item.group ? 'is-grouped' : undefined}
+                          title={item.title}
+                          onClick={() => {
+                            setOpen(false);
+                            onImport?.(item.id);
+                          }}
+                        >
+                          <span>{item.label}</span>
+                        </button>
+                      </li>
+                    </Fragment>
+                  );
+                })
               )}
             </ul>
           ) : null}
@@ -523,7 +560,7 @@ export function AddCapsule({
 
 export function Field({ label, hint, required = false, children }: { label: string; hint?: ReactNode; required?: boolean; children: ReactNode }) {
   return (
-    <label className="field">
+    <div className="field">
       <span className="field-label">
         {label}
         {required ? (
@@ -534,7 +571,7 @@ export function Field({ label, hint, required = false, children }: { label: stri
       </span>
       {children}
       {hint ? <span className="field-hint">{hint}</span> : null}
-    </label>
+    </div>
   );
 }
 
@@ -733,8 +770,14 @@ export function Tabs<T extends string>({ value, options, onChange }: { value: T;
 interface ConfirmRequest {
   title: string;
   message: string;
+  items?: string[];
   confirmLabel: string;
   resolve(ok: boolean): void;
+}
+
+/** Nomes únicos, em ordem, para a lista do modal. Vazio quando nenhum projeto usa o recurso. */
+export function projectNames(names: readonly string[]): string[] {
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
 const CONFIRM_SLOT = '__agentStudioConfirm';
@@ -749,11 +792,12 @@ function confirmSlot(): { current: ConfirmFn | null } {
 }
 
 /** Diálogo de confirmação das ações de excluir. */
-export function confirmAction(message: string, options?: { title?: string; confirmLabel?: string }): Promise<boolean> {
+export function confirmAction(message: string, options?: { title?: string; confirmLabel?: string; items?: string[] }): Promise<boolean> {
   return new Promise((resolve) => {
     const request: ConfirmRequest = {
       title: options?.title ?? 'Excluir',
       message,
+      items: options?.items && options.items.length > 0 ? options.items : undefined,
       confirmLabel: options?.confirmLabel ?? 'Excluir',
       resolve,
     };
@@ -819,7 +863,16 @@ export function ConfirmDialogHost() {
             <CloseIcon />
           </button>
         </div>
-        <p className="confirm-body">{request.message}</p>
+        <div className="confirm-body">
+          <p>{request.message}</p>
+          {request.items ? (
+            <ul className="confirm-projects">
+              {request.items.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
         <div className="confirm-actions">
           <Button onClick={() => close(false)}>Cancelar</Button>
           <button type="button" className="about-action danger" autoFocus data-testid="confirm-accept" onClick={() => close(true)}>

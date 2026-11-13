@@ -542,6 +542,21 @@ ALTER TABLE mcp_servers ADD COLUMN oauth_client_id TEXT NOT NULL DEFAULT '';
 `,
   },
   {
+    version: 28,
+    name: 'integration_binding_names',
+    sql: `
+ALTER TABLE project_integration_bindings ADD COLUMN external_project_name TEXT;
+ALTER TABLE project_integration_bindings ADD COLUMN team_name TEXT;
+UPDATE project_integration_bindings
+SET external_project_name = (
+  SELECT name FROM external_projects
+  WHERE external_projects.connection_id = project_integration_bindings.connection_id
+    AND external_projects.external_id = project_integration_bindings.external_project_id
+)
+WHERE external_project_name IS NULL;
+`,
+  },
+  {
     version: 27,
     name: 'project_integration_links',
     sql: `

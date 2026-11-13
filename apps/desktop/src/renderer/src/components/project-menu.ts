@@ -17,6 +17,6 @@ export function projectMoveTargets(groups: readonly NamedGroup[], currentGroupId
   return groups.filter((group) => group.id !== currentGroupId).sort(byName);
 }
 
-export function projectMenuHasMove(currentGroupId: string | null, destinations: readonly NamedGroup[]): boolean {
-  return destinations.length > 0 || currentGroupId != null;
+export function projectMenuHasMove(destinations: readonly NamedGroup[]): boolean {
+  return destinations.length > 0;
 }

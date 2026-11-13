@@ -3,7 +3,7 @@ import type { SaveSkillInput, SkillDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Button, ErrorBanner, ExportIcon, Field, ImportIcon, Loading, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
+import { Button, ErrorBanner, ExportIcon, Field, ImportIcon, Loading, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile, projectNames } from '../ui';
 
 const toInput = (s: SkillDefinition): SaveSkillInput => ({
   id: s.id,
@@ -37,7 +37,7 @@ function exportSkill(skill: SkillDefinition) {
 }
 
 export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnly?: boolean; embedded?: boolean }) {
-  const { currentProject } = useApp();
+  const { currentProject, projects } = useApp();
   const skills = useAsync(() => call('skills.list', globalOnly || !currentProject ? {} : { projectId: currentProject.id }), [globalOnly, currentProject?.id]);
   const action = useAction();
   const [draft, setDraft] = useState<SaveSkillInput | null>(null);
@@ -62,13 +62,35 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
       skills.reload();
     });
 
+  const projectsUsing = async (skill: SkillDefinition): Promise<string[]> => {
+    const ids = new Set<string>();
+    for (const item of skills.data ?? []) {
+      if (item.scope === 'project' && item.projectId && item.name === skill.name) ids.add(item.projectId);
+    }
+    const agents = await call('agents.list', {});
+    for (const agent of agents) {
+      if (agent.projectId && agent.skillIds.includes(skill.id)) ids.add(agent.projectId);
+    }
+    return projects.filter((project) => ids.has(project.id)).map((project) => project.name);
+  };
+
   const removeSkill = (skill: SkillDefinition) => {
     void (async () => {
+      let used: string[] = [];
+      if (skill.scope === 'global') {
+        try {
+          used = projectNames(await projectsUsing(skill));
+        } catch {
+          used = [];
+        }
+      }
       const ok = await confirmAction(
         skill.scope === 'global'
-          ? `A skill “${skill.name}” será excluída das configurações do aplicativo, dos projetos e dos agentes que a usam.`
+          ? used.length > 0
+            ? `A skill “${skill.name}” será excluída das configurações do aplicativo e também dos projetos onde ela é utilizada:`
+            : `A skill “${skill.name}” será excluída das configurações do aplicativo.`
           : `A skill “${skill.name}” será excluída deste projeto e removida dos agentes que a usam.`,
-        { title: 'Excluir skill' },
+        { title: 'Excluir skill', items: used },
       );
       if (!ok) return;
       await action.run(async () => {

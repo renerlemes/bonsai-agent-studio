@@ -18,7 +18,6 @@ const byName = (a: { name: string }, b: { name: string }): number => a.name.loca
 
 /** O quadro também arrasta com text/plain. Este tipo evita soltar uma tarefa em um grupo. */
 const PROJECT_DRAG = 'application/x-agent-studio-project';
-const UNGROUPED_DROP = '__ungrouped__';
 
 interface DraggedProject {
   id: string;
@@ -186,7 +185,7 @@ export function ProjectTree() {
 
   const moveProject = (projectId: string, groupId: string | null) => {
     const project = projects.find((item) => item.id === projectId);
-    if (!project || (project.groupId ?? null) === groupId) return;
+    if (!groupId || !project || project.groupId === groupId) return;
     void action.run(async () => {
       await call('projects.update', { id: project.id, groupId });
       if (groupId) setCollapsed((current) => ({ ...current, [groupId]: false }));
@@ -286,7 +285,7 @@ export function ProjectTree() {
         );
       })}
       {filtered.ungrouped.length > 0 ? (
-        <section className={`tree-group ${dropTarget === UNGROUPED_DROP ? 'drop-target' : ''}`} {...groupDropHandlers(null, UNGROUPED_DROP, draggingRef, setDropTarget, moveProject)}>
+        <section className="tree-group">
           <div className="tree-row">
             <div className="tree-label muted">
               <span className="tree-chevron" />
@@ -532,7 +531,7 @@ function ProjectNodes({
         const dragging = draggingId === project.id;
         const activities = projectActivity.get(project.id) ?? [];
         const destinations = projectMoveTargets(groups, project.groupId);
-        const showMove = projectMenuHasMove(project.groupId, destinations);
+        const showMove = projectMenuHasMove(destinations);
         const items: MenuEntry[] = [];
         for (const action of PROJECT_MENU_ACTIONS) {
           if (action.id === 'delete') items.push({ kind: 'separator', id: 'delete-sep' });
@@ -562,18 +561,6 @@ function ProjectNodes({
               icon: <IconFolder />,
               onSelect: () => onMoveProject(project, destination.id),
             });
-          }
-          if (project.groupId) {
-            items.push(
-              { kind: 'separator', id: 'ungroup-sep' },
-              {
-                kind: 'action',
-                id: 'ungroup',
-                label: 'Remover do grupo',
-                icon: <IconFolderMinus />,
-                onSelect: () => onMoveProject(project, null),
-              },
-            );
           }
         }
         return (
@@ -925,15 +912,6 @@ function IconTrash() {
       <path d="M6.2 4.2V3.15a.65.65 0 0 1 .65-.65h2.3a.65.65 0 0 1 .65.65V4.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
       <path d="M4.35 4.25 5 12.55h6l.65-8.3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
       <path d="M6.7 6.55v3.7M9.3 6.55v3.7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function IconFolderMinus() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.15 4.15h3.7l1.15 1.3h6.85v6.2a.75.75 0 0 1-.75.75H2.9a.75.75 0 0 1-.75-.75Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M6.05 8.65h3.9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   );
 }

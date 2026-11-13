@@ -4,7 +4,7 @@ import { call } from '../api';
 import { listedAssistants } from '../listed-assistants';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, ErrorBanner, ExportIcon, Field, ImportIcon, InfoBanner, Loading, MenuSelect, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
+import { Badge, Button, ErrorBanner, ExportIcon, Field, ImportIcon, InfoBanner, Loading, MenuSelect, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile, projectNames } from '../ui';
 
 const PERMISSION_LABEL: Record<PermissionMode, string> = {
   read_only: 'Somente leitura',
@@ -124,7 +124,7 @@ async function ensureImportedSkill(skill: AgentFileSkill, projectId: string | nu
 }
 
 export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnly?: boolean; embedded?: boolean }) {
-  const { currentProject } = useApp();
+  const { currentProject, projects } = useApp();
   const agents = useAsync(() => call('agents.list', {}), []);
   const assistants = useAsync(() => call('adapters.status', {}), []);
   const settings = useAsync(() => call('settings.get', {}), []);
@@ -162,13 +162,40 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
       agents.reload();
     });
 
+  const projectsUsing = async (agent: AgentDefinition): Promise<string[]> => {
+    const ids = new Set<string>();
+    for (const item of agents.data ?? []) {
+      if (item.projectId && item.name === agent.name) ids.add(item.projectId);
+    }
+    const [workflows, tasks] = await Promise.all([call('workflows.list', {}), call('tasks.list', {})]);
+    for (const workflow of workflows) {
+      if (!workflow.projectId) continue;
+      const used = workflow.graph.nodes.some((node) => node.type === 'agent' && node.config.agentId === agent.id);
+      if (used) ids.add(workflow.projectId);
+    }
+    for (const task of tasks) {
+      if (task.projectId && task.agentId === agent.id) ids.add(task.projectId);
+    }
+    return projects.filter((project) => ids.has(project.id)).map((project) => project.name);
+  };
+
   const removeAgent = (agent: AgentDefinition) => {
     void (async () => {
+      let used: string[] = [];
+      if (agent.projectId === null) {
+        try {
+          used = projectNames(await projectsUsing(agent));
+        } catch {
+          used = [];
+        }
+      }
       const ok = await confirmAction(
         agent.projectId
           ? `O agente “${agent.name}” será excluído deste projeto.`
-          : `O agente “${agent.name}” será excluído das configurações do aplicativo e dos projetos. Workflows que o usam ficarão inválidos.`,
-        { title: 'Excluir agente' },
+          : used.length > 0
+            ? `O agente “${agent.name}” será excluído das configurações do aplicativo e também dos projetos onde ele é utilizado:`
+            : `O agente “${agent.name}” será excluído das configurações do aplicativo.`,
+        { title: 'Excluir agente', items: used },
       );
       if (!ok) return;
       await action.run(async () => {

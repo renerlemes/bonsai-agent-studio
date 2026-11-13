@@ -3,7 +3,7 @@ import { MCP_OAUTH_REDIRECT_URI, SaveMcpInputSchema, type McpAuth, type McpServe
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Button, Empty, ErrorBanner, ExportIcon, Field, ImportIcon, Loading, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
+import { Button, Empty, ErrorBanner, ExportIcon, Field, ImportIcon, Loading, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile, projectNames } from '../ui';
 
 const INVALID_MCP_JSON = 'O JSON não é válido.';
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -189,7 +189,7 @@ function destination(server: McpServer): string {
 }
 
 export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?: boolean; embedded?: boolean }) {
-  const { currentProject } = useApp();
+  const { currentProject, projects } = useApp();
   const servers = useAsync(() => call('mcps.list', globalOnly || !currentProject ? {} : { projectId: currentProject.id }), [globalOnly, currentProject?.id]);
   const action = useAction();
   const [draft, setDraft] = useState<McpDraft | null>(null);
@@ -208,13 +208,24 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
       servers.reload();
     });
 
+  const projectsUsing = (server: McpServer): string[] => {
+    const ids = new Set<string>();
+    for (const item of servers.data ?? []) {
+      if (item.scope === 'project' && item.projectId && item.name === server.name) ids.add(item.projectId);
+    }
+    return projects.filter((project) => ids.has(project.id)).map((project) => project.name);
+  };
+
   const removeServer = (server: McpServer) => {
     void (async () => {
+      const used = server.scope === 'global' ? projectNames(projectsUsing(server)) : [];
       const ok = await confirmAction(
         server.scope === 'global'
-          ? `O servidor MCP “${server.name}” será excluído das configurações do aplicativo e dos projetos.`
+          ? used.length > 0
+            ? `O servidor MCP “${server.name}” será excluído das configurações do aplicativo e também dos projetos onde ele é utilizado:`
+            : `O servidor MCP “${server.name}” será excluído das configurações do aplicativo.`
           : `O servidor MCP “${server.name}” será excluído deste projeto.`,
-        { title: 'Excluir MCP' },
+        { title: 'Excluir MCP', items: used },
       );
       if (!ok) return;
       await action.run(async () => {
