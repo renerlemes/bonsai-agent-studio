@@ -79,7 +79,6 @@ export const AgentPermissionPolicySchema = z.object({
   mode: PermissionModeSchema.default('read_only'),
   /** Comandos/ferramentas que sempre exigem aprovação humana antes da execução. */
   requireApprovalForSensitive: z.boolean().default(true),
-  allowNetwork: z.boolean().default(false),
 });
 export type AgentPermissionPolicy = z.infer<typeof AgentPermissionPolicySchema>;
 
@@ -88,14 +87,10 @@ export const AgentDefinitionSchema = z.object({
   name: z.string().min(1).max(120),
   role: z.string().max(200).default(''),
   instructions: z.string().max(200_000).default(''),
-  /** Provedor do modelo (ex.: openai, anthropic, google). Informativo; quem executa é o adapter. */
-  provider: z.string().max(60).default(''),
   model: z.string().max(120).default(''),
   /** Identificador do adapter de execução (ex.: codex-cli, claude-code). */
   adapterId: z.string().min(1).max(60),
   skillIds: z.array(IdSchema).default([]),
-  mcpIds: z.array(IdSchema).default([]),
-  toolIds: z.array(z.string().min(1).max(80)).default([]),
   limits: AgentLimitsSchema,
   permissions: AgentPermissionPolicySchema,
   projectId: IdSchema.nullable().default(null),
@@ -361,11 +356,6 @@ export const BoardColumnSchema = z.object({
    * Não muda quando a coluna é renomeada. Nulo nas colunas criadas pelo usuário.
    */
   statusKey: z.string().max(80).nullable().default(null),
-  startAgent: z.boolean().default(false),
-  agentId: IdSchema.nullable().default(null),
-  /** Vazio = modelo gravado no agente. */
-  model: z.string().max(120).default(''),
-  permissionMode: ColumnPermissionModeSchema.default('auto'),
   handoffContext: z.boolean().default(false),
   /** Ao entrar nesta coluna, esconde o indicador da execução anterior. */
   clearStatus: z.boolean().default(false),
@@ -379,10 +369,6 @@ export const UpdateBoardColumnInputSchema = z.object({
   description: z.string().trim().max(500).default(''),
   icon: ColumnIconSchema,
   color: HexColorSchema,
-  startAgent: z.boolean().default(false),
-  agentId: IdSchema.nullable().default(null),
-  model: z.string().trim().max(120).default(''),
-  permissionMode: ColumnPermissionModeSchema.default('auto'),
   handoffContext: z.boolean().default(false),
   clearStatus: z.boolean().default(false),
   automations: z.array(ColumnAutomationSchema).max(8).default([]),

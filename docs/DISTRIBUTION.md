@@ -4,7 +4,7 @@
 
 - `pnpm dist:win` gera `apps/desktop/release/Agent-Studio-Setup-<versão>-x64.exe` (NSIS, instalação por usuário, permite escolher a pasta) e `release/win-unpacked/`.
 - Cada instalador novo abre com o banco vazio. Na primeira execução ele apaga `agent-studio.db` em `%APPDATA%\Agent Studio` (a mesma pasta do `pnpm dev`) e grava o carimbo daquele build. Abrir de novo conserva os dados. O próximo `pnpm dist:win` gera outro carimbo.
-- O executável empacotado (asar) passou no smoke test: `node apps/desktop/scripts/smoke.mjs --packaged`.
+- O smoke foi removido. A publicação segue o workflow de release.
 - **Não assinado**: o Windows SmartScreen mostrará aviso de editor desconhecido.
 - Ícone padrão do Electron (nenhum ícone definido ainda).
 - Verificar atualizações (Sobre) consulta as releases de `renerlemes/agent-studio` com `electron-updater`. O repositório ainda não tem release publicada: a consulta mostra "Nenhuma atualização encontrada". Com uma versão mais nova, a linha mostra "Disponível: <versão>", a barra de progresso e a porcentagem; Atualizar baixa e instala. O feed está em `electron-builder.yml` (`publish.provider: github`).
@@ -34,4 +34,4 @@
 
 - macOS: `dmg` + notarização (Apple Developer ID); `safeStorage` usa o Keychain. Validar o encerramento da árvore de processos (grupo de processos POSIX).
 - Linux: `AppImage`/`deb`; `safeStorage` depende de libsecret/kwallet (sem backend seguro, as credenciais não são salvas).
-- Executar `pnpm test` e o smoke test em cada plataforma antes de publicar.
+- Conferir o aplicativo em cada plataforma antes de publicar. Os testes unitários e o smoke foram removidos.

@@ -78,6 +78,12 @@ export class SkillsRepository {
   }
 
   delete(id: string): boolean {
+    const current = this.find(id);
+    if (!current) return false;
+    if (current.scope === 'global') {
+      const copies = this.sql.all<{ id: string }>("SELECT id FROM skill_definitions WHERE scope = 'project' AND name = ?", current.name);
+      for (const copy of copies) this.delete(copy.id);
+    }
     return this.sql.run('DELETE FROM skill_definitions WHERE id = ?', id).changes > 0;
   }
 }

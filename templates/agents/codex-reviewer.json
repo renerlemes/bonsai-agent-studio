@@ -1,13 +1,23 @@
 {
   "kind": "agent-studio/agent",
-  "name": "Revisor (Codex, somente leitura)",
-  "role": "Revisa alterações sem modificar arquivos",
-  "instructions": "Revise as alterações não commitadas do repositório (git diff). Aponte problemas concretos e riscos. Não modifique arquivos.",
-  "provider": "openai",
-  "model": "",
-  "adapterId": "codex-cli",
-  "toolIds": ["fs.read", "git.diff"],
-  "limits": { "timeoutMs": 900000, "maxRetries": 0, "maxOutputBytes": 20971520 },
-  "permissions": { "mode": "read_only", "requireApprovalForSensitive": true, "allowNetwork": false },
-  "skills": ["code-review"]
+  "schemaVersion": 2,
+  "agents": [
+    {
+      "name": "Revisor (Codex, somente leitura)",
+      "role": "Revisa alterações sem modificar arquivos",
+      "instructions": "Revise as alterações não commitadas do repositório (git diff). Aponte problemas concretos e riscos. Não modifique arquivos.",
+      "model": "",
+      "adapterId": "codex-cli",
+      "limits": { "timeoutMs": 900000, "maxRetries": 0, "maxOutputBytes": 20971520 },
+      "permissions": { "mode": "read_only", "requireApprovalForSensitive": true },
+      "skillNames": ["Revisão de código"]
+    }
+  ],
+  "skills": [
+    {
+      "name": "Revisão de código",
+      "description": "Checklist de revisão aplicado antes de concluir uma alteração.",
+      "contentMd": "# Revisão de código\n\nAntes de concluir, revise suas alterações:\n\n- As mudanças atendem aos critérios de aceite da tarefa?\n- Há testes cobrindo o comportamento alterado?\n- Nenhum segredo, token ou dado pessoal foi adicionado.\n- Não foram feitas alterações fora do escopo da tarefa.\n- Resuma no final: arquivos alterados, motivo e como validar.\n"
+    }
+  ]
 }

@@ -243,7 +243,7 @@ export function ProjectTree() {
       </label>
       <ErrorBanner message={action.error} onClose={action.clear} />
       {groups.length === 0 && projects.length === 0 ? <Empty title="Nenhum projeto">Crie um grupo e, dentro dele, adicione a pasta de cada projeto.</Empty> : null}
-      {searching && visibleGroups.length === 0 && filtered.ungrouped.length === 0 ? <div className="tree-empty">Nenhum projeto encontrado.</div> : null}
+      {searching && visibleGroups.length === 0 && filtered.ungrouped.length === 0 ? <div className="tree-empty">Nenhum projeto encontrado</div> : null}
       {visibleGroups.map(({ group, projects: children }) => {
         const inGroup = naming?.groupId === group.id ? naming : null;
         const listed = inGroup && !children.some((p) => p.id === inGroup.id) ? [...children, inGroup] : children;
@@ -824,7 +824,7 @@ function KebabMenu({ label, open, busy, items, className, onOpen, onClose }: { l
       </button>
       {open
         ? createPortal(
-            <ul ref={panelRef} className="tree-dropdown" role="menu" style={{ top: box?.top ?? 0, left: box?.left ?? 0, visibility: box ? 'visible' : 'hidden' }}>
+            <ul ref={panelRef} className="workspace-corner-menu tree-dropdown" role="menu" style={{ top: box?.top ?? 0, left: box?.left ?? 0, visibility: box ? 'visible' : 'hidden' }}>
               {items.map((item) => {
                 if (item.kind === 'separator') return <li key={item.id} className="tree-dropdown-sep" role="separator" />;
                 if (item.kind === 'label') {

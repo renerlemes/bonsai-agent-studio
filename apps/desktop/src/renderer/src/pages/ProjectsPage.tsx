@@ -3,7 +3,7 @@ import type { Project } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, Empty, EmptySelectOption, ErrorBanner, InfoBanner, Loading, PageHeader, confirmAction, formatDate } from '../ui';
+import { Badge, Button, Empty, ErrorBanner, InfoBanner, Loading, MenuSelect, PageHeader, confirmAction, formatDate } from '../ui';
 import { DiffView } from '../components/DiffView';
 import { RunsPage } from './RunsPage';
 
@@ -81,22 +81,16 @@ function ProjectDetail({ project }: { project: Project }) {
             <span className="settings-row-label">Grupo</span>
             <p className="about-note">Define o grupo de projetos que este projeto pertence</p>
           </div>
-          <select
+          <MenuSelect
+            label="Grupo"
             value={groupId}
-            aria-label="Grupo"
-            onChange={(e) => {
-              const next = e.target.value;
+            placeholder="— sem grupo —"
+            options={groups.length === 0 ? [] : [{ id: '', label: '— sem grupo —' }, ...groups.map((group) => ({ id: group.id, label: group.name }))]}
+            onChange={(next) => {
               setGroupId(next);
               save({ groupId: next || null });
-            }}>
-            <EmptySelectOption empty={groups.length === 0} />
-            {groups.length > 0 ? <option value="">— sem grupo —</option> : null}
-            {groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </select>
+            }}
+          />
         </div>
       </section>
     </>

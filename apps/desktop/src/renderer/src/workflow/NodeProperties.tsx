@@ -1,5 +1,5 @@
 import type { AgentDefinition, ConditionOperator } from '@agent-studio/contracts';
-import { EmptySelectOption, Field, InfoBanner } from '../ui';
+import { Field, InfoBanner, MenuSelect } from '../ui';
 import { NODE_META, type StudioNode } from './graph';
 
 const OPERATORS: { id: ConditionOperator; label: string }[] = [
@@ -65,15 +65,12 @@ export function NodeProperties({ node, agents, onChange }: Props) {
       {nodeType === 'agent' ? (
         <>
           <Field label="Agente" required>
-            <select className="wf-agent-select" value={agents.some((agent) => agent.id === str(c.agentId)) ? str(c.agentId) : ''} onChange={(e) => set({ agentId: e.target.value })}>
-              <EmptySelectOption empty={agents.length === 0} />
-              {agents.length > 0 ? <option value=""></option> : null}
-              {agents.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.name}
-                </option>
-              ))}
-            </select>
+            <MenuSelect
+              label="Agente"
+              value={agents.some((agent) => agent.id === str(c.agentId)) ? str(c.agentId) : ''}
+              options={agents.map((agent) => ({ id: agent.id, label: agent.name }))}
+              onChange={(agentId) => set({ agentId })}
+            />
           </Field>
           {agents.length === 0 ? <InfoBanner tone="warn">Nenhum agente cadastrado neste projeto. Crie um em Agentes.</InfoBanner> : null}
           <Field
@@ -86,9 +83,9 @@ export function NodeProperties({ node, agents, onChange }: Props) {
               </>
             }
           >
-            <textarea className="mono" rows={8} value={str(c.prompt)} onChange={(e) => set({ prompt: e.target.value })} />
+            <textarea rows={8} value={str(c.prompt)} onChange={(e) => set({ prompt: e.target.value })} />
           </Field>
-          <Field label="Timeout (minutos)" hint="Vazio = limite do agente.">
+          <Field label="Timeout (minutos)" hint="Vazio = limite do agente">
             <input
               type="number"
               min={1}
@@ -103,18 +100,17 @@ export function NodeProperties({ node, agents, onChange }: Props) {
         <>
           <InfoBanner>Executado sem shell. O executável precisa estar na lista de permitidos e o diretório fica restrito ao projeto.</InfoBanner>
           <Field label="Executável" required>
-            <input className="mono" value={str(c.executable)} onChange={(e) => set({ executable: e.target.value.trim() })} placeholder="ex.: pnpm" />
+            <input value={str(c.executable)} onChange={(e) => set({ executable: e.target.value.trim() })} placeholder="ex.: pnpm" />
           </Field>
-          <Field label="Argumentos" hint="Um por linha (cada linha vira um argumento literal).">
+          <Field label="Argumentos" hint="Um por linha (cada linha vira um argumento literal)">
             <textarea
-              className="mono"
               rows={4}
               value={(Array.isArray(c.args) ? (c.args as string[]) : []).join('\n')}
               onChange={(e) => set({ args: e.target.value === '' ? [] : e.target.value.split(/\r?\n/) })}
             />
           </Field>
           <Field label="Diretório (relativo ao projeto)">
-            <input className="mono" value={str(c.cwd) || '.'} onChange={(e) => set({ cwd: e.target.value || '.' })} />
+            <input value={str(c.cwd) || '.'} onChange={(e) => set({ cwd: e.target.value || '.' })} />
           </Field>
           <div className="grid cols-2">
             <Field label="Timeout (minutos)">
@@ -122,7 +118,6 @@ export function NodeProperties({ node, agents, onChange }: Props) {
             </Field>
             <Field label="Códigos de sucesso" hint="Separados por vírgula">
               <input
-                className="mono"
                 value={(Array.isArray(c.successExitCodes) ? (c.successExitCodes as number[]) : [0]).join(', ')}
                 onChange={(e) => {
                   const codes = e.target.value
@@ -147,11 +142,16 @@ export function NodeProperties({ node, agents, onChange }: Props) {
               <input type="number" min={0} value={retry.backoffMs} onChange={(e) => set({ retry: { ...retry, backoffMs: Math.max(0, Number(e.target.value) || 0) } })} />
             </Field>
           </div>
-          <Field label="Se o aplicativo fechar durante a execução" hint="“Executar de novo” só é seguro para operações idempotentes.">
-            <select value={str(c.onInterrupt) || 'fail'} onChange={(e) => set({ onInterrupt: e.target.value })}>
-              <option value="fail">Marcar como falho</option>
-              <option value="rerun">Executar de novo ao retomar</option>
-            </select>
+          <Field label="Se o aplicativo fechar durante a execução" hint="“Executar de novo” só é seguro para operações idempotentes">
+            <MenuSelect
+              label="Se o aplicativo fechar durante a execução"
+              value={str(c.onInterrupt) || 'fail'}
+              options={[
+                { id: 'fail', label: 'Marcar como falho' },
+                { id: 'rerun', label: 'Executar de novo ao retomar' },
+              ]}
+              onChange={(onInterrupt) => set({ onInterrupt })}
+            />
           </Field>
         </>
       ) : null}
@@ -159,20 +159,19 @@ export function NodeProperties({ node, agents, onChange }: Props) {
       {nodeType === 'condition' ? (
         <>
           <Field label="Valor (caminho no contexto)" required hint="ex.: nodes.build.output.exitCode, task.labels, nodes.revisor.output.text">
-            <input className="mono" value={str(c.left)} onChange={(e) => set({ left: e.target.value })} />
+            <input value={str(c.left)} onChange={(e) => set({ left: e.target.value })} />
           </Field>
           <Field label="Operador">
-            <select value={str(c.operator) || 'eq'} onChange={(e) => set({ operator: e.target.value })}>
-              {OPERATORS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+            <MenuSelect
+              label="Operador"
+              value={str(c.operator) || 'eq'}
+              options={OPERATORS.map((item) => ({ id: item.id, label: item.label }))}
+              onChange={(operator) => set({ operator })}
+            />
           </Field>
           {c.operator !== 'exists' && c.operator !== 'not_exists' ? (
-            <Field label="Comparar com" hint="Números são comparados numericamente quando possível.">
-              <input className="mono" value={c.right === null || c.right === undefined ? '' : String(c.right)} onChange={(e) => set({ right: e.target.value })} />
+            <Field label="Comparar com" hint="Números são comparados numericamente quando possível">
+              <input value={c.right === null || c.right === undefined ? '' : String(c.right)} onChange={(e) => set({ right: e.target.value })} />
             </Field>
           ) : null}
         </>

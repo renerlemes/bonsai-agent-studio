@@ -10,10 +10,8 @@ import { dispatch } from './dispatch';
 import { createUpdater } from './updater';
 import { createHandlers } from './handlers';
 import { readBuildStamp, resetDatabaseForNewBuild } from './installer-database';
-import { runSmoke } from './smoke';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL ?? null;
-const SMOKE_OUT = process.env.AGENT_STUDIO_SMOKE_OUT ?? null;
 const rendererIndex = path.join(__dirname, '..', 'renderer', 'index.html');
 const rendererBase = DEV_URL ?? pathToFileURL(path.dirname(rendererIndex)).href + '/';
 
@@ -44,7 +42,7 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 
 /** O Windows usa o nome do atalho do Menu Iniciar com o mesmo AppUserModelID. Sem ele, a notificação mostra Electron. */
 function ensureWindowsNotificationName(): void {
-  if (process.platform !== 'win32' || app.isPackaged || SMOKE_OUT) return;
+  if (process.platform !== 'win32' || app.isPackaged) return;
   const shortcutPath = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Agent Studio.lnk');
   const base = {
     target: process.execPath,
@@ -144,7 +142,7 @@ function createWindow(): BrowserWindow {
     },
   });
   win.once('ready-to-show', () => {
-    if (!SMOKE_OUT) win.show();
+    win.show();
   });
   if (DEV_URL) void win.loadURL(DEV_URL);
   else void win.loadFile(rendererIndex);
@@ -171,7 +169,7 @@ async function bootstrap(): Promise<void> {
     onEvent: (event) => broadcast('run.event', event),
     onRunUpdated: (runId, status, moved) => broadcast('run.updated', { runId, status, taskId: moved?.taskId ?? null, columnId: moved?.columnId ?? null }),
     onDesktopNotice: (notice) => {
-      if (SMOKE_OUT || !Notification.isSupported()) return;
+      if (!Notification.isSupported()) return;
       try {
         new Notification({ title: notice.title, body: notice.body, icon: appIconPath() }).show();
       } catch {
@@ -191,7 +189,7 @@ async function bootstrap(): Promise<void> {
   const sync = new TaskSyncService(db, rt.redactor);
   let columnChangeDepth = 0;
   db.tasks.onColumnChange = (change) => {
-    if (SMOKE_OUT || columnChangeDepth > 8) return;
+    if (columnChangeDepth > 8) return;
     columnChangeDepth += 1;
     try {
       if (change.fromColumnId) rt.runColumnChangeAutomations(change.task.id, change.fromColumnId, 'task_left');
@@ -269,7 +267,6 @@ async function bootstrap(): Promise<void> {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
-  if (SMOKE_OUT && db) void runSmoke(mainWindow, SMOKE_OUT, db);
 }
 
 if (!app.requestSingleInstanceLock()) {

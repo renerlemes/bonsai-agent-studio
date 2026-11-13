@@ -19,7 +19,6 @@ export interface AgentInvocationRequest {
   model: string | null;
   /** Permissão efetiva (já limitada pela política global/projeto). */
   permission: PermissionMode;
-  allowNetwork: boolean;
   isGitRepo: boolean;
   /** O Codex recebe `--skip-git-repo-check` mesmo quando a pasta tem `.git`. */
   skipGitRepoCheck?: boolean;

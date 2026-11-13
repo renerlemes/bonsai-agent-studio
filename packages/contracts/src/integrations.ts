@@ -60,8 +60,6 @@ export const IntegrationConnectionSchema = z.object({
   status: ConnectionStatusSchema,
   lastTestedAt: IsoDateSchema.nullable(),
   lastTestMessage: z.string().nullable(),
-  /** Operações de escrita (atualizar estado, comentar) desabilitadas por padrão. */
-  allowWrite: z.boolean(),
   createdAt: IsoDateSchema,
 });
 export type IntegrationConnection = z.infer<typeof IntegrationConnectionSchema>;
@@ -73,7 +71,6 @@ export const SaveConnectionInputSchema = z.object({
   config: z.record(z.string(), z.string().max(2000)).default({}),
   /** Se informado, é cifrado pelo armazenamento seguro do SO e nunca persistido em texto simples. */
   secret: z.string().max(10_000).optional(),
-  allowWrite: z.boolean().default(false),
 });
 export type SaveConnectionInput = z.input<typeof SaveConnectionInputSchema>;
 

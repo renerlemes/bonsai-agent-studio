@@ -21,7 +21,6 @@ function toConnection(r: Row): IntegrationConnection {
     status: (r.status as IntegrationConnection['status']) ?? 'untested',
     lastTestedAt: strOrNull(r.last_tested_at),
     lastTestMessage: strOrNull(r.last_test_message),
-    allowWrite: Number(r.allow_write) === 1,
     createdAt: String(r.created_at),
   };
 }
@@ -31,6 +30,28 @@ export class IntegrationsRepository {
 
   list(): IntegrationConnection[] {
     return this.sql.all('SELECT * FROM integration_connections ORDER BY name COLLATE NOCASE').map(toConnection);
+  }
+
+  listForProject(projectId: string): IntegrationConnection[] {
+    return this.sql
+      .all(
+        `SELECT c.* FROM integration_connections c
+         INNER JOIN project_integration_links l ON l.connection_id = c.id
+         WHERE l.project_id = ?
+         ORDER BY c.name COLLATE NOCASE`,
+        projectId,
+      )
+      .map(toConnection);
+  }
+
+  link(projectId: string, connectionId: string): void {
+    this.sql.run('INSERT INTO project_integration_links (project_id, connection_id) VALUES (?, ?) ON CONFLICT DO NOTHING', projectId, connectionId);
+  }
+
+  unlink(projectId: string, connectionId: string): boolean {
+    const removed = this.sql.run('DELETE FROM project_integration_links WHERE project_id = ? AND connection_id = ?', projectId, connectionId).changes > 0;
+    this.sql.run('DELETE FROM project_integration_bindings WHERE project_id = ? AND connection_id = ?', projectId, connectionId);
+    return removed;
   }
 
   find(id: string): IntegrationConnection | null {
@@ -55,21 +76,20 @@ export class IntegrationsRepository {
     const current = data.id ? this.find(data.id) : null;
     if (current) {
       this.sql.run(
-        `UPDATE integration_connections SET name = ?, config_json = ?, allow_write = ?, status = 'untested', updated_at = ?
+        `UPDATE integration_connections SET name = ?, config_json = ?, status = 'untested', updated_at = ?
          ${secretRef !== undefined ? ', secret_ref = ?' : ''} WHERE id = ?`,
-        ...([data.name, JSON.stringify(data.config), data.allowWrite ? 1 : 0, now, ...(secretRef !== undefined ? [secretRef] : []), current.id] as (string | number | null)[]),
+        ...([data.name, JSON.stringify(data.config), now, ...(secretRef !== undefined ? [secretRef] : []), current.id] as (string | number | null)[]),
       );
       return this.get(current.id);
     }
     const id = data.id ?? randomUUID();
     this.sql.run(
-      `INSERT INTO integration_connections (id, provider, name, config_json, secret_ref, allow_write, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO integration_connections (id, provider, name, config_json, secret_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       id,
       data.provider,
       data.name,
       JSON.stringify(data.config),
       secretRef ?? null,
-      data.allowWrite ? 1 : 0,
       now,
       now,
     );
@@ -173,6 +193,7 @@ export class IntegrationsRepository {
       data.importColumnId,
       data.pushState ? 1 : 0,
     );
+    this.link(data.projectId, data.connectionId);
     const saved = this.binding(data.projectId);
     if (!saved) throw new NotFoundError('Integração do projeto', data.projectId);
     return saved;

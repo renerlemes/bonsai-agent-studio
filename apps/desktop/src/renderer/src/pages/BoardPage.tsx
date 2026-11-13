@@ -7,7 +7,7 @@ import { layoutCenter, rememberEdges, shiftColumn, slide } from '../column-order
 import { useApp, type BoardView } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity, type TaskActivity } from '../running-tasks';
-import { Empty, ErrorBanner, PageHeader, TaskActivityMark, confirmAction } from '../ui';
+import { Empty, ErrorBanner, PageHeader, PencilIcon, TaskActivityMark, TrashIcon, confirmAction } from '../ui';
 import { TaskSession } from '../components/TaskSession';
 import { ImportTasksDialog, TaskEditor, TaskToolbar, TasksPage } from './TasksPage';
 
@@ -190,7 +190,7 @@ export function BoardPage() {
       </div>
     );
   }
-  const boardHeader = <PageHeader title="Tarefas" actions={viewSwitch} />;
+  const boardHeader = <PageHeader title="Tarefas" />;
   const placeTask = (next: TaskDrag | null) => {
     rememberEdges(boardRef.current, '[data-task-id]', 'data-task-id', 'y', cardShift.current);
     taskDragRef.current = next;
@@ -454,6 +454,7 @@ export function BoardPage() {
         columns={savedColumns}
         onSearch={setTaskSearch}
         onColumnId={setTaskColumnId}
+        leading={viewSwitch}
         onAdd={() => {
           setEditingTask(null);
           setCreatingTask(true);
@@ -731,33 +732,33 @@ function AzureDevOpsIcon() {
   );
 }
 
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 function BoardViewSwitch({ view, onChange }: { view: BoardView; onChange(view: BoardView): void }) {
   return (
-    <div className="view-switch" data-testid="board-view" data-mode={view} role="group" aria-label="Exibição">
-      <button type="button" data-view="board" aria-pressed={view === 'board'} className={view === 'board' ? 'active' : ''} onClick={() => onChange('board')}>
-        Quadro
+    <div className="theme-segment theme-segment-icons" data-testid="board-view" data-mode={view} role="radiogroup" aria-label="Exibição">
+      <button type="button" role="radio" aria-checked={view === 'board'} aria-label="Quadro" title="Quadro" className={view === 'board' ? 'on' : ''} onClick={() => onChange('board')}>
+        <BoardIcon />
       </button>
-      <button type="button" data-view="list" aria-pressed={view === 'list'} className={view === 'list' ? 'active' : ''} onClick={() => onChange('list')}>
-        Lista
+      <button type="button" role="radio" aria-checked={view === 'list'} aria-label="Lista" title="Lista" className={view === 'list' ? 'on' : ''} onClick={() => onChange('list')}>
+        <ListIcon />
       </button>
     </div>
   );
 }
 
-function PencilIcon() {
+function BoardIcon() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M9.2 3.1 12.9 6.8 6.1 13.6 2.2 13.9 2.5 10 9.2 3.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M8.2 4.1 11.9 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M2.2 3h3.1v10H2.2zM6.45 3h3.1v6.4h-3.1zM10.7 3h3.1v8.2h-3.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
     </svg>
   );
 }
+
+function ListIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3 4.25h10M3 8h10M3 11.75h10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 

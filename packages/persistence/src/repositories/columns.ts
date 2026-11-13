@@ -4,7 +4,6 @@ import {
   ColumnAutomationSchema,
   ColumnIconSchema,
   NEXT_COLUMN_TARGET,
-  ColumnPermissionModeSchema,
   DEFAULT_BOARD_COLUMNS,
   DEFAULT_COLUMN_APPEARANCE,
   HexColorSchema,
@@ -12,7 +11,6 @@ import {
   type BoardColumn,
   type ColumnAutomation,
   type ColumnIcon,
-  type ColumnPermissionMode,
   type TaskStatus,
   type UpdateBoardColumnInput,
 } from '@agent-studio/contracts';
@@ -58,11 +56,6 @@ function readColor(value: unknown): string {
   return HexColorSchema.safeParse(color).success ? color : '#8b98a8';
 }
 
-function readPermission(value: unknown): ColumnPermissionMode {
-  const parsed = ColumnPermissionModeSchema.safeParse(value);
-  return parsed.success ? parsed.data : 'auto';
-}
-
 function readAutomations(value: unknown): ColumnAutomation[] {
   if (typeof value !== 'string' || !value.trim()) return [];
   try {
@@ -103,10 +96,6 @@ function toColumn(r: Row): BoardColumn {
     position: Number(r.position),
     backlog: Number(r.backlog) === 1,
     statusKey: strOrNull(r.status_key),
-    startAgent: Number(r.start_agent) === 1,
-    agentId: strOrNull(r.agent_id),
-    model: String(r.model ?? ''),
-    permissionMode: readPermission(r.permission_mode),
     handoffContext: Number(r.handoff_context) === 1,
     clearStatus: Number(r.clear_status) === 1,
     automations: readAutomations(r.automations_json),
@@ -216,22 +205,12 @@ export class ColumnsRepository {
     const column = toColumn(current);
     const trimmed = input.name.trim();
     const description = input.description.trim();
-    const model = input.model.trim();
     const color = input.color.toLowerCase();
     if (!ColumnIconSchema.safeParse(input.icon).success) throw new ConflictError('Ícone de coluna desconhecido.');
     if (!HexColorSchema.safeParse(color).success) throw new ConflictError('Cor da coluna inválida.');
-    if (!ColumnPermissionModeSchema.safeParse(input.permissionMode).success) throw new ConflictError('Permissão da coluna inválida.');
     if (description.length > 500) throw new ConflictError('A descrição da coluna é longa demais.');
-    if (model.length > 120) throw new ConflictError('O modelo da coluna é longo demais.');
     if (!column.backlog && isBacklogColumn(trimmed)) throw new ConflictError('O nome “Backlog” pertence à coluna inicial do quadro.');
-    if (input.startAgent && !input.agentId) throw new ConflictError('Escolha o agente que começa nesta coluna.');
     const automations = checkedAutomations(input.automations, column.id, readColumns(this.sql, column.projectId));
-    if (input.agentId) {
-      const agent = this.sql.get('SELECT id, project_id FROM agent_definitions WHERE id = ?', input.agentId);
-      if (!agent) throw new NotFoundError('Agente', input.agentId);
-      const agentProject = strOrNull(agent.project_id);
-      if (agentProject && agentProject !== column.projectId) throw new ConflictError('O agente precisa ser global ou deste projeto.');
-    }
     return this.sql.tx(() => {
       const columns = readColumns(this.sql, column.projectId);
       if (columns.some((item) => item.id !== column.id && columnKey(item.name) === columnKey(trimmed))) {
@@ -239,16 +218,12 @@ export class ColumnsRepository {
       }
       this.sql.run(
         `UPDATE board_columns
-         SET name = ?, description = ?, icon = ?, color = ?, start_agent = ?, agent_id = ?, model = ?, permission_mode = ?, handoff_context = ?, clear_status = ?, automations_json = ?
+         SET name = ?, description = ?, icon = ?, color = ?, handoff_context = ?, clear_status = ?, automations_json = ?
          WHERE id = ?`,
         trimmed,
         description,
         input.icon,
         color,
-        input.startAgent ? 1 : 0,
-        input.agentId,
-        model,
-        input.permissionMode,
         input.handoffContext ? 1 : 0,
         input.clearStatus ? 1 : 0,
         JSON.stringify(automations),

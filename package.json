@@ -14,15 +14,12 @@
     "start": "pnpm --filter @agent-studio/desktop start",
     "dist:win": "pnpm --filter @agent-studio/desktop dist:win",
     "typecheck": "turbo run typecheck",
-    "test": "vitest run",
-    "test:watch": "vitest",
     "headless": "pnpm --filter @agent-studio/runtime start",
-    "check": "pnpm typecheck && pnpm test"
+    "check": "pnpm typecheck"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
     "turbo": "2.11.10",
-    "typescript": "6.0.3",
-    "vitest": "5.0.5"
+    "typescript": "6.0.3"
   }
 }

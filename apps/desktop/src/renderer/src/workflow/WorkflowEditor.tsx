@@ -18,7 +18,7 @@ import { TERMINAL_RUN_STATUSES, type NodeType, type ValidationIssue, type Workfl
 import { call, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, EmptySelectOption, ErrorBanner, Field, InfoBanner, confirmAction } from '../ui';
+import { Badge, Button, ErrorBanner, Field, InfoBanner, MenuSelect, confirmAction } from '../ui';
 import { NodeProperties } from './NodeProperties';
 import { DeleteNodeContext, StudioNodeView } from './StudioNodeView';
 import { NODE_META, NODE_TYPES_ORDER, connectionProblem, createNode, edgeIdFor, fromFlow, toFlow, toFlowEdge, type StudioEdge, type StudioNode } from './graph';
@@ -368,55 +368,38 @@ function EditorInner({ workflow, isNew, onCancel, onSaved }: Props) {
                 <div className="card inset stack">
                   <h3>Executar</h3>
                   <Field label="Grupo" required>
-                    <select
+                    <MenuSelect
+                      label="Grupo"
                       value={selectedGroupId}
-                      aria-required="true"
                       disabled={!editing}
-                      onChange={(e) => {
-                        setRunGroupId(e.target.value);
+                      options={groups.map((group) => ({ id: group.id, label: group.name }))}
+                      onChange={(groupId) => {
+                        setRunGroupId(groupId);
                         setRunProjectId('');
                         setRunTaskId('');
                       }}
-                    >
-                      <EmptySelectOption empty={groups.length === 0} />
-                      {groups.length > 0 ? <option value="">— selecione —</option> : null}
-                      {groups.map((group) => (
-                        <option key={group.id} value={group.id}>
-                          {group.name}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </Field>
                   <Field label="Projeto" required>
-                    <select
+                    <MenuSelect
+                      label="Projeto"
                       value={selectedProjectId}
                       disabled={!editing || !selectedGroupId}
-                      aria-required="true"
-                      onChange={(e) => {
-                        setRunProjectId(e.target.value);
+                      options={groupProjects.map((project) => ({ id: project.id, label: project.name }))}
+                      onChange={(projectId) => {
+                        setRunProjectId(projectId);
                         setRunTaskId('');
                       }}
-                    >
-                      <EmptySelectOption empty={groupProjects.length === 0} />
-                      {groupProjects.length > 0 ? <option value="">— selecione —</option> : null}
-                      {groupProjects.map((project) => (
-                        <option key={project.id} value={project.id}>
-                          {project.name}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </Field>
                   <Field label="Tarefa" required>
-                    <select value={selectedTaskId} disabled={!editing || !selectedProjectId} aria-required="true" onChange={(e) => setRunTaskId(e.target.value)}>
-                      <EmptySelectOption empty={projectTasks.length === 0} />
-                      {projectTasks.length > 0 ? <option value="">— selecione —</option> : null}
-                      {projectTasks.map((task) => (
-                        <option key={task.id} value={task.id}>
-                          {task.externalKey ? `${task.externalKey} · ` : ''}
-                          {task.title}
-                        </option>
-                      ))}
-                    </select>
+                    <MenuSelect
+                      label="Tarefa"
+                      value={selectedTaskId}
+                      disabled={!editing || !selectedProjectId}
+                      options={projectTasks.map((task) => ({ id: task.id, label: `${task.externalKey ? `${task.externalKey} · ` : ''}${task.title}` }))}
+                      onChange={setRunTaskId}
+                    />
                   </Field>
                   <Button
                     variant="primary"

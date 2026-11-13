@@ -86,9 +86,10 @@ export class TasksRepository {
       params.push(f.projectId);
     }
     if (f.search) {
-      where.push("(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR external_key LIKE ? ESCAPE '\\')");
       const like = `%${f.search.replace(/[%_]/g, (m) => `\\${m}`)}%`;
-      params.push(like, like, like);
+      const idLike = `%${f.search.replace(/^#/, '').replace(/[%_]/g, (m) => `\\${m}`)}%`;
+      where.push("(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR external_key LIKE ? ESCAPE '\\' OR CAST(local_number AS TEXT) LIKE ? ESCAPE '\\')");
+      params.push(like, like, idLike, idLike);
     }
     const sql = `SELECT * FROM tasks ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY updated_at DESC LIMIT 1000`;
     return this.sql.all(sql, ...params).map(toTask);

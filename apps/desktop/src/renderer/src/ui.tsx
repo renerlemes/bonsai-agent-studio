@@ -1,11 +1,419 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { NodeStatus, RunStatus } from '@agent-studio/contracts';
 import type { TaskActivity } from './running-tasks';
 
-/** Select sem registros. O valor vazio deixa o texto visível no controle fechado. */
-export function EmptySelectOption({ empty }: { empty: boolean }) {
-  if (!empty) return null;
-  return <option value="">Nenhum registro...</option>;
+const EMPTY_OPTION = '';
+const LOADING_OPTION = 'Carregando…';
+
+export type MenuSelectOption = {
+  id: string;
+  label: string;
+  disabled?: boolean;
+  icon?: ReactNode;
+  separatorBefore?: boolean;
+};
+
+type MenuSelectBase = {
+  label: string;
+  options: readonly MenuSelectOption[];
+  disabled?: boolean;
+  loading?: boolean;
+  placeholder?: string;
+  className?: string;
+  testId?: string;
+  searchable?: boolean;
+};
+
+type MenuSelectSingle = MenuSelectBase & {
+  multiple?: false;
+  value: string;
+  onChange(id: string): void;
+};
+
+type MenuSelectMany = MenuSelectBase & {
+  multiple: true;
+  value: readonly string[];
+  onChange(ids: string[]): void;
+};
+
+/** Lista no visual do menu de configurações. Busca, vários valores e ícone ficam nas telas que já usam isso. */
+export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
+  const { label, options, disabled = false, loading = false, className, testId, searchable = false } = props;
+  const multiple = props.multiple === true;
+  const placeholder = props.placeholder ?? (multiple ? 'Todos' : '');
+  const blocked = disabled || loading;
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [query, setQuery] = useState('');
+  const [box, setBox] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
+  const singleValue = multiple ? '' : props.value;
+  const manyValue = multiple ? props.value : [];
+  const selected = multiple ? undefined : options.find((option) => option.id === singleValue);
+  const emptyLabel = options.length === 0 && !disabled ? EMPTY_OPTION : placeholder;
+  const closedLabel = loading ? LOADING_OPTION : (selected?.label ?? emptyLabel);
+
+  useEffect(() => {
+    if (!searchable || editing) return;
+    setQuery(selected?.label ?? '');
+  }, [editing, searchable, selected?.label]);
+
+  const place = () => {
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const top = rect.bottom + 4;
+    setBox({ top, left: rect.left, width: rect.width, maxHeight: Math.min(240, Math.max(80, window.innerHeight - top - 8)) });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    place();
+    const menu = menuRef.current;
+    const current = menu?.querySelector<HTMLElement>('[aria-selected="true"]');
+    const item = current?.closest('li');
+    if (menu && item) menu.scrollTop = Math.max(0, item.offsetTop - menu.clientHeight / 2 + item.clientHeight / 2);
+  }, [open, options, singleValue]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+      setEditing(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      event.preventDefault();
+      setOpen(false);
+      setEditing(false);
+    };
+    document.addEventListener('mousedown', close, true);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', place);
+    return () => {
+      document.removeEventListener('mousedown', close, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open]);
+
+  const needle = searchable && editing ? query.trim().toLocaleLowerCase('pt-BR') : '';
+  const visible = options.filter((option) => option.label.toLocaleLowerCase('pt-BR').includes(needle));
+  const chooseOne = (id: string) => {
+    if (props.multiple) return;
+    props.onChange(id);
+    setQuery(options.find((option) => option.id === id)?.label ?? '');
+    setEditing(false);
+    setOpen(false);
+  };
+  const toggleMany = (id: string) => {
+    if (!props.multiple) return;
+    const next = manyValue.includes(id) ? manyValue.filter((item) => item !== id) : [...manyValue, id];
+    props.onChange(next);
+    setOpen(false);
+  };
+  const canClear = !blocked && (multiple ? manyValue.length > 0 : Boolean(selected && selected.id !== ''));
+  const clearValue = () => {
+    setOpen(false);
+    setEditing(false);
+    setQuery('');
+    if (props.multiple) props.onChange([]);
+    else props.onChange('');
+  };
+  const clearButton = canClear ? (
+    <button
+      type="button"
+      className="menu-select-clear"
+      aria-label={`Limpar ${label}`}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        clearValue();
+      }}
+    >
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path fill="currentColor" d="M4.22 4.22a.75.75 0 0 1 1.06 0L8 6.94l2.72-2.72a.75.75 0 1 1 1.06 1.06L9.06 8l2.72 2.72a.75.75 0 1 1-1.06 1.06L8 9.06l-2.72 2.72a.75.75 0 0 1-1.06-1.06L6.94 8 4.22 5.28a.75.75 0 0 1 0-1.06z" />
+      </svg>
+    </button>
+  ) : null;
+  const loadingMark = loading ? (
+    <span className="menu-select-clear is-loading" aria-hidden="true">
+      <svg viewBox="0 0 16 16">
+        <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.7" opacity="0.28" />
+        <path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      </svg>
+    </span>
+  ) : null;
+
+  const menu =
+    open && !blocked && box
+      ? createPortal(
+          <ul
+            ref={menuRef}
+            className="workspace-corner-menu menu-select-menu"
+            role="listbox"
+            aria-label={label}
+            aria-multiselectable={multiple || undefined}
+            style={{ top: box.top, left: box.left, width: Math.max(box.width, 180), maxHeight: box.maxHeight }}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            {visible.length === 0 ? (
+              <li>
+                <button type="button" disabled>
+                  <span>{EMPTY_OPTION}</span>
+                </button>
+              </li>
+            ) : (
+              visible.map((option) => (
+                <Fragment key={option.id}>
+                  {option.separatorBefore ? <li className="menu-select-sep" role="separator" /> : null}
+                  <li>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={multiple ? manyValue.includes(option.id) : option.id === singleValue}
+                    disabled={option.disabled}
+                    onMouseDown={(event) => {
+                      if (searchable) event.preventDefault();
+                    }}
+                    onClick={() => {
+                      if (option.disabled) return;
+                      if (multiple) toggleMany(option.id);
+                      else chooseOne(option.id);
+                    }}
+                  >
+                    {option.icon ? <span className="menu-select-mark">{option.icon}</span> : null}
+                    <span>{option.label}</span>
+                  </button>
+                  </li>
+                </Fragment>
+              ))
+            )}
+          </ul>,
+          document.body,
+        )
+      : null;
+
+  if (searchable && !multiple) {
+    return (
+      <div className={`menu-select menu-select-search${className ? ` ${className}` : ''}`} ref={rootRef}>
+        <input
+          role="combobox"
+          aria-label={label}
+          aria-expanded={open}
+          aria-busy={loading}
+          data-testid={testId}
+          disabled={blocked}
+          value={loading ? '' : query}
+          placeholder={loading ? LOADING_OPTION : emptyLabel}
+          onFocus={(event) => {
+            setOpen(true);
+            setEditing(false);
+            event.currentTarget.select();
+          }}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setEditing(true);
+            setOpen(true);
+            if (!event.target.value.trim() && !props.multiple) props.onChange('');
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              setOpen(false);
+              setEditing(false);
+            }
+          }}
+        />
+        {!blocked && (singleValue || query.trim()) ? (
+          <button
+            type="button"
+            className="menu-select-clear"
+            aria-label={`Limpar ${label}`}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              setQuery('');
+              setEditing(false);
+              setOpen(false);
+              if (!props.multiple) props.onChange('');
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path fill="currentColor" d="M4.22 4.22a.75.75 0 0 1 1.06 0L8 6.94l2.72-2.72a.75.75 0 1 1 1.06 1.06L9.06 8l2.72 2.72a.75.75 0 1 1-1.06 1.06L8 9.06l-2.72 2.72a.75.75 0 0 1-1.06-1.06L6.94 8 4.22 5.28a.75.75 0 0 1 0-1.06z" />
+            </svg>
+          </button>
+        ) : null}
+        {loadingMark}
+        {menu}
+      </div>
+    );
+  }
+
+  if (multiple) {
+    return (
+      <div className={`menu-select status-multi${blocked ? ' is-disabled' : ''}${className ? ` ${className}` : ''}`} ref={rootRef}>
+        <div
+          className="status-multi-control"
+          role="combobox"
+          aria-label={label}
+          aria-expanded={open}
+          aria-disabled={blocked}
+          data-testid={testId}
+          tabIndex={blocked ? -1 : 0}
+          onClick={() => {
+            if (!blocked) setOpen((current) => !current);
+          }}
+          onKeyDown={(event) => {
+            if (blocked) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              setOpen((current) => !current);
+            }
+          }}
+        >
+          {manyValue.length === 0 ? <span className="muted">{loading ? LOADING_OPTION : emptyLabel}</span> : null}
+          {manyValue.map((id) => (
+            <span key={id} className="status-badge">
+              <span>{options.find((option) => option.id === id)?.label ?? id}</span>
+              <button
+                type="button"
+                aria-label={`Remover ${id}`}
+                disabled={blocked}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onChange(manyValue.filter((item) => item !== id));
+                }}
+              >
+                <CloseIcon />
+              </button>
+            </span>
+          ))}
+          {loading || canClear ? null : <ChevronIcon />}
+        </div>
+        {loadingMark}
+        {clearButton}
+        {menu}
+      </div>
+    );
+  }
+
+  return (
+    <div className={`menu-select${className ? ` ${className}` : ''}`} ref={rootRef}>
+      <button
+        type="button"
+        className={canClear || loading ? 'menu-select-button has-clear' : 'menu-select-button'}
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        data-testid={testId}
+        disabled={blocked}
+        onClick={() => (open ? setOpen(false) : setOpen(true))}
+      >
+        <span className="menu-select-value">
+          {selected?.icon ? <span className="menu-select-mark">{selected.icon}</span> : null}
+          <span>{closedLabel}</span>
+        </span>
+        {loading || canClear ? null : <ChevronIcon />}
+      </button>
+      {loadingMark}
+      {clearButton}
+      {menu}
+    </div>
+  );
+}
+
+export function CapsuleButton({
+  label,
+  tone,
+  children,
+  className,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; tone?: 'danger'; children: ReactNode }) {
+  return (
+    <div className={`theme-segment theme-segment-icons${tone === 'danger' ? ' danger-capsule' : ''}${className ? ` ${className}` : ''}`}>
+      <button type="button" aria-label={label} title={rest.title ?? label} {...rest}>
+        {children}
+      </button>
+    </div>
+  );
+}
+
+export function PlusIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3.25v9.5M3.25 8h9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Entrada de um arquivo no app. O mesmo desenho em todo Importar. */
+export function ImportIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Saída de um arquivo do app. O mesmo desenho em todo Exportar. */
+export function ExportIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 2.4v7.1M5.1 6.7 8 9.6l2.9-2.9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3.2 11.4v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function PencilIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M9.2 3.3 12.7 6.8 6.1 13.4 2.4 13.6 2.6 9.9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M8.2 4.3 11.7 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+export function TrashIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function EyeIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M1.4 8S3.8 4.2 8 4.2 14.6 8 14.6 8 12.2 11.8 8 11.8 1.4 8 1.4 8z" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="8" cy="8" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+export function CloseIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M5 5 11 11M11 5 5 11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function ChevronIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M4.2 6.2 8 10l3.8-3.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
 }
 
 export function PageHeader({ title, subtitle, actions, count }: { title: string; subtitle?: ReactNode; actions?: ReactNode; count?: number }) {
@@ -68,29 +476,21 @@ export function AddCapsule({
     <>
       {canImport ? (
         <div className="add-capsule" ref={rootRef}>
-          <div className="theme-segment theme-segment-icons">
-            <button
-              type="button"
-              className="workspace-corner-btn"
-              aria-label={importLabel}
-              aria-haspopup="menu"
-              aria-expanded={open}
-              title={importLabel}
-              disabled={disabled}
-              onClick={() => setOpen((current) => !current)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M8 2.6v6.8M5.2 6.6 8 9.4l2.8-2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </div>
+          <CapsuleButton
+            label={importLabel}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            disabled={disabled}
+            onClick={() => setOpen((current) => !current)}
+          >
+            <ImportIcon />
+          </CapsuleButton>
           {open ? (
             <ul className="workspace-corner-menu" role="menu" aria-label={importLabel}>
               {importItems.length === 0 ? (
                 <li>
                   <button type="button" disabled>
-                    <span>Nenhum registro</span>
+                    <span />
                   </button>
                 </li>
               ) : (
@@ -114,13 +514,9 @@ export function AddCapsule({
           ) : null}
         </div>
       ) : null}
-      <div className="theme-segment theme-segment-icons">
-        <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M8 3.25v9.5M3.25 8h9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </button>
-      </div>
+      <CapsuleButton label={label} disabled={disabled} onClick={onClick}>
+        <PlusIcon />
+      </CapsuleButton>
     </>
   );
 }
@@ -149,7 +545,7 @@ export function ErrorBanner({ message, onClose }: { message: string | null | und
       <span>{message}</span>
       {onClose ? (
         <button type="button" className="banner-close" onClick={onClose} aria-label="Fechar">
-          ×
+          <CloseIcon />
         </button>
       ) : null}
     </div>
@@ -167,7 +563,7 @@ export function InfoBanner({ children, tone = 'info' }: { children: ReactNode; t
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="empty">
-      <strong>{title}</strong>
+      <span>{title}</span>
       {children ? <div className="muted">{children}</div> : null}
     </div>
   );
@@ -418,26 +814,17 @@ export function ConfirmDialogHost() {
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="confirm-head">
-          <span className="confirm-warn" aria-hidden>
-            <svg viewBox="0 0 24 24" width="22" height="22">
-              <path d="M12 3.2 21.2 20H2.8L12 3.2z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-              <path d="M12 9.2v5.2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              <circle cx="12" cy="17.2" r="0.9" fill="currentColor" />
-            </svg>
-          </span>
           <h2 id="confirm-title">{request.title}</h2>
           <button type="button" className="confirm-close" aria-label="Fechar" onClick={() => close(false)}>
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-              <path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
+            <CloseIcon />
           </button>
         </div>
         <p className="confirm-body">{request.message}</p>
         <div className="confirm-actions">
           <Button onClick={() => close(false)}>Cancelar</Button>
-          <Button variant="danger" autoFocus data-testid="confirm-accept" onClick={() => close(true)}>
+          <button type="button" className="about-action danger" autoFocus data-testid="confirm-accept" onClick={() => close(true)}>
             {request.confirmLabel}
-          </Button>
+          </button>
         </div>
       </div>
     </div>

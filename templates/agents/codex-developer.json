@@ -1,13 +1,23 @@
 {
   "kind": "agent-studio/agent",
-  "name": "Desenvolvedor (Codex)",
-  "role": "Implementa tarefas no repositório",
-  "instructions": "Implemente a tarefa descrita com alterações mínimas e focadas. Execute os testes do projeto quando existirem.",
-  "provider": "openai",
-  "model": "",
-  "adapterId": "codex-cli",
-  "toolIds": ["fs.read", "fs.write", "shell"],
-  "limits": { "timeoutMs": 1800000, "maxRetries": 0, "maxOutputBytes": 20971520 },
-  "permissions": { "mode": "workspace_write", "requireApprovalForSensitive": true, "allowNetwork": false },
-  "skills": ["code-review"]
+  "schemaVersion": 2,
+  "agents": [
+    {
+      "name": "Desenvolvedor (Codex)",
+      "role": "Implementa tarefas no repositório",
+      "instructions": "Implemente a tarefa descrita com alterações mínimas e focadas. Execute os testes do projeto quando existirem.",
+      "model": "",
+      "adapterId": "codex-cli",
+      "limits": { "timeoutMs": 1800000, "maxRetries": 0, "maxOutputBytes": 20971520 },
+      "permissions": { "mode": "workspace_write", "requireApprovalForSensitive": true },
+      "skillNames": ["Revisão de código"]
+    }
+  ],
+  "skills": [
+    {
+      "name": "Revisão de código",
+      "description": "Checklist de revisão aplicado antes de concluir uma alteração.",
+      "contentMd": "# Revisão de código\n\nAntes de concluir, revise suas alterações:\n\n- As mudanças atendem aos critérios de aceite da tarefa?\n- Há testes cobrindo o comportamento alterado?\n- Nenhum segredo, token ou dado pessoal foi adicionado.\n- Não foram feitas alterações fora do escopo da tarefa.\n- Resuma no final: arquivos alterados, motivo e como validar.\n"
+    }
+  ]
 }

@@ -3,7 +3,7 @@ import { TERMINAL_RUN_STATUSES, RunStatusSchema, type Approval, type RunEvent, t
 import { call, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, Empty, EmptySelectOption, ErrorBanner, Field, InfoBanner, Loading, PageHeader, StatusBadge, TableEmpty, Tabs, confirmAction, formatDate, formatDuration, formatRelative, statusLabel } from '../ui';
+import { Badge, Button, CapsuleButton, Empty, ErrorBanner, EyeIcon, Field, InfoBanner, Loading, MenuSelect, PageHeader, StatusBadge, TableEmpty, Tabs, TrashIcon, confirmAction, formatDate, formatDuration, formatRelative, statusLabel } from '../ui';
 import { processCommandLine } from '../components/task-session';
 import { ChangesReview } from './ProjectsPage';
 
@@ -66,23 +66,19 @@ export function RunsPage({ embedded = false }: { embedded?: boolean } = {}) {
       <PageHeader title="Execuções" />
       <div className="toolbar">
         <input placeholder="Buscar por tarefa, agente ou workflow…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="run-status-select" value={status} onChange={(e) => setStatus(e.target.value as RunStatus | '')} aria-label="Status">
-          <option value="">Todos</option>
-          {RunStatusSchema.options.map((id) => (
-            <option key={id} value={id}>
-              {statusLabel(id)}
-            </option>
-          ))}
-        </select>
-        <div className="theme-segment theme-segment-icons danger-capsule">
-          <button type="button" aria-label="Limpar" title="Limpar" onClick={clearRuns} disabled={action.busy || projectRuns.length === 0}>
-            <TrashIcon />
-          </button>
-        </div>
+        <MenuSelect
+          label="Status"
+          value={status}
+          options={[{ id: '', label: 'Todos' }, ...RunStatusSchema.options.map((id) => ({ id, label: statusLabel(id) }))]}
+          onChange={(next) => setStatus(next as RunStatus | '')}
+        />
+        <CapsuleButton label="Limpar" tone="danger" onClick={clearRuns} disabled={action.busy || projectRuns.length === 0}>
+          <TrashIcon />
+        </CapsuleButton>
       </div>
       <ErrorBanner message={runs.error ?? action.error} onClose={action.clear} />
       {runs.loading && !runs.data ? <Loading /> : null}
-      {runs.data && visible.length === 0 ? <TableEmpty>Nenhuma execução nesse projeto</TableEmpty> : null}
+      {runs.data && visible.length === 0 ? <TableEmpty>Nenhuma execução neste projeto</TableEmpty> : null}
       {visible.length > 0 ? (
         <div className="task-table run-table">
           <div className="task-table-head">
@@ -371,23 +367,6 @@ function RunDetail({ runId, onChanged, onClose }: { runId: string; onChanged(): 
   );
 }
 
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function EyeIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M1.4 8S3.8 4.2 8 4.2 14.6 8 14.6 8 12.2 11.8 8 11.8 1.4 8 1.4 8z" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <circle cx="8" cy="8" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
 const nodeLabels = (nodes: { id: string; label: string }[]): Record<string, string> => Object.fromEntries(nodes.map((n) => [n.id, n.label || n.id]));
 
 function ApprovalCard({ approval, onResolved }: { approval: Approval; onResolved(): void }) {
@@ -517,15 +496,13 @@ function Logs({ events, labels }: { events: RunEvent[]; labels: Record<string, s
   return (
     <div className="stack">
       <div className="toolbar">
-        <select value={node} onChange={(e) => setNode(e.target.value)} aria-label="Nó">
-          <EmptySelectOption empty={Object.keys(labels).length === 0} />
-          {Object.keys(labels).length > 0 ? <option value="">Todos os nós</option> : null}
-          {Object.entries(labels).map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <MenuSelect
+          label="Nó"
+          value={node}
+          placeholder="Todos os nós"
+          options={Object.keys(labels).length === 0 ? [] : [{ id: '', label: 'Todos os nós' }, ...Object.entries(labels).map(([id, name]) => ({ id, label: name }))]}
+          onChange={setNode}
+        />
         <input placeholder="Filtrar texto…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <label className="check">
           <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />

@@ -3,7 +3,7 @@ import type { AgentStudioDatabase } from '@agent-studio/persistence';
 
 /**
  * Templates iniciais (pontos de partida editáveis, não dados reais).
- * Cópias exportadas ficam em /templates; `orchestrator.test.ts` garante que estão sincronizadas.
+ * Cópias exportadas ficam em /templates, no formato de exportação do aplicativo.
  */
 
 export const SKILL_TEMPLATES: Record<string, Omit<SaveSkillInput, 'scope' | 'projectId'>> = {
@@ -29,12 +29,10 @@ export const AGENT_TEMPLATES: Record<string, Omit<SaveAgentInput, 'skillIds'> & 
     name: 'Desenvolvedor (Codex)',
     role: 'Implementa tarefas no repositório',
     instructions: 'Implemente a tarefa descrita com alterações mínimas e focadas. Execute os testes do projeto quando existirem.',
-    provider: 'openai',
     model: '',
     adapterId: 'codex-cli',
-    toolIds: ['fs.read', 'fs.write', 'shell'],
     limits: { timeoutMs: 30 * 60 * 1000, maxRetries: 0, maxOutputBytes: 20 * 1024 * 1024 },
-    permissions: { mode: 'workspace_write', requireApprovalForSensitive: true, allowNetwork: false },
+    permissions: { mode: 'workspace_write', requireApprovalForSensitive: true },
     projectId: null,
     skillTemplates: ['code-review'],
   },
@@ -42,12 +40,10 @@ export const AGENT_TEMPLATES: Record<string, Omit<SaveAgentInput, 'skillIds'> & 
     name: 'Revisor (Codex, somente leitura)',
     role: 'Revisa alterações sem modificar arquivos',
     instructions: 'Revise as alterações não commitadas do repositório (git diff). Aponte problemas concretos e riscos. Não modifique arquivos.',
-    provider: 'openai',
     model: '',
     adapterId: 'codex-cli',
-    toolIds: ['fs.read', 'git.diff'],
     limits: { timeoutMs: 15 * 60 * 1000, maxRetries: 0, maxOutputBytes: 20 * 1024 * 1024 },
-    permissions: { mode: 'read_only', requireApprovalForSensitive: true, allowNetwork: false },
+    permissions: { mode: 'read_only', requireApprovalForSensitive: true },
     projectId: null,
     skillTemplates: ['code-review'],
   },

@@ -11,7 +11,7 @@ export interface AgentRunOptions {
   timeoutMs?: number | null;
   maxOutputBytes?: number;
   baseEnv?: NodeJS.ProcessEnv;
-  onEvent?(event: AgentEvent): void;
+  onEvent?(event: AgentEvent): void | Promise<void>;
   onProcessStarted?(info: { pid: number | undefined; command: string; args: readonly string[] }): void;
 }
 
@@ -40,6 +40,7 @@ export async function runAgentProcess(adapter: AgentAdapter, req: AgentInvocatio
   const files = new Set<string>();
   const fatalErrors: string[] = [];
   const errors: string[] = [];
+  let gate: Promise<void> = Promise.resolve();
 
   const handle = (e: AgentEvent) => {
     switch (e.kind) {
@@ -69,7 +70,8 @@ export async function runAgentProcess(adapter: AgentAdapter, req: AgentInvocatio
       default:
         break;
     }
-    opts.onEvent?.(e);
+    const waited = opts.onEvent?.(e);
+    if (waited) gate = gate.then(() => waited);
   };
 
   const result = await supervisor.run(
@@ -97,6 +99,8 @@ export async function runAgentProcess(adapter: AgentAdapter, req: AgentInvocatio
   else if (result.state === 'timed_out') interpretation = { ok: false, reason: result.reason ?? 'Tempo limite excedido' };
   else if (result.state === 'killed') interpretation = { ok: false, reason: result.reason ?? 'Processo encerrado' };
   else interpretation = adapter.interpretResult({ exitCode: result.exitCode, finalText: finalText ?? lastMessage, finalOk, fatalErrors });
+
+  await gate;
 
   return {
     process: result,

@@ -3,7 +3,7 @@ import type { SaveSkillInput, SkillDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Button, ErrorBanner, Field, Loading, PageHeader, TableEmpty, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
+import { Button, ErrorBanner, ExportIcon, Field, ImportIcon, Loading, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
 
 const toInput = (s: SkillDefinition): SaveSkillInput => ({
   id: s.id,
@@ -64,7 +64,12 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
 
   const removeSkill = (skill: SkillDefinition) => {
     void (async () => {
-      const ok = await confirmAction(`A skill “${skill.name}” será excluída e removida dos agentes que a usam.`, { title: 'Excluir skill' });
+      const ok = await confirmAction(
+        skill.scope === 'global'
+          ? `A skill “${skill.name}” será excluída das configurações do aplicativo, dos projetos e dos agentes que a usam.`
+          : `A skill “${skill.name}” será excluída deste projeto e removida dos agentes que a usam.`,
+        { title: 'Excluir skill' },
+      );
       if (!ok) return;
       await action.run(async () => {
         await call('skills.delete', { id: skill.id });
@@ -99,7 +104,7 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
           <>
             {globalOnly ? (
               <Button onClick={() => void importFile()}>
-                <UploadIcon />
+                <ImportIcon />
                 Importar
               </Button>
             ) : null}
@@ -149,7 +154,7 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
               <div className="task-actions">
                 {globalOnly ? (
                   <button type="button" className="task-icon" aria-label={`Exportar ${skill.name}`} title="Exportar" onClick={() => exportSkill(skill)}>
-                    <DownloadIcon />
+                    <ExportIcon />
                   </button>
                 ) : null}
                 <button type="button" className="task-icon" aria-label={`Editar ${skill.name}`} title="Editar" onClick={() => setDraft(toInput(skill))}>
@@ -230,7 +235,7 @@ function SkillEditor({
             <input value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={2000} />
           </Field>
           <Field label="Conteúdo (Markdown)">
-            <textarea className="mono editor" rows={12} value={form.contentMd ?? ''} onChange={(e) => setForm({ ...form, contentMd: e.target.value })} spellCheck={false} />
+            <textarea className="editor" rows={12} value={form.contentMd ?? ''} onChange={(e) => setForm({ ...form, contentMd: e.target.value })} spellCheck={false} />
           </Field>
         </div>
         <div className="form-dialog-actions">
@@ -246,37 +251,3 @@ function SkillEditor({
   );
 }
 
-function DownloadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 2.6v6.8M5.2 6.6 8 9.4l2.8-2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function UploadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function PencilIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M9.2 3.3 12.7 6.8 6.1 13.4 2.4 13.6 2.6 9.9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M8.2 4.3 11.7 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}

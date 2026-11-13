@@ -1,8 +1,25 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SaveConnectionInputSchema, type BoardColumn, type IntegrationConnection, type ProjectIntegrationBinding, type TaskProviderInfo } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, Empty, ErrorBanner, Field, InfoBanner, Loading, PageHeader, TableEmpty, AddCapsule, confirmAction, formatDate, pickTextFile } from '../ui';
+import {
+  Badge,
+  Button,
+  ErrorBanner,
+  Field,
+  ImportIcon,
+  InfoBanner,
+  Loading,
+  MenuSelect,
+  PageHeader,
+  PencilIcon,
+  TableEmpty,
+  TrashIcon,
+  AddCapsule,
+  confirmAction,
+  formatDate,
+  pickTextFile,
+} from '../ui';
 
 const INTEGRATION_CATEGORIES = [{ id: 'tasks', label: 'Tarefas', providers: ['azure_devops', 'linear', 'jira'] }] as const;
 
@@ -20,30 +37,22 @@ function choicesFor(categoryId: string | null, providers: TaskProviderInfo[]) {
   return providers.filter((provider) => provider.id === 'azure_devops');
 }
 
-function useIntegrationSetup(onSaved: () => void) {
+function useIntegrationSetup(onSaved: (created?: IntegrationConnection) => void) {
   const savedRef = useRef(onSaved);
   savedRef.current = onSaved;
-  const [step, setStep] = useState<'category' | 'provider' | null>(null);
-  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [step, setStep] = useState<'pick' | null>(null);
   const [draft, setDraft] = useState<ConnectionDraft | null>(null);
   const close = () => {
     setStep(null);
-    setCategoryId(null);
     setDraft(null);
   };
   return {
     step,
-    categoryId,
     draft,
     busy: step !== null || draft !== null,
     start() {
       setDraft(null);
-      setCategoryId(null);
-      setStep('category');
-    },
-    selectCategory(id: string) {
-      setCategoryId(id);
-      setStep('provider');
+      setStep('pick');
     },
     selectProvider(provider: TaskProviderInfo) {
       setStep(null);
@@ -51,12 +60,11 @@ function useIntegrationSetup(onSaved: () => void) {
     },
     edit(provider: TaskProviderInfo, connection: IntegrationConnection) {
       setStep(null);
-      setCategoryId(null);
       setDraft({ provider, connection });
     },
-    saved() {
+    saved(created?: IntegrationConnection) {
       close();
-      savedRef.current();
+      savedRef.current(created);
     },
     close,
   };
@@ -67,10 +75,7 @@ const INVALID_INTEGRATION_JSON = 'O JSON não é válido.';
 function parseIntegrationFile(text: string) {
   try {
     const parsed: unknown = JSON.parse(text);
-    const data =
-      parsed && typeof parsed === 'object' && 'kind' in parsed && parsed.kind === 'agent-studio/integration' && 'connection' in parsed
-        ? parsed.connection
-        : parsed;
+    const data = parsed && typeof parsed === 'object' && 'kind' in parsed && parsed.kind === 'agent-studio/integration' && 'connection' in parsed ? parsed.connection : parsed;
     if (!data || typeof data !== 'object') throw new Error(INVALID_INTEGRATION_JSON);
     const record = data as Record<string, unknown>;
     return SaveConnectionInputSchema.parse({
@@ -78,7 +83,6 @@ function parseIntegrationFile(text: string) {
       name: record.name,
       config: record.config ?? {},
       secret: typeof record.secret === 'string' && record.secret.trim() ? record.secret : undefined,
-      allowWrite: record.allowWrite ?? false,
     });
   } catch (err) {
     if (err instanceof Error && err.message === INVALID_INTEGRATION_JSON) throw err;
@@ -92,13 +96,18 @@ export function AppIntegrationsSection() {
   const info = useAsync(() => call('app.info', {}), []);
   const action = useAction();
   const saved = connections.data ?? [];
-  const setup = useIntegrationSetup(connections.reload);
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const setup = useIntegrationSetup((created) => {
+    connections.reload();
+    if (created) setTestingId(created.id);
+  });
   const groups = groupedConnections(saved);
   const importFile = () =>
     action.run(async () => {
       const text = await pickTextFile();
       if (!text) return;
-      await call('integrations.save', parseIntegrationFile(text));
+      const created = await call('integrations.save', parseIntegrationFile(text));
+      setTestingId(created.id);
       connections.reload();
     });
 
@@ -110,16 +119,14 @@ export function AppIntegrationsSection() {
         actions={
           <>
             <Button onClick={() => void importFile()} disabled={action.busy || setup.busy}>
-              <UploadIcon />
+              <ImportIcon />
               Importar
             </Button>
             <AddCapsule onClick={setup.start} disabled={setup.busy || action.busy} label="Adicionar Integração" />
           </>
         }
       />
-      {info.data && !info.data.secureStorageAvailable ? (
-        <InfoBanner tone="warn">Armazenamento seguro do sistema indisponível: não é possível salvar credenciais.</InfoBanner>
-      ) : null}
+      {info.data && !info.data.secureStorageAvailable ? <InfoBanner tone="warn">Armazenamento seguro do sistema indisponível: não é possível salvar credenciais.</InfoBanner> : null}
       <ErrorBanner message={action.error ?? providers.error ?? connections.error} onClose={action.clear} />
       <IntegrationDialogs providers={providers.data} providersLoading={providers.loading} setup={setup} />
       {(connections.loading && !connections.data) || (providers.loading && !providers.data) ? <Loading /> : null}
@@ -135,6 +142,8 @@ export function AppIntegrationsSection() {
               })}
               onEdit={(provider, connection) => setup.edit(provider, connection)}
               onChanged={connections.reload}
+              testingId={testingId}
+              onTestDone={() => setTestingId(null)}
             />
           ))
         : null}
@@ -144,13 +153,20 @@ export function AppIntegrationsSection() {
 
 export function ProjectIntegrationsSection({ projectId }: { projectId: string }) {
   const providers = useAsync(() => call('integrations.providers', {}), []);
-  const connections = useAsync(() => call('integrations.list', {}), []);
+  const connections = useAsync(() => call('integrations.projectList', { projectId }), [projectId]);
+  const globals = useAsync(() => call('integrations.list', {}), []);
   const binding = useAsync(() => call('integrations.binding', { projectId }), [projectId]);
   const columns = useAsync(() => call('columns.list', { projectId }), [projectId]);
   const info = useAsync(() => call('app.info', {}), []);
   const saved = connections.data ?? [];
-  const setup = useIntegrationSetup(() => {
-    connections.reload();
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const setup = useIntegrationSetup((created) => {
+    if (!created) {
+      connections.reload();
+      return;
+    }
+    void call('integrations.link', { projectId, connectionId: created.id }).finally(() => connections.reload());
+    setTestingId(created.id);
   });
   const [editingId, setEditingId] = useState<string | null>(null);
   const waiting =
@@ -170,23 +186,26 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
             onClick={setup.start}
             disabled={setup.busy || editingId !== null}
             label="Adicionar Integração"
-            importItems={saved.map((connection) => ({
+            importItems={(globals.data ?? []).filter((connection) => !saved.some((item) => item.id === connection.id)).map((connection) => ({
               id: connection.id,
               label: connection.name,
               title: providers.data?.find((item) => item.id === connection.provider)?.displayName,
             }))}
             importLabel="Importar Integração global"
-            onImport={setEditingId}
+            onImport={(id) => {
+              void call('integrations.link', { projectId, connectionId: id }).finally(() => {
+                connections.reload();
+                setEditingId(id);
+              });
+            }}
           />
         }
       />
-      {info.data && !info.data.secureStorageAvailable ? (
-        <InfoBanner tone="warn">Armazenamento seguro do sistema indisponível: não é possível salvar credenciais.</InfoBanner>
-      ) : null}
+      {info.data && !info.data.secureStorageAvailable ? <InfoBanner tone="warn">Armazenamento seguro do sistema indisponível: não é possível salvar credenciais.</InfoBanner> : null}
       <ErrorBanner message={providers.error ?? connections.error ?? binding.error ?? columns.error} />
       <IntegrationDialogs providers={providers.data} providersLoading={providers.loading} setup={setup} />
       {waiting ? <Loading /> : null}
-      {!waiting && connections.data && saved.length === 0 ? <TableEmpty>Nenhuma integração nesse projeto</TableEmpty> : null}
+      {!waiting && connections.data && saved.length === 0 ? <TableEmpty>Nenhuma integração neste projeto</TableEmpty> : null}
       {!waiting && columns.data
         ? groups.map((group) => (
             <div key={group.id}>
@@ -201,6 +220,9 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
                   connections.reload();
                   binding.reload();
                 }}
+                projectId={projectId}
+                testingId={testingId}
+                onTestDone={() => setTestingId(null)}
               />
               {group.items.map((connection) => {
                 const provider = providers.data?.find((item) => item.id === connection.provider);
@@ -256,17 +278,7 @@ function ProjectSettingsDialog({
       </Dialog>
     );
   }
-  return (
-    <ProjectBindingForm
-      title={connection.name}
-      projectId={projectId}
-      connectionId={connection.id}
-      initial={initial}
-      columns={columns}
-      onClose={onClose}
-      onSaved={onSaved}
-    />
-  );
+  return <ProjectBindingForm title={connection.name} projectId={projectId} connectionId={connection.id} initial={initial} columns={columns} onClose={onClose} onSaved={onSaved} />;
 }
 
 function ProjectBindingForm({
@@ -378,8 +390,7 @@ function ProjectBindingForm({
             Salvar
           </Button>
         </>
-      }
-    >
+      }>
       <form
         id="project-integration-fields"
         className="stack"
@@ -387,242 +398,140 @@ function ProjectBindingForm({
           event.preventDefault();
           if (action.busy || !canSave) return;
           void save();
-        }}
-      >
-      <Field label="Projeto">
-        <SearchSelect
-          label="Projeto"
-          value={externalProjectId}
-          loading={projectsLoading}
-          options={(azureProjects ?? []).map((project) => ({ value: project.externalId, label: project.name }))}
-          onChange={(next) => {
-            detailsFor.current = '';
-            setExternalProjectId(next);
-            setTeamId('');
-            setPushState(false);
-            setColumnStates({});
-            setTeams([]);
-            setStates([]);
-            setTeamsLoading(Boolean(next));
-          }}
-        />
-      </Field>
-      <Field label="Time">
-        <SearchSelect
-          label="Time"
-          value={teamId}
-          disabled={!externalProjectId}
-          loading={teamsLoading}
-          options={teams.map((team) => ({ value: team.id, label: team.name }))}
-          onChange={setTeamId}
-        />
-      </Field>
-      <Field label="Coluna da importação" required>
-        <select
-          aria-label="Coluna da importação"
-          required
-          value={columns.some((column) => column.id === importColumnId) ? importColumnId : ''}
-          onChange={(event) => setImportColumnId(event.target.value)}
-        >
-          <option value="">Selecione</option>
-          {columns.map((column) => (
-            <option key={column.id} value={column.id}>
-              {column.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <div className="cm-toggle-row integration-push-row">
-        <div>
-          <strong>Atualizar o estado no Azure</strong>
-          <p className="field-hint">Quando um cartão importado entra numa coluna marcada, o work item recebe o estado escolhido.</p>
+        }}>
+        <Field label="Projeto" required>
+          <MenuSelect
+            searchable
+            label="Projeto"
+            value={externalProjectId}
+            loading={projectsLoading}
+            options={(azureProjects ?? []).map((project) => ({ id: project.externalId, label: project.name }))}
+            onChange={(next) => {
+              detailsFor.current = '';
+              setExternalProjectId(next);
+              setTeamId('');
+              setPushState(false);
+              setColumnStates({});
+              setTeams([]);
+              setStates([]);
+              setTeamsLoading(Boolean(next));
+            }}
+          />
+        </Field>
+        <Field label="Time" required>
+          <MenuSelect
+            searchable
+            label="Time"
+            value={teamId}
+            disabled={!externalProjectId}
+            loading={teamsLoading}
+            options={teams.map((team) => ({ id: team.id, label: team.name }))}
+            onChange={setTeamId}
+          />
+        </Field>
+        <Field label="Coluna da importação" required>
+          <MenuSelect
+            label="Coluna da importação"
+            value={columns.some((column) => column.id === importColumnId) ? importColumnId : ''}
+            options={columns.map((column) => ({ id: column.id, label: column.name }))}
+            onChange={setImportColumnId}
+          />
+        </Field>
+        <div className="cm-toggle-row integration-push-row">
+          <div>
+            <strong>Atualizar o estado no Azure</strong>
+            <p className="field-hint">Quando um cartão importado entra numa coluna marcada, o work item recebe o estado escolhido.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            className={pushState ? 'switch on' : 'switch'}
+            aria-checked={pushState}
+            aria-label="Atualizar o estado no Azure"
+            onClick={() => setPushState((current) => !current)}>
+            <span />
+          </button>
         </div>
-        <button type="button" role="switch" className={pushState ? 'switch on' : 'switch'} aria-checked={pushState} aria-label="Atualizar o estado no Azure" onClick={() => setPushState((current) => !current)}>
-          <span />
-        </button>
-      </div>
-      <div className="stack">
-        {columns.map((column) => (
-          <Field key={column.id} label={column.name}>
-            <select
-              aria-label={`Estado de ${column.name}`}
-              value={columnStates[column.id] ?? ''}
-              onChange={(event) => setColumnStates((current) => ({ ...current, [column.id]: event.target.value }))}
-            >
-              <option value="">Não atualiza</option>
-              {states.map((state) => (
-                <option key={state} value={state}>
-                  {state}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ))}
-      </div>
-      <ErrorBanner message={action.error} onClose={action.clear} />
+        <div className="stack">
+          {columns.map((column) => (
+            <Field key={column.id} label={column.name}>
+              <MenuSelect
+                label={`Estado de ${column.name}`}
+                value={columnStates[column.id] ?? ''}
+                options={[{ id: '', label: 'Não atualiza' }, ...states.map((state) => ({ id: state, label: state }))]}
+                onChange={(state) => setColumnStates((current) => ({ ...current, [column.id]: state }))}
+              />
+            </Field>
+          ))}
+        </div>
+        <ErrorBanner message={action.error} onClose={action.clear} />
       </form>
     </Dialog>
   );
 }
 
-function IntegrationDialogs({
-  providers,
-  providersLoading,
-  setup,
-}: {
-  providers: TaskProviderInfo[] | undefined;
-  providersLoading: boolean;
-  setup: ReturnType<typeof useIntegrationSetup>;
-}) {
-  const choices = choicesFor(setup.categoryId, providers ?? []);
+function IntegrationDialogs({ providers, providersLoading, setup }: { providers: TaskProviderInfo[] | undefined; providersLoading: boolean; setup: ReturnType<typeof useIntegrationSetup> }) {
+  const [categoryId, setCategoryId] = useState('');
+  const [providerId, setProviderId] = useState('');
+  useEffect(() => {
+    if (setup.step !== 'pick') return;
+    setCategoryId('');
+    setProviderId('');
+  }, [setup.step]);
+  const choices = choicesFor(categoryId || null, providers ?? []);
+  const chosen = choices.find((provider) => provider.id === providerId);
+  const continuePick = () => {
+    if (chosen) setup.selectProvider(chosen);
+  };
   return (
     <>
-      {setup.step === 'category' ? (
-        <Dialog
-          title="Tipo de integração"
-          testId="integration-category"
-          onClose={setup.close}
-          actions={<Button onClick={setup.close}>Cancelar</Button>}
-        >
-          <div className="integration-choices">
-            {INTEGRATION_CATEGORIES.map((category) => (
-              <button key={category.id} type="button" className="integration-choice" onClick={() => setup.selectCategory(category.id)}>
-                {category.label}
-              </button>
-            ))}
-          </div>
-        </Dialog>
-      ) : null}
-      {setup.step === 'provider' ? (
+      {setup.step === 'pick' ? (
         <Dialog
           title="Adicionar integração"
           testId="integration-picker"
           onClose={setup.close}
-          actions={<Button onClick={setup.close}>Cancelar</Button>}
-        >
-          <div className="integration-choices">
-            {choices.map((provider) => (
-              <button key={provider.id} type="button" className="integration-choice" onClick={() => setup.selectProvider(provider)}>
-                {provider.displayName}
-              </button>
-            ))}
-          </div>
+          actions={
+            <>
+              <Button onClick={setup.close}>Cancelar</Button>
+              <Button variant="primary" disabled={!chosen} onClick={continuePick}>
+                Continuar
+              </Button>
+            </>
+          }>
+          <Field label="Tipo">
+            <MenuSelect
+              label="Tipo"
+              value={categoryId}
+              placeholder=""
+              options={INTEGRATION_CATEGORIES.map((category) => ({ id: category.id, label: category.label }))}
+              onChange={(id) => {
+                setCategoryId(id);
+                setProviderId('');
+              }}
+            />
+          </Field>
+          <Field label="Integração">
+            <MenuSelect
+              label="Integração"
+              value={providerId}
+              placeholder=""
+              disabled={!categoryId || providersLoading}
+              options={choices.map((provider) => ({ id: provider.id, label: provider.displayName }))}
+              onChange={setProviderId}
+            />
+          </Field>
           {providersLoading ? <Loading /> : null}
-          {!providersLoading && choices.length === 0 ? <Empty title="Nenhuma integração" /> : null}
         </Dialog>
       ) : null}
-      {setup.draft ? (
-        <ConnectionForm
-          key={setup.draft.connection?.id ?? setup.draft.provider.id}
-          provider={setup.draft.provider}
-          connection={setup.draft.connection}
-          onDone={setup.saved}
-        />
-      ) : null}
+      {setup.draft ? <ConnectionForm key={setup.draft.connection?.id ?? setup.draft.provider.id} provider={setup.draft.provider} connection={setup.draft.connection} onDone={setup.saved} /> : null}
     </>
   );
 }
 
 const SAVED_SECRET_MASK = '••••••••••••';
+const autoTestsStarted = new Set<string>();
 
-export function SearchSelect({ label, value, options, disabled, loading = false, onChange }: { label: string; value: string; options: { value: string; label: string }[]; disabled?: boolean; loading?: boolean; onChange(value: string): void }) {
-  const selected = options.find((option) => option.value === value);
-  const [query, setQuery] = useState(selected?.label ?? '');
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const menuRef = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    if (!editing) setQuery(selected?.label ?? '');
-  }, [editing, selected?.label]);
-  useLayoutEffect(() => {
-    if (!open || editing) return;
-    const menu = menuRef.current;
-    const target =
-      menu?.querySelector<HTMLElement>('[aria-selected="true"]') ??
-      [...(menu?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])].find((option) => option.textContent?.trim().endsWith('(atual)'));
-    const item = target?.closest('li');
-    if (!menu || !item) return;
-    menu.scrollTop = Math.max(0, item.offsetTop - menu.clientHeight / 2 + item.clientHeight / 2);
-  }, [open, editing, value, options]);
-  const blocked = disabled || loading;
-  const needle = editing ? query.trim().toLocaleLowerCase('pt-BR') : '';
-  const visible = options.filter((option) => option.label.toLocaleLowerCase('pt-BR').includes(needle));
-  return (
-    <div className="search-select">
-      <input
-        role="combobox"
-        aria-label={label}
-        aria-expanded={open}
-        aria-busy={loading}
-        disabled={blocked}
-        value={loading ? '' : query}
-        placeholder={loading ? 'Carregando...' : options.length === 0 ? 'Nenhum registro...' : 'Selecione'}
-        onFocus={(event) => {
-          setOpen(true);
-          setEditing(false);
-          event.currentTarget.select();
-        }}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setEditing(true);
-          setOpen(true);
-          if (!event.target.value.trim()) onChange('');
-        }}
-        onBlur={() => {
-          window.setTimeout(() => {
-            setOpen(false);
-            setEditing(false);
-            setQuery(selected?.label ?? '');
-          }, 120);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setOpen(false);
-        }}
-      />
-      {!blocked && (value || query.trim()) ? (
-        <button
-          type="button"
-          className="search-select-clear"
-          aria-label={`Limpar ${label}`}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            setQuery('');
-            setEditing(false);
-            setOpen(false);
-            onChange('');
-          }}
-        >
-          ×
-        </button>
-      ) : null}
-      {open && !blocked ? (
-        <ul ref={menuRef} className="search-select-menu" role="listbox">
-          {visible.length === 0 ? <li className="muted">Nenhum registro...</li> : null}
-          {visible.map((option) => (
-            <li key={option.value}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={option.value === value}
-                className={option.value === value ? 'active' : undefined}
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  onChange(option.value);
-                  setQuery(option.label);
-                  setOpen(false);
-                }}
-              >
-                {option.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
-
-function ConnectionForm({ provider, connection, onDone }: { provider: TaskProviderInfo; connection: IntegrationConnection | null; onDone(): void }) {
+function ConnectionForm({ provider, connection, onDone }: { provider: TaskProviderInfo; connection: IntegrationConnection | null; onDone(created?: IntegrationConnection): void }) {
   const [name, setName] = useState(connection?.name ?? provider.displayName);
   const [config, setConfig] = useState<Record<string, string>>(connection?.config ?? {});
   const [secret, setSecret] = useState(connection?.hasSecret ? SAVED_SECRET_MASK : '');
@@ -633,34 +542,32 @@ function ConnectionForm({ provider, connection, onDone }: { provider: TaskProvid
 
   const save = () =>
     action.run(async () => {
-      await call('integrations.save', {
+      const saved = await call('integrations.save', {
         id: connection?.id,
         provider: provider.id,
         name,
         config,
         secret: keptSecret ? undefined : secret || undefined,
-        allowWrite: false,
       });
       setSecret('');
-      onDone();
+      onDone(saved);
     });
 
   return (
     <Dialog
       title={provider.displayName}
       testId="integration-form"
-      onClose={onDone}
+      onClose={() => onDone()}
       actions={
         <>
-          <Button onClick={onDone} disabled={action.busy}>
+          <Button onClick={() => onDone()} disabled={action.busy}>
             Cancelar
           </Button>
           <Button variant="primary" type="submit" form="integration-form-fields" disabled={action.busy || !name.trim() || missing.length > 0 || needsSecret}>
             Salvar
           </Button>
         </>
-      }
-    >
+      }>
       <form
         id="integration-form-fields"
         className="stack"
@@ -668,8 +575,7 @@ function ConnectionForm({ provider, connection, onDone }: { provider: TaskProvid
           event.preventDefault();
           if (action.busy || !name.trim() || missing.length > 0 || needsSecret) return;
           void save();
-        }}
-      >
+        }}>
         <Field label="Nome da conexão" required>
           <input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} />
         </Field>
@@ -678,7 +584,10 @@ function ConnectionForm({ provider, connection, onDone }: { provider: TaskProvid
             <input value={config[field.key] ?? ''} placeholder={field.placeholder} onChange={(event) => setConfig({ ...config, [field.key]: event.target.value })} />
           </Field>
         ))}
-        <Field label={provider.secretLabel} required={!connection?.hasSecret} hint={connection?.hasSecret ? 'Já existe uma credencial salva. Preencha apenas para substituí-la.' : 'Será cifrada pelo sistema operacional.'}>
+        <Field
+          label={provider.secretLabel}
+          required={!connection?.hasSecret}
+          hint={connection?.hasSecret ? 'Já existe uma credencial salva. Preencha apenas para substituí-la' : 'Será cifrada pelo sistema operacional'}>
           <input
             type="password"
             autoComplete="off"
@@ -732,11 +641,17 @@ function IntegrationTable({
   rows,
   onEdit,
   onChanged,
+  testingId,
+  onTestDone,
+  projectId,
 }: {
   label: string;
   rows: { connection: IntegrationConnection; provider: TaskProviderInfo; configured?: boolean }[];
   onEdit(provider: TaskProviderInfo, connection: IntegrationConnection): void;
   onChanged(): void;
+  testingId: string | null;
+  onTestDone(): void;
+  projectId?: string;
 }) {
   if (rows.length === 0) return null;
   return (
@@ -753,7 +668,15 @@ function IntegrationTable({
           <span />
         </div>
         {rows.map((row) => (
-          <IntegrationRow key={row.connection.id} {...row} onEdit={() => onEdit(row.provider, row.connection)} onChanged={onChanged} />
+          <IntegrationRow
+            key={row.connection.id}
+            {...row}
+            autoTest={testingId === row.connection.id}
+            onAutoTestDone={onTestDone}
+            onEdit={() => onEdit(row.provider, row.connection)}
+            onChanged={onChanged}
+            projectId={projectId}
+          />
         ))}
       </div>
     </section>
@@ -764,31 +687,53 @@ function IntegrationRow({
   connection,
   provider,
   configured,
+  autoTest,
+  onAutoTestDone,
   onEdit,
   onChanged,
+  projectId,
 }: {
   connection: IntegrationConnection;
   provider: TaskProviderInfo;
   configured?: boolean;
+  autoTest: boolean;
+  onAutoTestDone(): void;
   onEdit(): void;
   onChanged(): void;
+  projectId?: string;
 }) {
-  const action = useAction();
+  const testAction = useAction();
+  const removeAction = useAction();
   const connected = connection.status === 'connected';
   const authenticated = connection.hasSecret;
+  const testing = testAction.busy || autoTest;
+  const failed = !testing && connection.status === 'error';
+  const failureTip = `Ocorreu um erro na validação: ${connection.lastTestMessage?.trim() || 'não foi possível validar a conexão'}`;
   const test = () =>
-    action.run(async () => {
+    testAction.run(async () => {
       await call('integrations.test', { id: connection.id });
       onChanged();
     });
+  useEffect(() => {
+    if (!autoTest || autoTestsStarted.has(connection.id)) return;
+    autoTestsStarted.add(connection.id);
+    void test().finally(() => {
+      autoTestsStarted.delete(connection.id);
+      onAutoTestDone();
+    });
+  }, [autoTest, connection.id, onAutoTestDone]);
   const remove = () => {
     void (async () => {
-      const ok = await confirmAction(`A conexão “${connection.name}” será removida. A credencial cifrada também será apagada. Tarefas já importadas permanecem.`, {
-        title: 'Excluir conexão',
-      });
+      const ok = await confirmAction(
+        projectId
+          ? `A conexão “${connection.name}” será removida deste projeto. Ela continua nas configurações do aplicativo.`
+          : `A conexão “${connection.name}” será removida das configurações do aplicativo e dos projetos. A credencial cifrada também será apagada. Tarefas já importadas permanecem.`,
+        { title: 'Excluir conexão' },
+      );
       if (!ok) return;
-      await action.run(async () => {
-        await call('integrations.delete', { id: connection.id });
+      await removeAction.run(async () => {
+        if (projectId) await call('integrations.unlink', { projectId, connectionId: connection.id });
+        else await call('integrations.delete', { id: connection.id });
         onChanged();
       });
     })();
@@ -803,37 +748,56 @@ function IntegrationRow({
         </span>
         <span className="ellipsis">{formatDate(connection.lastTestedAt)}</span>
         <div className="task-actions">
-          <button type="button" className="task-icon" title="Testar conexão" aria-label={`Testar conexão ${connection.name}`} disabled={action.busy} onClick={() => void test()}>
-            <TestIcon />
+          <button
+            type="button"
+            className={`task-icon${testing ? ' is-testing' : ''}${failed ? ' warn' : ''}`}
+            title={testing ? 'Testando conexão' : failed ? failureTip : 'Testar conexão'}
+            aria-label={testing ? `Testando conexão ${connection.name}` : failed ? failureTip : `Testar conexão ${connection.name}`}
+            disabled={testing}
+            onClick={() => void test()}>
+            {testing ? <TestSpinner /> : failed ? <ValidationWarnIcon /> : <TestIcon />}
           </button>
           <span className={`task-icon integration-state ${connected ? 'on' : 'off'}`} title={connected ? 'Conectado' : 'Desconectado'} aria-label={connected ? 'Conectado' : 'Desconectado'}>
             <StatusIcon connected={connected} />
           </span>
-          <span className={`task-icon integration-state ${authenticated ? 'on' : 'off'}`} title={authenticated ? 'Autenticado' : 'Não autenticado'} aria-label={authenticated ? 'Autenticado' : 'Não autenticado'}>
+          <span
+            className={`task-icon integration-state ${authenticated ? 'on' : 'off'}`}
+            title={authenticated ? 'Autenticado' : 'Não autenticado'}
+            aria-label={authenticated ? 'Autenticado' : 'Não autenticado'}>
             <AuthIcon />
           </span>
           <button type="button" className="task-icon" title="Editar" aria-label={`Editar ${connection.name}`} onClick={onEdit}>
             <PencilIcon />
           </button>
-          <button type="button" className="task-icon danger" title="Excluir" aria-label={`Excluir ${connection.name}`} disabled={action.busy} onClick={remove}>
+          <button type="button" className="task-icon danger" title="Excluir" aria-label={`Excluir ${connection.name}`} disabled={removeAction.busy} onClick={remove}>
             <TrashIcon />
           </button>
         </div>
       </div>
-      {action.error ? (
+      {testAction.error || removeAction.error ? (
         <div className="integration-row-error">
-          <ErrorBanner message={action.error} onClose={action.clear} />
+          <ErrorBanner message={testAction.error ?? removeAction.error} onClose={testAction.error ? testAction.clear : removeAction.clear} />
         </div>
       ) : null}
     </>
   );
 }
 
-function UploadIcon() {
+function TestSpinner() {
   return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.7" opacity="0.28" />
+      <path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ValidationWarnIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 1.8 14.6 13.4H1.4L8 1.8z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M8 6.1v3.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="8" cy="11.2" r="0.7" fill="currentColor" />
     </svg>
   );
 }
@@ -867,23 +831,6 @@ function AuthIcon() {
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="5.5" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
       <path d="M3.6 12.8c.8-2.2 2.4-3.3 4.4-3.3s3.6 1.1 4.4 3.3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function PencilIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M9.2 3.3 12.7 6.8 6.1 13.4 2.4 13.6 2.6 9.9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M8.2 4.3 11.7 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

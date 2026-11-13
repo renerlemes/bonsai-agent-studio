@@ -3,7 +3,7 @@ import { MCP_OAUTH_REDIRECT_URI, SaveMcpInputSchema, type McpAuth, type McpServe
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Button, Empty, ErrorBanner, Field, Loading, PageHeader, TableEmpty, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
+import { Button, Empty, ErrorBanner, ExportIcon, Field, ImportIcon, Loading, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
 
 const INVALID_MCP_JSON = 'O JSON não é válido.';
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -210,7 +210,12 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
 
   const removeServer = (server: McpServer) => {
     void (async () => {
-      const ok = await confirmAction(`O servidor MCP “${server.name}” será excluído.`, { title: 'Excluir MCP' });
+      const ok = await confirmAction(
+        server.scope === 'global'
+          ? `O servidor MCP “${server.name}” será excluído das configurações do aplicativo e dos projetos.`
+          : `O servidor MCP “${server.name}” será excluído deste projeto.`,
+        { title: 'Excluir MCP' },
+      );
       if (!ok) return;
       await action.run(async () => {
         await call('mcps.delete', { id: server.id });
@@ -249,7 +254,7 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
           <>
             {globalOnly ? (
               <Button onClick={() => void importFile()}>
-                <UploadIcon />
+                <ImportIcon />
                 Importar
               </Button>
             ) : null}
@@ -305,7 +310,7 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
               <div className="task-actions">
                 {globalOnly ? (
                   <button type="button" className="task-icon" aria-label={`Exportar ${server.name}`} title="Exportar" onClick={() => exportServer(server)}>
-                    <DownloadIcon />
+                    <ExportIcon />
                   </button>
                 ) : null}
                 <button type="button" className="task-icon" aria-label={`Editar ${server.name}`} title="Editar" onClick={() => setDraft(draftFrom(server))}>
@@ -438,14 +443,14 @@ function McpEditor({
                 *<span className="field-required-text"> obrigatório</span>
               </span>
             </span>
-            <div className="cm-trigger-bar" role="radiogroup" aria-label="Tipo" aria-required="true">
+            <div className="theme-segment" role="radiogroup" aria-label="Tipo" aria-required="true">
               {(['http', 'sse', 'stdio'] as const).map((id) => (
                 <button
                   key={id}
                   type="button"
                   role="radio"
                   aria-checked={form.transport === id}
-                  className={form.transport === id ? 'selected' : ''}
+                  className={form.transport === id ? 'on' : ''}
                   onClick={() => setForm({ ...form, transport: id, ...(id === 'stdio' ? { auth: 'none' as const, oauthGrantId: null, oauthConnected: false } : {}) })}
                 >
                   {transportLabel(id)}
@@ -456,30 +461,30 @@ function McpEditor({
           {form.transport === 'stdio' ? (
             <>
               <Field label="Executável" required hint="Sem shell. Ex.: npx">
-                <input className="mono" value={form.command} onChange={(e) => setForm({ ...form, command: e.target.value })} maxLength={2000} spellCheck={false} />
+                <input value={form.command} onChange={(e) => setForm({ ...form, command: e.target.value })} maxLength={2000} spellCheck={false} />
               </Field>
-              <Field label="Argumentos" hint="Um por linha.">
-                <textarea className="mono" rows={4} value={form.argsText} onChange={(e) => setForm({ ...form, argsText: e.target.value })} spellCheck={false} />
+              <Field label="Argumentos" hint="Um por linha">
+                <textarea rows={4} value={form.argsText} onChange={(e) => setForm({ ...form, argsText: e.target.value })} spellCheck={false} />
               </Field>
-              <Field label="Variáveis de ambiente" hint="Uma por linha, no formato NOME=valor. O valor é cifrado pelo sistema operacional.">
-                <textarea className="mono" rows={4} value={form.envText} onChange={(e) => setForm({ ...form, envText: e.target.value })} spellCheck={false} />
+              <Field label="Variáveis de ambiente" hint="Uma por linha, no formato NOME=valor. O valor é cifrado pelo sistema operacional">
+                <textarea rows={4} value={form.envText} onChange={(e) => setForm({ ...form, envText: e.target.value })} spellCheck={false} />
               </Field>
             </>
           ) : form.transport ? (
             <>
               <Field label="URL" required>
-                <input className="mono" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} maxLength={2000} spellCheck={false} placeholder="https://" />
+                <input value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} maxLength={2000} spellCheck={false} placeholder="https://" />
               </Field>
               <div className="field">
                 <span className="field-label">Autenticação</span>
-                <div className="cm-trigger-bar" role="radiogroup" aria-label="Autenticação">
+                <div className="theme-segment" role="radiogroup" aria-label="Autenticação">
                   {(['none', 'bearer', 'oauth'] as const).map((id) => (
                     <button
                       key={id}
                       type="button"
                       role="radio"
                       aria-checked={form.auth === id}
-                      className={form.auth === id ? 'selected' : ''}
+                      className={form.auth === id ? 'on' : ''}
                       disabled={authAction.busy}
                       onClick={() => setForm({ ...form, auth: id })}
                     >
@@ -489,14 +494,14 @@ function McpEditor({
                 </div>
               </div>
               {form.auth === 'bearer' ? (
-                <Field label="Token" required hint="Enviado como Authorization: Bearer. O valor é cifrado pelo sistema operacional e substitui um cabeçalho Authorization.">
+                <Field label="Token" required hint="Enviado como Authorization: Bearer. O valor é cifrado pelo sistema operacional e substitui um cabeçalho Authorization">
                   <input type="password" autoComplete="off" value={form.bearerToken} onChange={(e) => setForm({ ...form, bearerToken: e.target.value })} maxLength={16000} spellCheck={false} />
                 </Field>
               ) : null}
               {form.auth === 'oauth' ? (
                 <>
                   <Field label="Client ID" hint={`Opcional. Vazio usa o registro automático do servidor. Se informar um Client ID, cadastre o redirect ${MCP_OAUTH_REDIRECT_URI}.`}>
-                    <input className="mono" value={form.oauthClientId} onChange={(e) => setForm({ ...form, oauthClientId: e.target.value, oauthGrantId: null, oauthConnected: false })} maxLength={2000} spellCheck={false} />
+                    <input value={form.oauthClientId} onChange={(e) => setForm({ ...form, oauthClientId: e.target.value, oauthGrantId: null, oauthConnected: false })} maxLength={2000} spellCheck={false} />
                   </Field>
                   <div className="mcp-auth-status">
                     <Button onClick={authorize} disabled={authAction.busy || action.busy || !/^https?:\/\//i.test(form.url.trim())}>
@@ -506,8 +511,8 @@ function McpEditor({
                   </div>
                 </>
               ) : null}
-              <Field label="Cabeçalhos" hint="Um por linha, no formato Nome=valor. O valor é cifrado pelo sistema operacional.">
-                <textarea className="mono" rows={4} value={form.headersText} onChange={(e) => setForm({ ...form, headersText: e.target.value })} spellCheck={false} />
+              <Field label="Cabeçalhos" hint="Um por linha, no formato Nome=valor. O valor é cifrado pelo sistema operacional">
+                <textarea rows={4} value={form.headersText} onChange={(e) => setForm({ ...form, headersText: e.target.value })} spellCheck={false} />
               </Field>
             </>
           ) : null}
@@ -551,37 +556,3 @@ function McpEditor({
   );
 }
 
-function DownloadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 2.6v6.8M5.2 6.6 8 9.4l2.8-2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function UploadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function PencilIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M9.2 3.3 12.7 6.8 6.1 13.4 2.4 13.6 2.6 9.9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M8.2 4.3 11.7 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}

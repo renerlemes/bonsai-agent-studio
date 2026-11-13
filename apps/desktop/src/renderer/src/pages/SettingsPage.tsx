@@ -8,7 +8,7 @@ import { AssistantsPage } from './AssistantsPage';
 import { SkillsPage } from './SkillsPage';
 import { McpPage } from './McpPage';
 import { AppIntegrationsSection } from './IntegrationsPage';
-import { ErrorBanner, Loading, PageHeader, confirmAction } from '../ui';
+import { ErrorBanner, ExportIcon, ImportIcon, Loading, MenuSelect, PageHeader, confirmAction } from '../ui';
 
 const lines = (s: string): string[] =>
   s
@@ -290,11 +290,16 @@ function SecuritySection({
               <span className="settings-row-label">Permissão máxima de agentes</span>
               <p className="about-note">Projetos só podem tornar esta política mais restritiva</p>
             </div>
-            <select value={sec.maxAgentPermission} onChange={(e) => onCommit({ maxAgentPermission: e.target.value as PermissionMode })}>
-              <option value="read_only">Somente leitura</option>
-              <option value="workspace_write">Escrita no workspace</option>
-              <option value="full_access">Acesso total (sem sandbox)</option>
-            </select>
+            <MenuSelect
+              label="Permissão máxima de agentes"
+              value={sec.maxAgentPermission}
+              options={[
+                { id: 'read_only', label: 'Somente leitura' },
+                { id: 'workspace_write', label: 'Leitura e escrita' },
+                { id: 'full_access', label: 'Acesso total (sem sandbox)' },
+              ]}
+              onChange={(mode) => onCommit({ maxAgentPermission: mode as PermissionMode })}
+            />
           </div>
           <div className="settings-row">
             <div>
@@ -320,14 +325,14 @@ function SecuritySection({
               <span className="settings-row-label">Executáveis</span>
               <p className="about-note">Um por linha, sem extensão. Ex.: git, pnpm. Sempre sem shell</p>
             </div>
-            <textarea className="mono" rows={5} value={execs} onChange={(e) => onExecs(e.target.value)} onBlur={commitLists} />
+            <textarea rows={5} value={execs} onChange={(e) => onExecs(e.target.value)} onBlur={commitLists} />
           </div>
           <div className="settings-row about-key-row">
             <div>
               <span className="settings-row-label">Padrões sensíveis</span>
               <p className="about-note">Um por linha. A comparação ignora maiúsculas e exige aprovação</p>
             </div>
-            <textarea className="mono" rows={6} value={patterns} onChange={(e) => onPatterns(e.target.value)} onBlur={commitLists} />
+            <textarea rows={6} value={patterns} onChange={(e) => onPatterns(e.target.value)} onBlur={commitLists} />
           </div>
         </div>
       </section>
@@ -418,6 +423,7 @@ function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings
               <p className="about-note">Grava uma cópia do banco neste computador</p>
             </div>
             <button type="button" className="about-action" disabled={action.busy} data-testid="export-database" onClick={exportDatabase}>
+              <ExportIcon />
               {kind === 'export' ? 'Exportando…' : 'Exportar'}
             </button>
           </div>
@@ -427,6 +433,7 @@ function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings
               <p className="about-note">Substitui o banco atual pela cópia escolhida. As pastas no disco não mudam</p>
             </div>
             <button type="button" className="about-action" disabled={action.busy} data-testid="import-database" onClick={importDatabase}>
+              <ImportIcon />
               {kind === 'import' ? 'Importando…' : 'Importar'}
             </button>
           </div>
@@ -435,7 +442,7 @@ function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings
               <span className="settings-row-label">Limpar</span>
               <p className="about-note">Remove projetos, grupos e os dados deles. As pastas no disco não são apagadas</p>
             </div>
-            <button type="button" className="about-action" disabled={action.busy} data-testid="clear-database" onClick={() => void clearDatabase()}>
+            <button type="button" className="about-action danger" disabled={action.busy} data-testid="clear-database" onClick={() => void clearDatabase()}>
               {kind === 'clear' ? 'Limpando…' : 'Limpar'}
             </button>
           </div>

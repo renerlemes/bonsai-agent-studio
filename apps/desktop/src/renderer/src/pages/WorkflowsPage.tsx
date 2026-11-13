@@ -3,7 +3,7 @@ import type { WorkflowDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { AddCapsule, Empty, ErrorBanner, Loading, PageHeader, TableEmpty, confirmAction, downloadJson, exportFileName, formatDate, formatRelative } from '../ui';
+import { AddCapsule, ErrorBanner, ExportIcon, Loading, PageHeader, PencilIcon, TableEmpty, TrashIcon, confirmAction, downloadJson, exportFileName, formatDate, formatRelative } from '../ui';
 import { starterGraph } from '../workflow/graph';
 import { WorkflowEditor } from '../workflow/WorkflowEditor';
 
@@ -82,7 +82,7 @@ export function WorkflowsPage({ embedded = false }: { embedded?: boolean } = {})
         embedded ? (
           <TableEmpty>Nenhum workflow neste projeto</TableEmpty>
         ) : (
-          <Empty title="Nenhum workflow neste projeto">Crie um workflow do zero ou instale o template “Implementar → revisar → aprovar”.</Empty>
+          <TableEmpty>Nenhum workflow neste projeto. Crie um workflow do zero ou instale o template “Implementar → revisar → aprovar”</TableEmpty>
         )
       ) : null}
       {ordered.length > 0 ? (
@@ -105,7 +105,7 @@ export function WorkflowsPage({ embedded = false }: { embedded?: boolean } = {})
               <div className="task-actions">
                 {embedded ? null : (
                   <button type="button" className="task-icon" aria-label={`Exportar ${workflow.name}`} title="Exportar" onClick={() => void exportWorkflow(workflow)}>
-                    <DownloadIcon />
+                    <ExportIcon />
                   </button>
                 )}
                 <button
@@ -146,28 +146,3 @@ export function WorkflowsPage({ embedded = false }: { embedded?: boolean } = {})
   );
 }
 
-function DownloadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 2.6v6.8M5.2 6.6 8 9.4l2.8-2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function PencilIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M9.2 3.3 12.7 6.8 6.1 13.4 2.4 13.6 2.6 9.9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M8.2 4.3 11.7 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}

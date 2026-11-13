@@ -1,15 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useState } from 'react';
 import { SaveAgentInputSchema, type AdapterStatus, type AgentDefinition, type PermissionMode, type SaveAgentInput, type SkillDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
 import { listedAssistants } from '../listed-assistants';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Badge, Button, ErrorBanner, Field, InfoBanner, Loading, PageHeader, TableEmpty, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
+import { Badge, Button, ErrorBanner, ExportIcon, Field, ImportIcon, InfoBanner, Loading, MenuSelect, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile } from '../ui';
 
 const PERMISSION_LABEL: Record<PermissionMode, string> = {
   read_only: 'Somente leitura',
-  workspace_write: 'Escrita no workspace',
+  workspace_write: 'Leitura e escrita',
   full_access: 'Acesso total (sem sandbox)',
 };
 
@@ -17,105 +16,15 @@ const newAgent = (adapterId: string, projectId: string | null): SaveAgentInput =
   name: '',
   role: '',
   instructions: '',
-  provider: '',
   model: '',
   adapterId,
   skillIds: [],
-  mcpIds: [],
-  toolIds: ['fs.read'],
   limits: { timeoutMs: 15 * 60 * 1000, maxRetries: 0, maxOutputBytes: 20 * 1024 * 1024 },
-  permissions: { mode: 'read_only', requireApprovalForSensitive: true, allowNetwork: false },
+  permissions: { mode: 'read_only', requireApprovalForSensitive: true },
   projectId,
 });
 
 const assistantConfigured = (status: AdapterStatus): boolean => status.installed && (!status.canLogin || status.auth === 'authenticated');
-
-function AssistantSelect({
-  value,
-  options,
-  onChange,
-}: {
-  value: string;
-  options: { id: string; label: string; disabled: boolean }[];
-  onChange(id: string): void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLUListElement>(null);
-  const current = options.find((option) => option.id === value);
-
-  const openMenu = () => {
-    const rect = rootRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setBox({ top: rect.bottom + 4, left: rect.left, width: rect.width });
-    setOpen(true);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', close, true);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', close, true);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className="menu-select" ref={rootRef}>
-      <button type="button" className="menu-select-button" aria-haspopup="listbox" aria-expanded={open} onClick={() => (open ? setOpen(false) : openMenu())}>
-        <span>{current?.label || (options.length === 0 ? 'Nenhum registro...' : '')}</span>
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M4.2 6.2 8 10l3.8-3.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-      {open && box
-        ? createPortal(
-            <ul ref={menuRef} className="workspace-corner-menu menu-select-menu" role="listbox" style={{ top: box.top, left: box.left, width: box.width }}>
-              {options.length === 0 ? (
-                <li>
-                  <button type="button" disabled>
-                    <span>Nenhum registro...</span>
-                  </button>
-                </li>
-              ) : (
-                options.map((option) => (
-                  <li key={option.id}>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={option.id === value}
-                      disabled={option.disabled}
-                      onClick={() => {
-                        if (option.disabled) return;
-                        onChange(option.id);
-                        setOpen(false);
-                      }}
-                    >
-                      <span>{option.label}</span>
-                    </button>
-                  </li>
-                ))
-              )}
-            </ul>,
-            document.body,
-          )
-        : null}
-    </div>
-  );
-}
 
 const toInput = (a: AgentDefinition): SaveAgentInput => {
   const { createdAt: _c, updatedAt: _u, ...rest } = a;
@@ -145,7 +54,7 @@ function exportAgent(agent: AgentDefinition, catalog: readonly SkillDefinition[]
     const skill = catalog.find((item) => item.id === id);
     return skill ? [skill] : [];
   });
-  const { id: _id, skillIds: _skills, mcpIds: _mcps, createdAt: _c, updatedAt: _u, projectId: _project, ...rest } = agent;
+  const { id: _id, skillIds: _skills, createdAt: _c, updatedAt: _u, projectId: _project, ...rest } = agent;
   downloadJson(exportFileName('Agente', agent.name), {
     kind: 'agent-studio/agent',
     schemaVersion: 2,
@@ -190,7 +99,7 @@ function parseAgentFile(text: string, projectId: string | null): { agents: Agent
         if (!raw || typeof raw !== 'object') throw new Error(INVALID_AGENT_JSON);
         return {
           skillNames: skillNamesOf(raw, fallbackNames),
-          input: SaveAgentInputSchema.parse({ ...raw, id: undefined, skillIds: [], mcpIds: [], projectId }),
+          input: SaveAgentInputSchema.parse({ ...raw, id: undefined, skillIds: [], projectId }),
         };
       }),
     };
@@ -255,7 +164,12 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
 
   const removeAgent = (agent: AgentDefinition) => {
     void (async () => {
-      const ok = await confirmAction(`O agente “${agent.name}” será excluído. Workflows que o usam ficarão inválidos.`, { title: 'Excluir agente' });
+      const ok = await confirmAction(
+        agent.projectId
+          ? `O agente “${agent.name}” será excluído deste projeto.`
+          : `O agente “${agent.name}” será excluído das configurações do aplicativo e dos projetos. Workflows que o usam ficarão inválidos.`,
+        { title: 'Excluir agente' },
+      );
       if (!ok) return;
       await action.run(async () => {
         await call('agents.delete', { id: agent.id });
@@ -286,10 +200,10 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
         });
         const nextSkills = [...new Set([...reboundSkills, ...skillIds])];
         const sameSkills = nextSkills.length === existing.skillIds.length && nextSkills.every((id, index) => id === existing.skillIds[index]);
-        if (!sameSkills || (existing.mcpIds ?? []).length > 0) await call('agents.save', { ...toInput(existing), skillIds: nextSkills, mcpIds: [], projectId });
+        if (!sameSkills) await call('agents.save', { ...toInput(existing), skillIds: nextSkills, projectId });
       } else {
         const { id: _id, ...rest } = toInput(source);
-        await call('agents.save', { ...rest, skillIds, mcpIds: [], projectId });
+        await call('agents.save', { ...rest, skillIds, projectId });
       }
       agents.reload();
     });
@@ -310,7 +224,7 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
           <>
             {globalOnly ? (
               <Button onClick={() => void importFile()}>
-                <UploadIcon />
+                <ImportIcon />
                 Importar
               </Button>
             ) : null}
@@ -368,7 +282,7 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
               <div className="task-actions">
                 {globalOnly ? (
                   <button type="button" className="task-icon" aria-label={`Exportar ${agent.name}`} title="Exportar" onClick={() => void action.run(async () => exportAgent(agent, await call('skills.list', {})))}>
-                    <DownloadIcon />
+                    <ExportIcon />
                   </button>
                 ) : null}
                 <button type="button" className="task-icon" aria-label={`Editar ${agent.name}`} title="Editar" onClick={() => setDraft(toInput(agent))}>
@@ -403,7 +317,7 @@ function AgentEditor({
   const settings = useAsync(() => call('settings.get', {}), []);
   const action = useAction();
   const limits = { timeoutMs: 15 * 60 * 1000, maxRetries: 0, maxOutputBytes: 20 * 1024 * 1024, ...form.limits };
-  const perms = { mode: 'read_only' as PermissionMode, requireApprovalForSensitive: true, allowNetwork: false, ...form.permissions };
+  const perms = { mode: 'read_only' as PermissionMode, requireApprovalForSensitive: true, ...form.permissions };
   const skillIds = form.skillIds ?? [];
   const skillChoices = (skills.data ?? []).filter((skill) => (globalOnly ? skill.scope === 'global' : skill.scope === 'project' && skill.projectId === form.projectId));
   const visibleAssistants = listedAssistants(adapters.data);
@@ -414,8 +328,8 @@ function AgentEditor({
       : []),
   ];
   const maxPermission = settings.data?.security.maxAgentPermission;
-  const order: PermissionMode[] = ['read_only', 'workspace_write', 'full_access'];
-  const exceedsGlobal = maxPermission ? order.indexOf(perms.mode) > order.indexOf(maxPermission) : false;
+  const rank: PermissionMode[] = ['read_only', 'workspace_write', 'full_access'];
+  const exceedsGlobal = maxPermission ? rank.indexOf(perms.mode) > rank.indexOf(maxPermission) : false;
   const close = () => {
     if (!action.busy) onCancel?.();
   };
@@ -432,7 +346,7 @@ function AgentEditor({
   const save = () =>
     action.run(async () => {
       if (!globalOnly && !form.projectId) return;
-      const saved = await call('agents.save', { ...form, limits, permissions: perms, mcpIds: [], projectId: globalOnly ? null : form.projectId });
+      const saved = await call('agents.save', { ...form, model: '', limits, permissions: perms, projectId: globalOnly ? null : form.projectId });
       onSaved(saved);
     });
 
@@ -449,42 +363,42 @@ function AgentEditor({
           <input value={form.role ?? ''} onChange={(e) => setForm({ ...form, role: e.target.value })} maxLength={200} />
         </Field>
         <Field label="Assistente" required>
-          <AssistantSelect
+          <MenuSelect
+            label="Assistente"
             value={form.adapterId}
             options={assistantOptions}
             onChange={(adapterId) => setForm({ ...form, adapterId })}
           />
         </Field>
-        <Field label="Modelo" hint="Vazio = padrão do assistente. Passado com a opção de modelo dele.">
-          <input value={form.model ?? ''} onChange={(e) => setForm({ ...form, model: e.target.value })} maxLength={120} />
+        <Field label="Modelo">
+          <MenuSelect label="Modelo" value="" options={[{ id: '', label: 'Auto' }]} disabled onChange={() => undefined} />
         </Field>
       </div>
-      <Field label="Instruções" hint="Somadas às skills e ao prompt do nó do workflow.">
-        <textarea rows={8} value={form.instructions ?? ''} onChange={(e) => setForm({ ...form, instructions: e.target.value })} className="mono" />
+      <Field label="Instruções">
+        <textarea rows={8} value={form.instructions ?? ''} onChange={(e) => setForm({ ...form, instructions: e.target.value })} />
       </Field>
 
       <h3>Permissões</h3>
-      <Field label="Modo de permissão" hint="Mapeado para o modo de sandbox/aprovação do assistente.">
-        <select value={perms.mode} onChange={(e) => setForm({ ...form, permissions: { ...perms, mode: e.target.value as PermissionMode } })}>
-          {order.map((m) => (
-            <option key={m} value={m}>
-              {PERMISSION_LABEL[m]}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <div className="cm-toggle-row">
-        <strong>Exigir aprovação para comandos sensíveis</strong>
-        <button
-          type="button"
-          role="switch"
-          className={perms.requireApprovalForSensitive ? 'switch on' : 'switch'}
-          aria-checked={perms.requireApprovalForSensitive}
-          aria-label="Exigir aprovação para comandos sensíveis"
-          onClick={() => setForm({ ...form, permissions: { ...perms, requireApprovalForSensitive: !perms.requireApprovalForSensitive } })}
-        >
-          <span />
-        </button>
+      <div className="grid cols-2">
+        <Field label="Modo de permissão">
+          <MenuSelect
+            label="Modo de permissão"
+            value={perms.mode}
+            options={(['read_only', 'workspace_write'] as const).map((mode) => ({ id: mode, label: PERMISSION_LABEL[mode] }))}
+            onChange={(mode) => setForm({ ...form, permissions: { ...perms, mode: mode as PermissionMode } })}
+          />
+        </Field>
+        <div className="field">
+          <span className="field-label">Exigir aprovação para comandos sensíveis</span>
+          <div className="theme-segment" role="radiogroup" aria-label="Exigir aprovação para comandos sensíveis">
+            <button type="button" role="radio" aria-checked={perms.requireApprovalForSensitive} className={perms.requireApprovalForSensitive ? 'on' : ''} onClick={() => setForm({ ...form, permissions: { ...perms, requireApprovalForSensitive: true } })}>
+              Sim
+            </button>
+            <button type="button" role="radio" aria-checked={!perms.requireApprovalForSensitive} className={perms.requireApprovalForSensitive ? '' : 'on'} onClick={() => setForm({ ...form, permissions: { ...perms, requireApprovalForSensitive: false } })}>
+              Não
+            </button>
+          </div>
+        </div>
       </div>
       {exceedsGlobal ? (
         <InfoBanner tone="warn">A política global limita agentes a “{PERMISSION_LABEL[maxPermission!]}”. Na execução, a permissão será reduzida automaticamente.</InfoBanner>
@@ -589,37 +503,3 @@ function AgentEditor({
   );
 }
 
-function DownloadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 2.4v7.1M5.1 6.7 8 9.6l2.9-2.9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.4v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function UploadIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function PencilIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M9.2 3.3 12.7 6.8 6.1 13.4 2.4 13.6 2.6 9.9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M8.2 4.3 11.7 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}

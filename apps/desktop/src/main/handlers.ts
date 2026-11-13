@@ -338,6 +338,12 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
     'integrations.list': () => db.integrations.list(),
     'integrations.save': (input) => sync.save(input),
     'integrations.delete': ({ id }) => ({ deleted: sync.delete(id) }),
+    'integrations.link': ({ projectId, connectionId }) => {
+      db.integrations.link(projectId, connectionId);
+      return { linked: true as const };
+    },
+    'integrations.unlink': ({ projectId, connectionId }) => ({ removed: db.integrations.unlink(projectId, connectionId) }),
+    'integrations.projectList': ({ projectId }) => db.integrations.listForProject(projectId),
     'integrations.test': ({ id }) => sync.test(id),
     'integrations.projects': ({ id }) => sync.projects(id),
     'integrations.import': (input) => sync.importTasks(input),

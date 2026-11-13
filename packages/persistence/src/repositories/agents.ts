@@ -16,21 +16,14 @@ export class AgentsRepository {
     const skillIds = this.sql
       .all<{ skill_id: string }>('SELECT skill_id FROM agent_skills WHERE agent_id = ? ORDER BY position', id)
       .map((s) => s.skill_id);
-    const toolIds = this.sql.all<{ tool_id: string }>('SELECT tool_id FROM agent_tools WHERE agent_id = ? ORDER BY tool_id', id).map((t) => t.tool_id);
-    const mcpIds = this.sql
-      .all<{ mcp_id: string }>('SELECT mcp_id FROM agent_mcps WHERE agent_id = ? ORDER BY position', id)
-      .map((row) => row.mcp_id);
     return {
       id,
       name: String(r.name),
       role: String(r.role ?? ''),
       instructions: String(r.instructions ?? ''),
-      provider: String(r.provider ?? ''),
       model: String(r.model ?? ''),
       adapterId: String(r.adapter_id),
       skillIds,
-      mcpIds,
-      toolIds,
       limits: AgentLimitsSchema.parse(json(r.limits_json, {})),
       permissions: AgentPermissionPolicySchema.parse(json(r.permissions_json, {})),
       projectId: strOrNull(r.project_id),
@@ -65,12 +58,11 @@ export class AgentsRepository {
       const exists = data.id ? this.sql.get('SELECT id FROM agent_definitions WHERE id = ?', data.id) : undefined;
       if (exists) {
         this.sql.run(
-          `UPDATE agent_definitions SET name = ?, role = ?, instructions = ?, provider = ?, model = ?, adapter_id = ?,
+          `UPDATE agent_definitions SET name = ?, role = ?, instructions = ?, model = ?, adapter_id = ?,
              limits_json = ?, permissions_json = ?, project_id = ?, updated_at = ? WHERE id = ?`,
           data.name,
           data.role,
           data.instructions,
-          data.provider,
           data.model,
           data.adapterId,
           JSON.stringify(data.limits),
@@ -81,13 +73,12 @@ export class AgentsRepository {
         );
       } else {
         this.sql.run(
-          `INSERT INTO agent_definitions (id, name, role, instructions, provider, model, adapter_id, limits_json, permissions_json, project_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO agent_definitions (id, name, role, instructions, model, adapter_id, limits_json, permissions_json, project_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           id,
           data.name,
           data.role,
           data.instructions,
-          data.provider,
           data.model,
           data.adapterId,
           JSON.stringify(data.limits),
@@ -101,14 +92,6 @@ export class AgentsRepository {
       [...new Set(data.skillIds)].forEach((skillId, position) => {
         this.sql.run('INSERT INTO agent_skills (agent_id, skill_id, position) VALUES (?, ?, ?)', id, skillId, position);
       });
-      this.sql.run('DELETE FROM agent_mcps WHERE agent_id = ?', id);
-      [...new Set(data.mcpIds)].forEach((mcpId, position) => {
-        this.sql.run('INSERT INTO agent_mcps (agent_id, mcp_id, position) VALUES (?, ?, ?)', id, mcpId, position);
-      });
-      this.sql.run('DELETE FROM agent_tools WHERE agent_id = ?', id);
-      for (const toolId of new Set(data.toolIds)) {
-        this.sql.run('INSERT INTO agent_tools (agent_id, tool_id) VALUES (?, ?)', id, toolId);
-      }
     });
     return this.get(id);
   }
@@ -120,6 +103,12 @@ export class AgentsRepository {
   }
 
   delete(id: string): boolean {
+    const current = this.find(id);
+    if (!current) return false;
+    if (current.projectId === null) {
+      const copies = this.sql.all<{ id: string }>('SELECT id FROM agent_definitions WHERE project_id IS NOT NULL AND name = ?', current.name);
+      for (const copy of copies) this.delete(copy.id);
+    }
     return this.sql.run('DELETE FROM agent_definitions WHERE id = ?', id).changes > 0;
   }
 }

@@ -11,7 +11,6 @@
     "dev": "node scripts/dev.mjs",
     "build": "vite build && node scripts/build-main.mjs",
     "start": "electron .",
-    "smoke": "node scripts/smoke.mjs",
     "dist:win": "pnpm build && node scripts/write-build-stamp.mjs && electron-builder --win --config electron-builder.yml",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
   },

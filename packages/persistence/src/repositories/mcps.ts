@@ -162,6 +162,10 @@ export class McpsRepository {
   async delete(id: string): Promise<boolean> {
     const row = this.findRow(id);
     if (!row) return false;
+    if (row.scope === 'global') {
+      const copies = this.sql.all<{ id: string }>("SELECT id FROM mcp_servers WHERE scope = 'project' AND name = ?", row.name);
+      for (const copy of copies) await this.delete(copy.id);
+    }
     if (row.secretRef) this.secrets.delete(row.secretRef);
     return this.sql.run('DELETE FROM mcp_servers WHERE id = ?', id).changes > 0;
   }

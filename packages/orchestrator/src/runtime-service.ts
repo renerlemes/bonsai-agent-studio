@@ -279,8 +279,8 @@ export class RuntimeService {
     if (!columnId) return null;
     const column = this.db.columns.list(task.projectId).find((item) => item.id === columnId);
     const message = options?.message?.trim() ?? '';
-    const agentId = options?.agentId || column?.agentId;
-    if (!column || !agentId || (!message && !options?.agentId && !column.startAgent)) return null;
+    const agentId = options?.agentId;
+    if (!column || !agentId || (!message && !options?.agentId)) return null;
     const agent = this.db.agents.find(agentId);
     if (!agent) throw new RuntimeError('O agente desta coluna não existe.', 'AGENT_NOT_FOUND');
     const project = this.db.projects.get(task.projectId);
@@ -302,10 +302,10 @@ export class RuntimeService {
           config: {
             agentId: agent.id,
             prompt,
-            model: column.model,
-            permissionMode: column.permissionMode,
+            model: '',
+            permissionMode: 'auto',
             timeoutMs: null,
-            retry: { maxRetries: 0, backoffMs: 1000 },
+            retry: { maxRetries: agent.limits.maxRetries, backoffMs: 1000 },
             onInterrupt: 'fail',
           },
         },
@@ -569,11 +569,25 @@ export class RuntimeService {
     return moved;
   }
 
+  /** Nó de agente sem `retry` usa o padrão gravado no agente. */
+  private withAgentRetryDefaults(graph: WorkflowGraph): WorkflowGraph {
+    return {
+      ...graph,
+      nodes: graph.nodes.map((node) => {
+        if (node.type !== 'agent' || node.config.retry) return node;
+        const agentId = typeof node.config.agentId === 'string' ? node.config.agentId : '';
+        const agent = agentId ? this.db.agents.find(agentId) : null;
+        if (!agent) return node;
+        return { ...node, config: { ...node.config, retry: { maxRetries: agent.limits.maxRetries, backoffMs: 1000 } } };
+      }),
+    };
+  }
+
   private launch(run: WorkflowRun, input: ExecutionInput, resume: ResumeState | undefined, keepTaskColumn: boolean): void {
     const store = this.createStore();
     const executor = new WorkflowExecutor({
       runId: run.id,
-      graph: run.graph,
+      graph: this.withAgentRetryDefaults(run.graph),
       input,
       store,
       handlers: { agent: this.agentHandler(), command: this.commandHandler() },
@@ -703,7 +717,8 @@ export class RuntimeService {
       const requestedMode = ctx.config.permissionMode === 'auto' ? agent.permissions.mode : ctx.config.permissionMode;
       const permission = effectiveAgentPermission(requestedMode, policy);
       if (permission !== requestedMode) {
-        ctx.emit('log', { level: 'warn', message: `Permissão do agente reduzida de ${requestedMode} para ${permission} pela política de segurança.` });
+        const name = (mode: string) => (mode === 'read_only' ? 'Somente leitura' : mode === 'workspace_write' ? 'Leitura e escrita' : mode === 'full_access' ? 'Acesso total' : mode);
+        ctx.emit('log', { level: 'warn', message: `Permissão do agente reduzida de ${name(requestedMode)} para ${name(permission)} pela política de segurança.` });
       }
       const skills = this.db.skills.getMany(agent.skillIds);
       const mcpServers = await this.mcpServersForProject(project.id);
@@ -724,7 +739,6 @@ export class RuntimeService {
         cwd: project.path,
         model: ctx.config.model.trim() || agent.model || null,
         permission,
-        allowNetwork: agent.permissions.allowNetwork,
         isGitRepo: await gitRecognizesWorkTree(this.supervisor, project.path),
         mcpServers,
       };
@@ -744,8 +758,19 @@ export class RuntimeService {
             baseEnv: this.opts.baseEnv,
             onProcessStarted: (info) =>
               ctx.emit('process.started', { pid: info.pid ?? null, command: info.command, args: info.args.slice(0, 40), adapterId: adapter.id, permission, attempt: ctx.attempt }),
-            onEvent: (e) => {
+            onEvent: async (e) => {
               if (e.kind === 'log' && e.stream === 'stderr') stderr.push(e.text);
+              if (e.kind === 'approval_requested' && adapter.capabilities.approvalRequests && agent.permissions.requireApprovalForSensitive) {
+                const decision = await ctx.requestApproval({
+                  kind: 'agent_request',
+                  message: e.message,
+                  details: e.detail,
+                });
+                if (!decision.approved) {
+                  throw new NodeExecutionError(`Aprovação rejeitada${decision.comment ? `: ${decision.comment}` : ''}`, { retryable: false });
+                }
+                return;
+              }
               this.emitAgentEvent(ctx.emit, e);
             },
           });

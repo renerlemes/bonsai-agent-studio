@@ -49,7 +49,7 @@ O runtime roda **dentro do processo principal do Electron** como biblioteca sem 
 
 ## Persistência
 
-Tabelas: `settings`, `projects`, `agent_definitions`, `skill_definitions`, `mcp_servers`, `agent_skills`, `agent_mcps`, `agent_tools`, `workflow_definitions`, `workflow_runs`, `node_runs`, `run_events`, `approvals`, `tasks`, `external_projects`, `external_tasks`, `task_sync_events`, `integration_connections`, `project_integration_bindings`, `secrets`. Chaves estrangeiras ativas, WAL, migrações em transação. Exportar grava uma cópia pelo backup do SQLite. Importar troca o arquivo depois de conferir `schema_migrations`, recusa um banco mais novo e aplica as migrações que faltam.
+Tabelas: `settings`, `projects`, `agent_definitions`, `skill_definitions`, `mcp_servers`, `agent_skills`, `workflow_definitions`, `workflow_runs`, `node_runs`, `run_events`, `approvals`, `tasks`, `external_projects`, `external_tasks`, `task_sync_events`, `integration_connections`, `project_integration_bindings`, `secrets`. A migração 26 remove `agent_tools`, `agent_mcps`, `agent_definitions.provider`, as colunas de agente da coluna do quadro e `integration_connections.allow_write`. O renderer usa um select só (`MenuSelect`) e um botão de cápsula. Chaves estrangeiras ativas, WAL, migrações em transação. Exportar grava uma cópia pelo backup do SQLite. Importar troca o arquivo depois de conferir `schema_migrations`, recusa um banco mais novo e aplica as migrações que faltam.
 
 ## Segurança
 
@@ -80,7 +80,7 @@ Tabelas: `settings`, `projects`, `agent_definitions`, `skill_definitions`, `mcp_
 - O isolamento de arquivos/rede de um agente depende da sandbox da própria CLI (ex.: `--sandbox read-only|workspace-write` do Codex). O modo "acesso total" desativa essa proteção.
 - Nós de comando: sem shell, executável na allowlist e `cwd` dentro do projeto; um executável permitido (ex.: `node`, `npm`) pode executar código arbitrário.
 - O lock de workspace evita dois agentes escrevendo ao mesmo tempo no mesmo projeto pelo Agent Studio; não impede alterações externas.
-- As variáveis `AGENT_STUDIO_DATA_DIR` e `AGENT_STUDIO_SMOKE_*` alteram o comportamento do executável (diretório de dados e modo de teste); quem pode defini-las já tem acesso ao usuário.
+- A variável `AGENT_STUDIO_DATA_DIR` altera o diretório de dados do executável; quem pode defini-la já tem acesso ao usuário.
 - A instalação do Claude Code no Windows usa o comando do quickstart oficial. O Defender pode classificar essa linha de comando como Trojan:Win32/Command.A!ml. Os testes conferem os argumentos sem iniciar o processo.
 
 ## Adapters de agentes

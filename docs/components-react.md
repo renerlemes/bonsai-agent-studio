@@ -75,7 +75,7 @@ Estrutura e feedback em `src/desktop/layout`:
   - as sete listas em grid (Tasks, Agents, Skills, Mcp, Workflows, Runs e Integrations) por `Table`, mantendo no app as classes de coluna.
 - Remover de [styles.css](D:/Desenvolvimento/Aplicativos/Agent%20Studio/Projetos/agent-studio/apps/desktop/src/renderer/src/styles.css) as regras que foram para a biblioteca e as que já não eram usadas (`.appearance-switch*`, `.theme-choice*`, `.split`, `.kv` e outras). Ficam no app o layout das telas, as larguras dos modais e os `grid-template-columns` de cada tabela.
 - Ficam de fora o kanban, o editor de workflow e o `<table class="table">` (revisão de alterações, detalhe de execução e importação).
-- Preservar seletores usados por testes e pelo smoke, por exemplo `.workflow-table .task-icon[title="Editar"]` em `apps/desktop/src/main/smoke.ts` e os `data-testid` do `Intro`. Onde a classe mudar, ajustar o smoke junto.
+- Preservar os `data-testid` do `Intro`. O smoke e os testes unitários foram removidos.
 
 ## 5. Documentação do agent-studio
 

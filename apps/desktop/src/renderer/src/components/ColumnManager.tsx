@@ -19,10 +19,8 @@ import {
 import { call } from '../api';
 import { layoutCenter, mergeColumnDrafts, rememberEdges, shiftColumn, shiftNeighbor, slide } from '../column-order';
 import { useAction } from '../hooks';
-import { Button, ErrorBanner, Field, confirmAction } from '../ui';
+import { Button, ErrorBanner, Field, MenuSelect, PencilIcon, TrashIcon, confirmAction } from '../ui';
 import { COLUMN_ICON_LABEL, ColumnGlyph, GripIcon } from './column-icons';
-
-const UNAVAILABLE = 'Em implantação';
 
 const AUTOMATION_STATUS_LABEL: Record<ColumnAutomationStatus, string> = {
   success: 'Sucesso',
@@ -32,15 +30,6 @@ const AUTOMATION_STATUS_LABEL: Record<ColumnAutomationStatus, string> = {
   cancelled: 'Cancelado',
   waiting_input: 'Aguardando entrada',
 };
-
-function completedMove(column: BoardColumn): ColumnAutomation | undefined {
-  return column.automations.find((item) => item.enabled && item.trigger === 'task_completed' && item.action === 'move_to_column');
-}
-
-function moveTargetName(move: ColumnAutomation, columns: readonly BoardColumn[]): string {
-  if (move.targetColumnId === NEXT_COLUMN_TARGET) return 'a próxima coluna';
-  return columns.find((item) => item.id === move.targetColumnId)?.name ?? 'uma coluna indisponível';
-}
 
 const AUTOMATION_TRIGGERS = [
   { id: 'task_entered', label: 'Ao entrar uma tarefa' },
@@ -272,12 +261,7 @@ export function ColumnManager({
     const fallback = ordered[at - 1] ?? ordered[at + 1];
     const count = tasks.filter((task) => task.columnId === column.id).length;
     void (async () => {
-      const moved =
-        count > 0 && fallback
-          ? count === 1
-            ? ` A tarefa dela passa para “${fallback.name}”.`
-            : ` As ${count} tarefas passam para “${fallback.name}”.`
-          : '';
+      const moved = count > 0 && fallback ? (count === 1 ? ` A tarefa dela passa para “${fallback.name}”.` : ` As ${count} tarefas passam para “${fallback.name}”.`) : '';
       const ok = await confirmAction(`A coluna “${column.name}” será excluída.${moved}`, { title: 'Excluir coluna' });
       if (!ok) return;
       const deleted = await action.run(async () => {
@@ -292,9 +276,7 @@ export function ColumnManager({
         return next;
       });
       setDrafts((current) =>
-        current
-          .filter((item) => item.id !== column.id)
-          .map((item) => ({ ...item, automations: item.automations.filter((automation) => automation.targetColumnId !== column.id) })),
+        current.filter((item) => item.id !== column.id).map((item) => ({ ...item, automations: item.automations.filter((automation) => automation.targetColumnId !== column.id) })),
       );
       if (neighbor) setSelectedId(neighbor);
       onChanged();
@@ -312,10 +294,6 @@ export function ColumnManager({
           description: column.description,
           icon: column.icon,
           color: column.color,
-          startAgent: column.startAgent,
-          agentId: column.agentId,
-          model: column.model,
-          permissionMode: column.permissionMode,
           handoffContext: column.handoffContext,
           clearStatus: column.clearStatus,
           automations: column.automations,
@@ -344,8 +322,7 @@ export function ColumnManager({
       className="confirm-backdrop cm-backdrop"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close();
-      }}
-    >
+      }}>
       <form
         className="column-manager"
         role="dialog"
@@ -357,10 +334,8 @@ export function ColumnManager({
           event.preventDefault();
           if (event.target !== event.currentTarget || action.busy || !columnsReady) return;
           void save();
-        }}
-      >
+        }}>
         <header className="cm-head">
-          <ColumnsTitleIcon />
           <h2 id="column-manager-title">Gerenciar colunas</h2>
           <button type="button" className="confirm-close" aria-label="Fechar" onClick={close}>
             <CloseIcon />
@@ -369,13 +344,7 @@ export function ColumnManager({
         <div className={`cm-body ${overview ? 'is-overview' : ''}`}>
           <aside className="cm-side">
             <p className="cm-kicker">Visão geral</p>
-            <button
-              type="button"
-              className={`cm-col ${overview ? 'active' : ''}`}
-              data-testid="column-overview"
-              aria-current={overview ? 'true' : undefined}
-              onClick={() => setSelectedId(null)}
-            >
+            <button type="button" className={`cm-col ${overview ? 'active' : ''}`} data-testid="column-overview" aria-current={overview ? 'true' : undefined} onClick={() => setSelectedId(null)}>
               <span className="cm-grip-gap" aria-hidden="true" />
               <span className="cm-col-icon">
                 <OverviewIcon />
@@ -415,17 +384,11 @@ export function ColumnManager({
                           tableShift.current.clear();
                           setDragOrder(null);
                           finishColumnDrag();
-                        }}
-                      >
+                        }}>
                         <GripIcon />
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="cm-col-hit"
-                      aria-current={selected ? 'true' : undefined}
-                      onClick={() => setSelectedId(column.id)}
-                    >
+                    <button type="button" className="cm-col-hit" aria-current={selected ? 'true' : undefined} onClick={() => setSelectedId(column.id)}>
                       <span className="cm-col-icon" style={{ color: column.color }}>
                         <ColumnGlyph name={column.icon} />
                       </span>
@@ -439,10 +402,10 @@ export function ColumnManager({
               <PlusIcon />
               Adicionar coluna
             </button>
-            <Button type="button" variant="danger" className="cm-remove" disabled={action.busy || removeDisabled} title={removeTitle} onClick={() => draft && remove(draft)}>
+            <button type="button" className="about-action danger cm-remove" disabled={action.busy || removeDisabled} title={removeTitle} onClick={() => draft && remove(draft)}>
               <TrashIcon />
               Remover coluna
-            </Button>
+            </button>
           </aside>
           {overview ? (
             <div className="cm-main cm-main-overview">
@@ -477,19 +440,12 @@ export function ColumnManager({
                     <h3 className="cm-card-title">Geral</h3>
                     <div className="stack">
                       <Field label="Nome" required>
-                        <input
-                          ref={nameRef}
-                          value={draft.name}
-                          maxLength={80}
-                          aria-label="Nome"
-                          onChange={(event) => patch({ name: event.target.value })}
-                        />
+                        <input ref={nameRef} value={draft.name} maxLength={80} aria-label="Nome" onChange={(event) => patch({ name: event.target.value })} />
                       </Field>
                       <Field label="Descrição">
                         <input
                           value={draft.description}
                           maxLength={500}
-                          placeholder="Para que serve esta coluna?"
                           aria-label="Descrição"
                           onChange={(event) => patch({ description: event.target.value })}
                         />
@@ -520,12 +476,7 @@ export function ColumnManager({
                               />
                             ))}
                             <label className="cm-color-more" title="Outra cor">
-                              <input
-                                type="color"
-                                value={draft.color}
-                                aria-label="Outra cor"
-                                onChange={(event) => patch({ color: event.target.value.toLowerCase() })}
-                              />
+                              <input type="color" value={draft.color} aria-label="Outra cor" onChange={(event) => patch({ color: event.target.value.toLowerCase() })} />
                               <ChevronIcon />
                             </label>
                           </div>
@@ -541,7 +492,7 @@ export function ColumnManager({
                     <div className="cm-toggle-row">
                       <div>
                         <strong>Repassar o contexto quando o agente muda</strong>
-                        <p className="field-hint">Leva adiante o contexto da conversa quando outro agente assume a coluna.</p>
+                        <p className="field-hint">Leva adiante o contexto da conversa quando outro agente assume a coluna</p>
                       </div>
                       <button
                         type="button"
@@ -549,8 +500,7 @@ export function ColumnManager({
                         className={draft.handoffContext ? 'switch on' : 'switch'}
                         aria-checked={draft.handoffContext}
                         aria-label="Repassar o contexto quando o agente muda"
-                        onClick={() => patch({ handoffContext: !draft.handoffContext })}
-                      >
+                        onClick={() => patch({ handoffContext: !draft.handoffContext })}>
                         <span />
                       </button>
                     </div>
@@ -563,7 +513,7 @@ export function ColumnManager({
                     <div className="cm-toggle-row">
                       <div>
                         <strong>Limpar status</strong>
-                        <p className="field-hint">Esconde o indicador da execução quando a tarefa entra nesta coluna.</p>
+                        <p className="field-hint">Esconde o indicador da execução quando a tarefa entra nesta coluna</p>
                       </div>
                       <button
                         type="button"
@@ -571,8 +521,7 @@ export function ColumnManager({
                         className={draft.clearStatus ? 'switch on' : 'switch'}
                         aria-checked={draft.clearStatus}
                         aria-label="Limpar status"
-                        onClick={() => patch({ clearStatus: !draft.clearStatus })}
-                      >
+                        onClick={() => patch({ clearStatus: !draft.clearStatus })}>
                         <span />
                       </button>
                     </div>
@@ -589,9 +538,7 @@ export function ColumnManager({
                 <AutomationIcon />
                 Automações
               </h3>
-              <div className="cm-auto-list">
-                {draft ? <ColumnAutomations column={draft} columns={drafts} busy={action.busy} onChange={(automations) => patch({ automations })} /> : null}
-              </div>
+              <div className="cm-auto-list">{draft ? <ColumnAutomations column={draft} columns={drafts} busy={action.busy} onChange={(automations) => patch({ automations })} /> : null}</div>
             </aside>
           )}
         </div>
@@ -628,7 +575,7 @@ function ColumnOverview({
       <div className="cm-ov-sticky">
         <div className="cm-ov-line cm-ov-groups" role="row">
           <span />
-          <span className="cm-ov-group cm-ov-span-2 cm-ov-split" role="columnheader">
+          <span className="cm-ov-group cm-ov-split" role="columnheader">
             Conversa
           </span>
           <span className="cm-ov-group cm-ov-split" role="columnheader">
@@ -643,15 +590,10 @@ function ColumnOverview({
           <span className="cm-ov-center cm-ov-split" role="columnheader">
             Repasse
           </span>
-          <span role="columnheader" title={UNAVAILABLE}>
-            Sessão
-          </span>
           <span className="cm-ov-center cm-ov-split" role="columnheader">
             Limpar
           </span>
-          <span className="cm-ov-split" role="columnheader">
-            Ao concluir
-          </span>
+          <span className="cm-ov-center cm-ov-split" role="columnheader" aria-label="Quantidade" />
         </div>
       </div>
       {columns.map((column) => {
@@ -673,13 +615,9 @@ function ColumnOverview({
                 aria-checked={column.handoffContext}
                 aria-label={`Repassar o contexto em ${column.name}`}
                 disabled={busy}
-                onClick={() => onPatch(column.id, { handoffContext: !column.handoffContext })}
-              >
+                onClick={() => onPatch(column.id, { handoffContext: !column.handoffContext })}>
                 <span />
               </button>
-            </span>
-            <span role="cell">
-              <Unavailable />
             </span>
             <span className="cm-ov-center cm-ov-split" role="cell">
               <button
@@ -689,13 +627,12 @@ function ColumnOverview({
                 aria-checked={column.clearStatus}
                 aria-label={`Limpar status em ${column.name}`}
                 disabled={busy}
-                onClick={() => onPatch(column.id, { clearStatus: !column.clearStatus })}
-              >
+                onClick={() => onPatch(column.id, { clearStatus: !column.clearStatus })}>
                 <span />
               </button>
             </span>
-            <span className="cm-ov-split ellipsis" role="cell">
-              <CompletedMove column={column} columns={columns} />
+            <span className="cm-ov-center cm-ov-split" role="cell">
+              <span className="badge">{column.automations.length}</span>
             </span>
           </div>
         );
@@ -704,40 +641,7 @@ function ColumnOverview({
   );
 }
 
-function Muted({ children, title }: { children: ReactNode; title?: string }) {
-  return (
-    <span className="cm-ov-muted" title={title}>
-      {children}
-    </span>
-  );
-}
-
-function Unavailable() {
-  return <Muted title={UNAVAILABLE}>—</Muted>;
-}
-
-function CompletedMove({ column, columns }: { column: BoardColumn; columns: readonly BoardColumn[] }) {
-  const move = completedMove(column);
-  if (!move) return <Muted>—</Muted>;
-  const name = move.targetColumnId === NEXT_COLUMN_TARGET ? 'Próxima' : moveTargetName(move, columns);
-  return (
-    <span className="ellipsis" title={automationSummary(move, columns)}>
-      {name}
-    </span>
-  );
-}
-
-function ColumnAutomations({
-  column,
-  columns,
-  busy,
-  onChange,
-}: {
-  column: BoardColumn;
-  columns: readonly BoardColumn[];
-  busy: boolean;
-  onChange: (automations: ColumnAutomation[]) => void;
-}) {
+function ColumnAutomations({ column, columns, busy, onChange }: { column: BoardColumn; columns: readonly BoardColumn[]; busy: boolean; onChange: (automations: ColumnAutomation[]) => void }) {
   const [moveOpen, setMoveOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -878,8 +782,7 @@ function ColumnAutomations({
                   shiftRef.current.clear();
                   setDragOrder(null);
                   finishDrag();
-                }}
-              >
+                }}>
                 <GripIcon />
               </button>
               <span className="cm-auto-glyph">
@@ -893,13 +796,7 @@ function ColumnAutomations({
                 <button type="button" className="cm-auto-icon" aria-label="Editar automação" disabled={busy} onClick={() => openMove(item.id)}>
                   <PencilIcon />
                 </button>
-                <button
-                  type="button"
-                  className="cm-auto-icon"
-                  aria-label="Excluir automação"
-                  disabled={busy}
-                  onClick={() => onChange(automations.filter((current) => current.id !== item.id))}
-                >
+                <button type="button" className="cm-auto-icon" aria-label="Excluir automação" disabled={busy} onClick={() => onChange(automations.filter((current) => current.id !== item.id))}>
                   <TrashIcon />
                 </button>
                 <button
@@ -909,8 +806,7 @@ function ColumnAutomations({
                   aria-checked={item.enabled}
                   aria-label="Habilitar automação"
                   disabled={busy}
-                  onClick={() => onChange(automations.map((current) => (current.id === item.id ? { ...current, enabled: !current.enabled } : current)))}
-                >
+                  onClick={() => onChange(automations.map((current) => (current.id === item.id ? { ...current, enabled: !current.enabled } : current)))}>
                   <span />
                 </button>
               </span>
@@ -940,23 +836,23 @@ function iconOption(icon: ColumnIcon, color: string): SplitOption {
 
 type SplitOption = { value: string; label: string; icon?: ColumnIcon; color?: string; arrow?: boolean; glyph?: ReactNode };
 
-function SplitOptionFace({ item }: { item: SplitOption }) {
-  return (
-    <span className="split-select-value">
-      {item.glyph ? (
-        <span className="cm-auto-glyph">{item.glyph}</span>
-      ) : item.icon ? (
-        <span className="split-select-mark" style={item.color ? { color: item.color } : undefined}>
-          <ColumnGlyph name={item.icon} />
-        </span>
-      ) : item.arrow ? (
-        <span className="split-select-mark split-select-arrow">
-          <ArrowRightIcon />
-        </span>
-      ) : null}
-      <span>{item.label}</span>
-    </span>
-  );
+function optionIcon(item: SplitOption): ReactNode {
+  if (item.glyph) return <span className="cm-auto-glyph">{item.glyph}</span>;
+  if (item.icon) {
+    return (
+      <span className="menu-select-mark" style={item.color ? { color: item.color } : undefined}>
+        <ColumnGlyph name={item.icon} />
+      </span>
+    );
+  }
+  if (item.arrow) {
+    return (
+      <span className="menu-select-mark split-select-arrow">
+        <ArrowRightIcon />
+      </span>
+    );
+  }
+  return undefined;
 }
 
 function SplitSelect({
@@ -976,102 +872,20 @@ function SplitSelect({
   separated?: boolean;
   onChange: (value: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLUListElement>(null);
-  const [box, setBox] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
-  const selected = value === first.value ? first : (options.find((item) => item.value === value) ?? first);
-  useLayoutEffect(() => {
-    if (!open) {
-      setBox(null);
-      return;
-    }
-    const button = buttonRef.current;
-    if (!button) return;
-    const anchor = button.getBoundingClientRect();
-    const gap = 4;
-    const margin = 8;
-    const top = anchor.bottom + gap;
-    const maxHeight = Math.min(240, Math.max(80, window.innerHeight - top - margin));
-    setBox({ top, left: anchor.left, width: anchor.width, maxHeight });
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    const onPointer = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (buttonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
-      close();
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.stopPropagation();
-      event.preventDefault();
-      close();
-    };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, [open]);
-  const choose = (next: string) => {
-    onChange(next);
-    setOpen(false);
-  };
+  const items = [first, ...options];
   return (
-    <div className="split-select">
-      <button
-        ref={buttonRef}
-        type="button"
-        className="split-select-button"
-        aria-label={label}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        data-testid={testId}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <SplitOptionFace item={selected} />
-        <ChevronIcon />
-      </button>
-      {open
-        ? createPortal(
-            <ul
-              ref={menuRef}
-              className="split-select-menu"
-              role="listbox"
-              aria-label={label}
-              style={{
-                top: box?.top ?? 0,
-                left: box?.left ?? 0,
-                width: box?.width ?? undefined,
-                maxHeight: box?.maxHeight,
-                visibility: box ? 'visible' : 'hidden',
-              }}
-              onMouseDown={(event) => event.stopPropagation()}
-            >
-              {separated ? (
-                <li role="none">
-                  <button type="button" role="option" aria-selected={value === first.value} onClick={() => choose(first.value)}>
-                    <SplitOptionFace item={first} />
-                  </button>
-                </li>
-              ) : null}
-              {separated ? <li className="split-select-sep" role="separator" /> : null}
-              {(separated ? options : [first, ...options]).map((item) => (
-                <li key={item.value} role="none">
-                  <button type="button" role="option" aria-selected={value === item.value} onClick={() => choose(item.value)}>
-                    <SplitOptionFace item={item} />
-                  </button>
-                </li>
-              ))}
-            </ul>,
-            document.body,
-          )
-        : null}
-    </div>
+    <MenuSelect
+      label={label}
+      testId={testId}
+      value={value}
+      options={items.map((item, index) => ({
+        id: item.value,
+        label: item.label,
+        icon: optionIcon(item),
+        separatorBefore: separated && index === 1,
+      }))}
+      onChange={onChange}
+    />
   );
 }
 
@@ -1123,8 +937,7 @@ function MoveColumnDialog({
       onMouseDown={(event) => {
         event.stopPropagation();
         if (event.target === event.currentTarget) onClose();
-      }}
-    >
+      }}>
       <form
         className="form-dialog automation-dialog"
         role="dialog"
@@ -1145,8 +958,7 @@ function MoveColumnDialog({
             body: noticeBody.trim(),
             targetColumnId: targetId,
           });
-        }}
-      >
+        }}>
         <header className="form-dialog-head">
           <h2 id="automation-title">{automation ? 'Editar automação' : 'Adicionar automação'}</h2>
           <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
@@ -1173,8 +985,7 @@ function MoveColumnDialog({
                   aria-checked={trigger === item.id}
                   className={trigger === item.id ? 'selected' : ''}
                   data-testid={`automation-trigger-${item.id}`}
-                  onClick={() => setTrigger(item.id)}
-                >
+                  onClick={() => setTrigger(item.id)}>
                   {item.label}
                 </button>
               ))}
@@ -1240,7 +1051,7 @@ function MoveColumnDialog({
                 </>
               ) : null}
               {action === 'move_to_column' ? (
-                <Field label="Coluna" required hint="Próxima coluna é a que vem depois desta no quadro.">
+                <Field label="Coluna" required hint="Próxima coluna é a que vem depois desta no quadro">
                   <SplitSelect
                     label="Coluna de destino"
                     testId="automation-target"
@@ -1268,15 +1079,7 @@ function MoveColumnDialog({
   );
 }
 
-function TemplateVariableButton({
-  inputRef,
-  value,
-  onChange,
-}: {
-  inputRef: { current: HTMLInputElement | HTMLTextAreaElement | null };
-  value: string;
-  onChange: (value: string) => void;
-}) {
+function TemplateVariableButton({ inputRef, value, onChange }: { inputRef: { current: HTMLInputElement | HTMLTextAreaElement | null }; value: string; onChange: (value: string) => void }) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
@@ -1343,8 +1146,7 @@ function TemplateVariableButton({
         aria-expanded={open}
         data-testid="template-variable"
         onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setOpen((current) => !current)}
-      >
+        onClick={() => setOpen((current) => !current)}>
         <PlusIcon />
         Variável de modelo
       </button>
@@ -1352,12 +1154,11 @@ function TemplateVariableButton({
         ? createPortal(
             <ul
               ref={menuRef}
-              className="template-var-menu"
+              className="workspace-corner-menu template-var-menu"
               role="listbox"
               aria-label="Variáveis de modelo"
               style={{ top: box?.top ?? 0, left: box?.left ?? 0, maxHeight: box?.maxHeight, visibility: box ? 'visible' : 'hidden' }}
-              onMouseDown={(event) => event.stopPropagation()}
-            >
+              onMouseDown={(event) => event.stopPropagation()}>
               {AUTOMATION_TEMPLATE_VARIABLES.map((item) => (
                 <li key={item.name} role="none">
                   <button type="button" role="option" data-testid={`template-variable-${item.name}`} onMouseDown={(event) => event.preventDefault()} onClick={() => insert(item.name)}>
@@ -1371,16 +1172,6 @@ function TemplateVariableButton({
           )
         : null}
     </>
-  );
-}
-
-function ColumnsTitleIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <rect x="1.6" y="2.2" width="3.4" height="11.6" rx="0.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <rect x="6.3" y="2.2" width="3.4" height="11.6" rx="0.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <rect x="11" y="2.2" width="3.4" height="11.6" rx="0.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
   );
 }
 
@@ -1403,27 +1194,10 @@ function CloseIcon() {
   );
 }
 
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 4.4h9.6M6.2 4.3V3.2h3.6v1.1M4.4 4.4l.6 8.2h6l.6-8.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 function PlusIcon() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <path d="M8 3.2v9.6M3.2 8h9.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function PencilIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M9.2 3.1 12.9 6.8 6.1 13.6 2.2 13.9 2.5 10 9.2 3.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M8.2 4.1 11.9 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   );
 }

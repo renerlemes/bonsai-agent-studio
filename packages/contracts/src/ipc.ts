@@ -182,6 +182,9 @@ export const ipcContract = {
   'integrations.list': Empty,
   'integrations.save': SaveConnectionInputSchema,
   'integrations.delete': ById,
+  'integrations.link': z.object({ projectId: IdSchema, connectionId: IdSchema }),
+  'integrations.unlink': z.object({ projectId: IdSchema, connectionId: IdSchema }),
+  'integrations.projectList': z.object({ projectId: IdSchema }),
   'integrations.test': ById,
   'integrations.projects': ById,
   'integrations.import': ImportTasksInputSchema,
@@ -294,6 +297,9 @@ export interface IpcOutputs {
   'integrations.list': IntegrationConnection[];
   'integrations.save': IntegrationConnection;
   'integrations.delete': { deleted: boolean };
+  'integrations.link': { linked: true };
+  'integrations.unlink': { removed: boolean };
+  'integrations.projectList': IntegrationConnection[];
   'integrations.test': ConnectionTestResult;
   'integrations.projects': ExternalProject[];
   'integrations.import': ImportTasksResult;

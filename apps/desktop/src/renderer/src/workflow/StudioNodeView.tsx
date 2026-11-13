@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { TrashIcon } from '../ui';
 import { NODE_META, type StudioNode } from './graph';
 
 export const DeleteNodeContext = createContext<{ editing: boolean; deleteNode(id: string): void }>({
@@ -71,10 +72,3 @@ export function StudioNodeView({ id, data, selected }: NodeProps<StudioNode>) {
   );
 }
 
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}

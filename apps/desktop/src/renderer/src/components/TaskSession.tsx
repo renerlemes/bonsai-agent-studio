@@ -28,7 +28,7 @@ const ADAPTER_LABEL: Record<string, string> = {
 
 const PERMISSION_LABEL: Record<string, string> = {
   read_only: 'Somente leitura',
-  workspace_write: 'Escrita no workspace',
+  workspace_write: 'Leitura e escrita',
   full_access: 'Acesso total',
 };
 
@@ -160,7 +160,7 @@ export function TaskSession({ task, columnName, onClose, onDelete }: { task: Tas
   const empty = !runId
     ? runs.loading && !runs.data
       ? 'Carregando…'
-      : 'Nenhuma execução desta tarefa.'
+      : 'Nenhuma execução desta tarefa'
     : !eventsReady || !loaded
       ? lines.length === 0
         ? 'Carregando…'

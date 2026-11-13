@@ -541,6 +541,52 @@ ALTER TABLE mcp_servers ADD COLUMN auth TEXT NOT NULL DEFAULT 'none';
 ALTER TABLE mcp_servers ADD COLUMN oauth_client_id TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    version: 27,
+    name: 'project_integration_links',
+    sql: `
+CREATE TABLE project_integration_links (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  connection_id TEXT NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+  PRIMARY KEY (project_id, connection_id)
+);
+INSERT INTO project_integration_links (project_id, connection_id)
+SELECT projects.id, integration_connections.id FROM projects CROSS JOIN integration_connections;
+`,
+  },
+  {
+    version: 26,
+    name: 'drop_unused_form_fields',
+    foreignKeys: false,
+    sql: `
+ALTER TABLE agent_definitions DROP COLUMN provider;
+DROP TABLE IF EXISTS agent_tools;
+DROP TABLE IF EXISTS agent_mcps;
+
+CREATE TABLE board_columns_next (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  icon TEXT NOT NULL DEFAULT 'circle',
+  color TEXT NOT NULL DEFAULT '#8b98a8',
+  position INTEGER NOT NULL,
+  backlog INTEGER NOT NULL DEFAULT 0,
+  status_key TEXT,
+  handoff_context INTEGER NOT NULL DEFAULT 0,
+  clear_status INTEGER NOT NULL DEFAULT 0,
+  automations_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL
+);
+INSERT INTO board_columns_next (id, project_id, name, description, icon, color, position, backlog, status_key, handoff_context, clear_status, automations_json, created_at)
+SELECT id, project_id, name, description, icon, color, position, backlog, status_key, handoff_context, clear_status, automations_json, created_at FROM board_columns;
+DROP TABLE board_columns;
+ALTER TABLE board_columns_next RENAME TO board_columns;
+CREATE INDEX idx_board_columns_project ON board_columns(project_id, position);
+
+ALTER TABLE integration_connections DROP COLUMN allow_write;
+`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {
