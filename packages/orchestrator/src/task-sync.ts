@@ -210,7 +210,7 @@ export class TaskSyncService {
 }
 
 function importColumnFor(
-  columns: readonly { id: string; backlog: boolean }[],
+  columns: readonly { id: string; backlog: boolean; archived?: boolean }[],
   binding: { importColumnId: string | null; columnStates: Record<string, string> },
   state: string | null,
 ): string | null {
@@ -218,11 +218,11 @@ function importColumnFor(
   return columnForAzureState(columns, binding.columnStates, state);
 }
 
-function columnForAzureState(columns: readonly { id: string; backlog: boolean }[], columnStates: Record<string, string>, state: string | null): string | null {
+function columnForAzureState(columns: readonly { id: string; backlog: boolean; archived?: boolean }[], columnStates: Record<string, string>, state: string | null): string | null {
   const wanted = (state ?? '').trim().toLowerCase();
   if (wanted) {
     const match = columns.find((column) => (columnStates[column.id] ?? '').trim().toLowerCase() === wanted);
     if (match) return match.id;
   }
-  return columns.find((column) => column.backlog)?.id ?? columns[0]?.id ?? null;
+  return columns.find((column) => column.backlog)?.id ?? columns.find((column) => !column.archived)?.id ?? columns[0]?.id ?? null;
 }

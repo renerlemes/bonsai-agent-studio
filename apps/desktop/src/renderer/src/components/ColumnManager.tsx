@@ -205,6 +205,7 @@ export function ColumnManager({
     const from = ids.indexOf(draggedId);
     if (from < 1) return;
     const backlogId = draftsRef.current.find((column) => column.backlog)?.id;
+    const archivedId = draftsRef.current.find((column) => column.archived)?.id;
     const nodes = new Map<string, HTMLElement>();
     root.querySelectorAll<HTMLElement>('[data-cm-id]').forEach((element) => {
       const id = element.getAttribute('data-cm-id');
@@ -218,7 +219,7 @@ export function ColumnManager({
     if (below && clientY > layoutCenter(below, root, 'y')) direction = 1;
     if (direction === null && above && clientY < layoutCenter(above, root, 'y')) direction = -1;
     if (direction === null) return;
-    const next = shiftColumn(ids, draggedId, direction, backlogId);
+    const next = shiftColumn(ids, draggedId, direction, backlogId, archivedId);
     if (!next) return;
     rememberEdges(root, '[data-cm-id]', 'data-cm-id', 'y', listShift.current);
     rememberEdges(tableRef.current, '[data-cm-id]', 'data-cm-id', 'y', tableShift.current);
@@ -250,12 +251,17 @@ export function ColumnManager({
       const created = await call('columns.create', { projectId, name: nextColumnName(draftsRef.current) });
       focusName.current = true;
       setSelectedId(created.id);
-      setDrafts((current) => (current.some((column) => column.id === created.id) ? current : [...current, created]));
+      setDrafts((current) => {
+        if (current.some((column) => column.id === created.id)) return current;
+        const at = current.findIndex((column) => column.archived);
+        if (at < 0) return [...current, created];
+        return [...current.slice(0, at), created, ...current.slice(at)];
+      });
       onChanged();
     });
 
   const remove = (column: BoardColumn) => {
-    if (column.backlog || drafts.length <= 1) return;
+    if (column.backlog || column.archived || drafts.length <= 1) return;
     const ordered = drafts;
     const at = ordered.findIndex((item) => item.id === column.id);
     const fallback = ordered[at - 1] ?? ordered[at + 1];
@@ -308,14 +314,16 @@ export function ColumnManager({
     });
 
   const columnsReady = drafts.length > 0 && drafts.every((column) => column.name.trim() !== '');
-  const removeDisabled = overview || !draft || draft.backlog || drafts.length <= 1;
+  const removeDisabled = overview || !draft || draft.backlog || draft.archived || drafts.length <= 1;
   const removeTitle = overview
     ? 'Selecione uma coluna para excluir.'
     : draft?.backlog
       ? 'A coluna inicial não pode ser excluída.'
-      : drafts.length <= 1
-        ? 'O quadro precisa de pelo menos uma coluna.'
-        : 'Excluir coluna';
+      : draft?.archived
+        ? 'A coluna Arquivadas não pode ser excluída.'
+        : drafts.length <= 1
+          ? 'O quadro precisa de pelo menos uma coluna.'
+          : 'Excluir coluna';
 
   return (
     <div
@@ -359,7 +367,7 @@ export function ColumnManager({
                 const selected = !overview && draft?.id === column.id;
                 return (
                   <div key={column.id} data-cm-id={column.id} className={`cm-col ${selected ? 'active' : ''} ${draggingId === column.id ? 'is-dragging' : ''}`}>
-                    {column.backlog ? (
+                    {column.backlog || column.archived ? (
                       <span className="cm-grip-gap" aria-hidden="true" />
                     ) : (
                       <button

@@ -5,7 +5,7 @@
 export const IPC_INVOKE_CHANNEL = 'agent-studio:invoke';
 export const IPC_EVENT_CHANNEL_PREFIX = 'agent-studio:event:';
 
-export const IPC_EVENT_NAMES = ['run.event', 'run.updated', 'adapter.login', 'update.status'] as const;
+export const IPC_EVENT_NAMES = ['run.event', 'run.updated', 'adapter.login', 'update.status', 'chat.event'] as const;
 
 export const IPC_CHANNELS = [
   'app.info',
@@ -59,6 +59,7 @@ export const IPC_CHANNELS = [
   'workflows.import',
   'tasks.list',
   'tasks.save',
+  'tasks.setChatModel',
   'tasks.delete',
   'tasks.link',
   'columns.list',
@@ -79,6 +80,9 @@ export const IPC_CHANNELS = [
   'adapters.install',
   'adapters.remove',
   'adapters.login',
+  'chat.send',
+  'chat.cancel',
+  'chat.get',
   'integrations.providers',
   'integrations.list',
   'integrations.save',

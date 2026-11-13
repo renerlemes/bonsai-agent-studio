@@ -11,6 +11,7 @@ import {
   installTemplate,
   listTemplates,
   rejectFile,
+  type ChatService,
   type RuntimeService,
   type TaskSyncService,
 } from '@agent-studio/orchestrator';
@@ -58,6 +59,7 @@ export interface HandlerDeps {
   db: AgentStudioDatabase;
   runtime: RuntimeService;
   sync: TaskSyncService;
+  chat: ChatService;
   platform: HostPlatform;
 }
 
@@ -65,7 +67,7 @@ export type Handlers = {
   [C in IpcChannel]: (input: IpcParsedInput<C>) => Promise<IpcOutputs[C]> | IpcOutputs[C];
 };
 
-export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Handlers {
+export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDeps): Handlers {
   const oauthGrants = new McpOAuthGrants();
   const rememberGrant = (grant: McpOAuthGrant) => {
     runtime.redactor.addSecret(grant.accessToken);
@@ -303,6 +305,7 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
       }
       return saved;
     },
+    'tasks.setChatModel': ({ id, adapterId, model }) => db.tasks.setChatModel(id, adapterId, model),
     'tasks.delete': ({ id }) => ({ deleted: db.tasks.delete(id) }),
     'tasks.link': ({ id, projectId, workflowId }) => db.tasks.link(id, projectId, workflowId),
     'columns.list': ({ projectId }) => db.columns.list(projectId),
@@ -325,6 +328,10 @@ export function createHandlers({ db, runtime, sync, platform }: HandlerDeps): Ha
     'adapters.install': ({ adapterId }) => runtime.manageAdapter(adapterId, 'install'),
     'adapters.remove': ({ adapterId }) => runtime.manageAdapter(adapterId, 'remove'),
     'adapters.login': ({ adapterId }) => runtime.loginAdapter(adapterId),
+
+    'chat.send': (input) => chat.send(input),
+    'chat.cancel': ({ turnId }) => ({ cancelled: chat.cancel(turnId) }),
+    'chat.get': (input) => chat.get(input),
 
     'integrations.providers': () =>
       Object.values(TASK_PROVIDERS).map((p) => ({

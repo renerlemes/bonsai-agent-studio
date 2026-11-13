@@ -602,6 +602,74 @@ CREATE INDEX idx_board_columns_project ON board_columns(project_id, position);
 ALTER TABLE integration_connections DROP COLUMN allow_write;
 `,
   },
+  {
+    version: 29,
+    name: 'task_conversations',
+    sql: `
+CREATE TABLE task_conversations (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  adapter_id TEXT NOT NULL DEFAULT '',
+  cli_session_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE task_messages (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES task_conversations(task_id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  body TEXT NOT NULL,
+  adapter_id TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  attachment_name TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_task_messages_task ON task_messages(task_id, created_at);
+`,
+  },
+  {
+    version: 30,
+    name: 'chat_task_kind',
+    sql: `
+UPDATE tasks
+SET execution_kind = 'chat'
+WHERE execution_kind IS NULL
+  AND id IN (SELECT task_id FROM task_conversations);
+`,
+  },
+  {
+    version: 31,
+    name: 'task_chat_model',
+    sql: `
+ALTER TABLE tasks ADD COLUMN adapter_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN model TEXT NOT NULL DEFAULT '';
+
+UPDATE tasks
+SET adapter_id = (
+      SELECT adapter_id FROM task_messages
+      WHERE task_id = tasks.id AND adapter_id <> ''
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT 1
+    ),
+    model = (
+      SELECT model FROM task_messages
+      WHERE task_id = tasks.id AND model <> ''
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT 1
+    )
+WHERE execution_kind = 'chat'
+  AND EXISTS (
+    SELECT 1 FROM task_messages
+    WHERE task_id = tasks.id AND adapter_id <> '' AND model <> ''
+  );
+`,
+  },
+  {
+    version: 32,
+    name: 'archived_board_column',
+    sql: `ALTER TABLE board_columns ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {

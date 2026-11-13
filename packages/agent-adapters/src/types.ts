@@ -24,6 +24,8 @@ export interface AgentInvocationRequest {
   skipGitRepoCheck?: boolean;
   /** MCPs do projeto em execução. Vazio quando o projeto não tem nenhum. */
   mcpServers?: AgentMcpServer[];
+  /** Id da sessão desta CLI. Só é enviado quando o adapter declara `resume`. */
+  resumeSessionId?: string | null;
 }
 
 /** O assistente ainda não tem como receber MCP. A execução deve falhar em vez de ignorar a configuração. */

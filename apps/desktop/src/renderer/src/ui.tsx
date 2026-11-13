@@ -9,6 +9,11 @@ const LOADING_OPTION = 'Carregando…';
 export type MenuSelectOption = {
   id: string;
   label: string;
+  description?: string;
+  /** Título da categoria. Opções com o mesmo texto ficam no mesmo grupo. */
+  group?: string;
+  /** Texto do botão depois de fechar. A lista aberta continua com `label`. */
+  closedLabel?: string;
   disabled?: boolean;
   icon?: ReactNode;
   separatorBefore?: boolean;
@@ -58,7 +63,7 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
   const manyValue = multiple ? props.value : [];
   const selected = multiple ? undefined : options.find((option) => option.id === singleValue);
   const emptyLabel = options.length === 0 && !disabled ? EMPTY_OPTION : placeholder;
-  const closedLabel = loading ? LOADING_OPTION : (selected?.label ?? emptyLabel);
+  const closedLabel = loading ? LOADING_OPTION : (selected?.closedLabel ?? selected?.label ?? emptyLabel);
 
   useEffect(() => {
     if (!searchable || editing) return;
@@ -68,8 +73,26 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
   const place = () => {
     const rect = rootRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const top = rect.bottom + 4;
-    setBox({ top, left: rect.left, width: rect.width, maxHeight: Math.min(240, Math.max(80, window.innerHeight - top - 8)) });
+    const gap = 4;
+    const margin = 8;
+    const spaceBelow = window.innerHeight - rect.bottom - gap - margin;
+    const spaceAbove = rect.top - gap - margin;
+    const menu = menuRef.current;
+    const row = options.some((option) => option.description) ? 48 : 34;
+    const groups = new Set(options.map((option) => option.group).filter((group) => group)).size;
+    const needed = menu?.scrollHeight ?? Math.max(36, options.length * row + 12 + groups * 26);
+    const neededHeight = Math.min(needed, 240);
+    // Para cima só quando a lista não cabe abaixo, como o chat no fim da janela.
+    const openUp = spaceBelow < neededHeight && spaceAbove > spaceBelow;
+    const maxHeight = Math.min(240, Math.max(80, openUp ? spaceAbove : spaceBelow));
+    const height = Math.min(needed, maxHeight);
+    const top = openUp ? Math.max(margin, rect.top - gap - height) : rect.bottom + gap;
+    const left = rect.left;
+    const width = rect.width;
+    setBox((current) => {
+      if (current && current.top === top && current.left === left && current.width === width && current.maxHeight === maxHeight) return current;
+      return { top, left, width, maxHeight };
+    });
   };
 
   useLayoutEffect(() => {
@@ -79,7 +102,7 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
     const current = menu?.querySelector<HTMLElement>('[aria-selected="true"]');
     const item = current?.closest('li');
     if (menu && item) menu.scrollTop = Math.max(0, item.offsetTop - menu.clientHeight / 2 + item.clientHeight / 2);
-  }, [open, options, singleValue]);
+  }, [open, options, singleValue, box]);
 
   useEffect(() => {
     if (!open) return;
@@ -170,7 +193,7 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
             role="listbox"
             aria-label={label}
             aria-multiselectable={multiple || undefined}
-            style={{ top: box.top, left: box.left, width: Math.max(box.width, 180), maxHeight: box.maxHeight }}
+            style={{ top: box.top, left: box.left, width: Math.max(box.width, options.some((option) => option.description) ? 280 : 180), maxHeight: box.maxHeight }}
             onMouseDown={(event) => event.stopPropagation()}
           >
             {visible.length === 0 ? (
@@ -180,9 +203,14 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
                 </button>
               </li>
             ) : (
-              visible.map((option) => (
+              visible.map((option, index) => (
                 <Fragment key={option.id}>
                   {option.separatorBefore ? <li className="menu-select-sep" role="separator" /> : null}
+                  {option.group && visible.findIndex((item) => item.group === option.group) === index ? (
+                    <li className="workspace-corner-label" role="presentation">
+                      {option.group}
+                    </li>
+                  ) : null}
                   <li>
                   <button
                     type="button"
@@ -199,7 +227,14 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
                     }}
                   >
                     {option.icon ? <span className="menu-select-mark">{option.icon}</span> : null}
-                    <span>{option.label}</span>
+                    {option.description ? (
+                      <span className="menu-select-copy">
+                        <span>{option.label}</span>
+                        <span className="menu-select-desc">{option.description}</span>
+                      </span>
+                    ) : (
+                      <span>{option.label}</span>
+                    )}
                   </button>
                   </li>
                 </Fragment>
@@ -376,6 +411,23 @@ export function PlusIcon() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <path d="M8 3.25v9.5M3.25 8h9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function HouseIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.4 7.1 8 2.6l5.6 4.5V13a.8.8 0 0 1-.8.8H3.2a.8.8 0 0 1-.8-.8V7.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M6.4 13.8V9.2h3.2v4.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function AzureDevOpsIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M0 8.88 2.25 5.91l8.4-3.42V.02l7.37 5.4-15.06 2.92v8.23L0 15.71V8.88zm24-4.45v14.65l-5.75 4.9-9.3-3.06v3.06l-5.98-7.42 15.06-1.8V5.39L24 4.43z" />
     </svg>
   );
 }

@@ -12,34 +12,41 @@ export function shiftNeighbor(ids: readonly string[], draggedId: string, directi
   return next;
 }
 
-/** Troca a coluna só com a vizinha. O Backlog permanece no índice 0. */
-export function shiftColumn(ids: readonly string[], draggedId: string, direction: -1 | 1, backlogId: string | undefined): string[] | null {
+/** Troca a coluna só com a vizinha. O Backlog permanece no índice 0 e Arquivadas no fim. */
+export function shiftColumn(ids: readonly string[], draggedId: string, direction: -1 | 1, backlogId: string | undefined, archivedId?: string): string[] | null {
   const from = ids.indexOf(draggedId);
   const to = from + direction;
   if (!backlogId || from < 1 || to < 1 || to >= ids.length) return null;
+  if (archivedId && (draggedId === archivedId || ids[to] === archivedId)) return null;
   const next = [...ids];
   const current = next[from];
   const neighbor = next[to];
   if (!current || !neighbor || neighbor === backlogId) return null;
   next[from] = neighbor;
   next[to] = current;
-  return next[0] === backlogId ? next : null;
+  if (next[0] !== backlogId) return null;
+  if (archivedId && ids.includes(archivedId) && next[next.length - 1] !== archivedId) return null;
+  return next;
 }
 
 /** Mantém a ordem local ao chegar coluna nova ou ao sumir uma excluída. Campo sujo não volta para o valor do servidor. */
-export function mergeColumnDrafts<T extends { id: string }>(latest: readonly T[], drafts: readonly T[], dirtyIds: ReadonlySet<string>): T[] {
+export function mergeColumnDrafts<T extends { id: string; backlog?: boolean; archived?: boolean }>(latest: readonly T[], drafts: readonly T[], dirtyIds: ReadonlySet<string>): T[] {
   const draftById = new Map(drafts.map((column) => [column.id, column]));
   const latestById = new Map(latest.map((column) => [column.id, column]));
   const orderedIds = [
     ...drafts.map((column) => column.id).filter((id) => latestById.has(id)),
     ...latest.map((column) => column.id).filter((id) => !draftById.has(id)),
   ];
-  return orderedIds.flatMap((id) => {
+  const merged = orderedIds.flatMap((id) => {
     const server = latestById.get(id);
     if (!server) return [];
     if (!dirtyIds.has(id)) return [server];
     return [draftById.get(id) ?? server];
   });
+  const head = merged.filter((column) => column.backlog);
+  const tail = merged.filter((column) => column.archived && !column.backlog);
+  const middle = merged.filter((column) => !column.backlog && !column.archived);
+  return [...head, ...middle, ...tail];
 }
 
 export function layoutCenter(element: HTMLElement, root: HTMLElement, axis: 'x' | 'y'): number {

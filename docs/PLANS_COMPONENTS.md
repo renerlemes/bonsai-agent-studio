@@ -80,4 +80,3 @@ Estrutura e feedback em `src/desktop/layout`:
 ## 5. Documentação do agent-studio
 
 - `docs/ARCHITECTURE.md`: registrar que o renderer consome `@electron-components/ui` via `link:` e alias, e quais componentes vêm de lá.
-- `docs/PROGRESS.md`: registrar a migração, citando só o que foi de fato verificado.

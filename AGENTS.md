@@ -5,11 +5,11 @@ Regras permanentes para qualquer pessoa ou agente que trabalhe neste repositóri
 ## Forma de trabalho
 
 1. Implemente, corrija e avance. Não entregue apenas planos.
-2. Não afirme que a suíte passou se ela não foi executada. Registre em `docs/PROGRESS.md` só o que foi de fato testado.
-3. Mantenha `docs/ROADMAP.md`, `docs/PROGRESS.md` e `docs/ARCHITECTURE.md` atualizados com o estado real.
-4. Ao terminar um pedido, não rode `pnpm test`, `pnpm typecheck`, `pnpm build` nem o smoke, salvo pedido explícito. A resposta final é um resumo curto do que foi feito.
+2. Não afirme que um comando passou se ele não foi executado.
+3. Mantenha `docs/ARCHITECTURE.md` atualizado quando a arquitetura ou a distribuição mudarem. Não registre ajuste de interface nele.
+4. Ao terminar um pedido, não rode `pnpm typecheck` nem `pnpm build`, salvo pedido explícito. A resposta final é um resumo curto do que foi feito.
 5. Não invente comandos, parâmetros ou protocolos de CLIs/APIs. Consulte a documentação oficial e cite o link no adapter (`docsUrl`). Marque `verifiedWithRealCli`/`verifiedAgainstRealApi` como `true` somente após validar com a ferramenta real.
-6. Não use dados fictícios como se fossem reais. Dublês de teste (ex.: `packages/testing/fixtures/fake-codex.mjs`) devem ser identificados como tais e usados apenas em testes.
+6. Não use dados fictícios como se fossem reais. Dublês (ex.: `packages/testing/fixtures/fake-codex.mjs`) devem ser identificados como tais.
 7. Não deixe botões que aparentem funcionar sem implementar sua ação. Funcionalidade ausente deve aparecer como indisponível ou explicada na interface.
 
 ## Segurança
@@ -27,7 +27,7 @@ Regras permanentes para qualquer pessoa ou agente que trabalhe neste repositóri
 
 16. TypeScript estrito; evite `any`. Valide entradas externas com zod (`packages/contracts`).
 17. Regras de negócio ficam em pacotes sem dependência de Electron/React (`packages/*`); `apps/desktop` só compõe e apresenta.
-18. Todo canal IPC novo: schema em `ipcContract`, tipo em `IpcOutputs`, nome em `IPC_CHANNELS` (o teste garante a correspondência) e handler em `apps/desktop/src/main/handlers.ts`.
+18. Todo canal IPC novo: schema em `ipcContract`, tipo em `IpcOutputs`, nome em `IPC_CHANNELS` e handler em `apps/desktop/src/main/handlers.ts`.
 19. Migrações SQLite são somente adicionadas (nunca edite uma migração já publicada).
 20. Arquivos de código em UTF-8. Não use `Set-Content`/`Out-File` do PowerShell 5 para editar código (grava em ANSI).
 21. Comentários explicam restrições que o código não mostra; não narre o que a próxima linha faz.

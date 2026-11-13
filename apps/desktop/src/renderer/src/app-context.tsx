@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Project, ProjectGroup } from '@agent-studio/contracts';
 
-export type PageId = 'dashboard' | 'board' | 'projects' | 'tasks' | 'agents' | 'skills' | 'mcp' | 'workflows' | 'runs' | 'assistants' | 'integrations' | 'plugins' | 'settings';
+export type PageId = 'dashboard' | 'board' | 'chat' | 'projects' | 'tasks' | 'agents' | 'skills' | 'mcp' | 'workflows' | 'runs' | 'assistants' | 'integrations' | 'plugins' | 'settings';
 
 /** Quadro ou lista na tela do projeto. Vale só nesta sessão. */
 export type BoardView = 'board' | 'list';

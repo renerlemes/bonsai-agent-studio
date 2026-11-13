@@ -9,6 +9,7 @@ import { defaultInterpret, obj, rejectUnsupportedMcp, safeJson, str, type AgentA
  * - `--permission-mode` (ex.: acceptEdits) e `--model`.
  * Login: `claude auth login`. Estado: `claude auth status` (código 0 autenticado, 1 sem conta).
  * https://code.claude.com/docs/en/cli-reference
+ * - `claude -p --resume <id>` continua uma sessão já gravada pela CLI.
  */
 const PERMISSION_MODE: Record<PermissionMode, string | null> = {
   // Sem modo explícito: no modo -p ações não pré-aprovadas são negadas (somente leitura na prática).
@@ -29,7 +30,7 @@ export const claudeAdapter: AgentAdapter = {
     modelSelection: true,
     stdinInput: false,
     approvalRequests: false,
-    resume: false,
+    resume: true,
     cancel: true,
     sandboxModes: true,
   },
@@ -48,7 +49,9 @@ export const claudeAdapter: AgentAdapter = {
 
   buildInvocation(req) {
     rejectUnsupportedMcp(this.displayName, req.mcpServers);
-    const args = ['-p', '--output-format', 'stream-json', '--verbose'];
+    const args = ['-p'];
+    if (req.resumeSessionId) args.push('--resume', req.resumeSessionId);
+    args.push('--output-format', 'stream-json', '--verbose');
     const mode = PERMISSION_MODE[req.permission];
     if (mode) args.push('--permission-mode', mode);
     if (req.model) args.push('--model', req.model);

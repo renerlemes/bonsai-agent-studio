@@ -7,6 +7,7 @@ import {
   DEFAULT_BOARD_COLUMNS,
   DEFAULT_COLUMN_APPEARANCE,
   HexColorSchema,
+  isArchivedColumn,
   isBacklogColumn,
   type BoardColumn,
   type ColumnAutomation,
@@ -95,6 +96,7 @@ function toColumn(r: Row): BoardColumn {
     color: readColor(r.color),
     position: Number(r.position),
     backlog: Number(r.backlog) === 1,
+    archived: Number(r.archived) === 1,
     statusKey: strOrNull(r.status_key),
     handoffContext: Number(r.handoff_context) === 1,
     clearStatus: Number(r.clear_status) === 1,
@@ -123,6 +125,42 @@ function readColumns(sql: Sql, projectId: string): BoardColumn[] {
   return sql.all('SELECT * FROM board_columns WHERE project_id = ? ORDER BY position, name COLLATE NOCASE', projectId).map(toColumn);
 }
 
+/** A coluna arquivada fica por último. As outras posições só mudam quando ela não está no fim. */
+function placeArchivedLast(sql: Sql, projectId: string, columns: BoardColumn[]): BoardColumn[] {
+  const ordered = [...columns].sort((a, b) => a.position - b.position || a.name.localeCompare(b.name, 'pt-BR'));
+  const archivedIds = new Set(ordered.filter((column) => column.archived).map((column) => column.id));
+  if (archivedIds.size === 0) return columns;
+  const tail = ordered.slice(ordered.length - archivedIds.size);
+  if (tail.every((column) => archivedIds.has(column.id))) return columns;
+  const next = [...ordered.filter((column) => !archivedIds.has(column.id)), ...ordered.filter((column) => archivedIds.has(column.id))];
+  next.forEach((column, position) => {
+    sql.run('UPDATE board_columns SET position = ? WHERE id = ? AND project_id = ?', position, column.id, projectId);
+  });
+  return readColumns(sql, projectId);
+}
+
+function ensureArchivedColumn(sql: Sql, projectId: string, columns: BoardColumn[]): BoardColumn[] {
+  if (columns.length === 0 || columns.some((column) => column.archived)) return placeArchivedLast(sql, projectId, columns);
+  const named = columns.find((column) => !column.backlog && isArchivedColumn(column.name));
+  if (named) {
+    sql.run('UPDATE board_columns SET archived = 1 WHERE id = ?', named.id);
+  } else {
+    const position = columns.reduce((max, column) => Math.max(max, column.position), -1) + 1;
+    const look = appearanceFor('Arquivadas', position);
+    sql.run(
+      `INSERT INTO board_columns (id, project_id, name, description, icon, color, position, backlog, archived, status_key, created_at)
+       VALUES (?, ?, 'Arquivadas', '', ?, ?, ?, 0, 1, NULL, ?)`,
+      randomUUID(),
+      projectId,
+      look.icon,
+      look.color,
+      position,
+      nowIso(),
+    );
+  }
+  return placeArchivedLast(sql, projectId, readColumns(sql, projectId));
+}
+
 /** Garante as colunas padrão do projeto e coloca nas colunas as tarefas que ainda não têm coluna. */
 export function ensureBoardColumns(sql: Sql, projectId: string): BoardColumn[] {
   return sql.tx(() => {
@@ -132,9 +170,10 @@ export function ensureBoardColumns(sql: Sql, projectId: string): BoardColumn[] {
       const now = nowIso();
       DEFAULT_BOARD_COLUMNS.forEach((name, position) => {
         const look = appearanceFor(name, position);
+        const archived = isArchivedColumn(name);
         sql.run(
-          `INSERT INTO board_columns (id, project_id, name, description, icon, color, position, backlog, status_key, created_at)
-           VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO board_columns (id, project_id, name, description, icon, color, position, backlog, archived, status_key, created_at)
+           VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)`,
           randomUUID(),
           projectId,
           name,
@@ -142,12 +181,14 @@ export function ensureBoardColumns(sql: Sql, projectId: string): BoardColumn[] {
           look.color,
           position,
           isBacklogColumn(name) ? 1 : 0,
-          name,
+          archived ? 1 : 0,
+          archived ? null : name,
           now,
         );
       });
       columns = readColumns(sql, projectId);
     }
+    columns = ensureArchivedColumn(sql, projectId, columns);
     for (const column of columns) {
       const status = statusForColumn(column);
       if (!status) continue;
@@ -174,17 +215,20 @@ export class ColumnsRepository {
     const trimmed = name.trim();
     if (!trimmed) throw new ConflictError('Informe o nome da coluna.');
     if (isBacklogColumn(trimmed)) throw new ConflictError('O nome “Backlog” pertence à coluna inicial do quadro.');
+    if (isArchivedColumn(trimmed)) throw new ConflictError('O nome “Arquivadas” pertence à coluna de tarefas arquivadas.');
     return this.sql.tx(() => {
       const columns = ensureBoardColumns(this.sql, projectId);
       if (columns.some((column) => columnKey(column.name) === columnKey(trimmed))) {
         throw new ConflictError(`Já existe uma coluna “${trimmed}” neste projeto.`);
       }
       const id = randomUUID();
-      const position = columns.reduce((max, column) => Math.max(max, column.position), -1) + 1;
+      const archived = columns.find((column) => column.archived);
+      const position = archived ? archived.position : columns.reduce((max, column) => Math.max(max, column.position), -1) + 1;
+      if (archived) this.sql.run('UPDATE board_columns SET position = position + 1 WHERE project_id = ? AND archived = 1', projectId);
       const look = appearanceFor(trimmed, position);
       this.sql.run(
-        `INSERT INTO board_columns (id, project_id, name, description, icon, color, position, backlog, status_key, created_at)
-         VALUES (?, ?, ?, '', ?, ?, ?, 0, NULL, ?)`,
+        `INSERT INTO board_columns (id, project_id, name, description, icon, color, position, backlog, archived, status_key, created_at)
+         VALUES (?, ?, ?, '', ?, ?, ?, 0, 0, NULL, ?)`,
         id,
         projectId,
         trimmed,
@@ -210,6 +254,7 @@ export class ColumnsRepository {
     if (!HexColorSchema.safeParse(color).success) throw new ConflictError('Cor da coluna inválida.');
     if (description.length > 500) throw new ConflictError('A descrição da coluna é longa demais.');
     if (!column.backlog && isBacklogColumn(trimmed)) throw new ConflictError('O nome “Backlog” pertence à coluna inicial do quadro.');
+    if (!column.archived && isArchivedColumn(trimmed)) throw new ConflictError('O nome “Arquivadas” pertence à coluna de tarefas arquivadas.');
     const automations = checkedAutomations(input.automations, column.id, readColumns(this.sql, column.projectId));
     return this.sql.tx(() => {
       const columns = readColumns(this.sql, column.projectId);
@@ -240,10 +285,12 @@ export class ColumnsRepository {
       const columns = ensureBoardColumns(this.sql, projectId);
       const known = new Set(columns.map((column) => column.id));
       const backlog = columns.find((column) => column.backlog);
+      const archived = columns.find((column) => column.archived);
       if (ids.length !== columns.length || new Set(ids).size !== ids.length || ids.some((id) => !known.has(id))) {
         throw new ConflictError('A ordem das colunas está incompleta.');
       }
       if (backlog && ids[0] !== backlog.id) throw new ConflictError('A coluna Backlog permanece na primeira posição.');
+      if (archived && ids[ids.length - 1] !== archived.id) throw new ConflictError('A coluna Arquivadas permanece na última posição.');
       ids.forEach((id, position) => {
         this.sql.run('UPDATE board_columns SET position = ? WHERE id = ? AND project_id = ?', position, id, projectId);
       });
@@ -256,6 +303,7 @@ export class ColumnsRepository {
     if (!current) return false;
     const column = toColumn(current);
     if (column.backlog) throw new ConflictError('A coluna Backlog não pode ser excluída.');
+    if (column.archived) throw new ConflictError('A coluna Arquivadas não pode ser excluída.');
     return this.sql.tx(() => {
       const columns = readColumns(this.sql, column.projectId);
       if (columns.length <= 1) throw new ConflictError('O board precisa de pelo menos uma coluna.');

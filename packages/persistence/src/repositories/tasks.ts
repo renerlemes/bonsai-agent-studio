@@ -37,8 +37,10 @@ function toTask(r: Row): Task {
     url: strOrNull(r.url),
     projectId: strOrNull(r.project_id),
     workflowId: strOrNull(r.workflow_id),
-    executionKind: r.execution_kind === 'workflow' || r.execution_kind === 'agent' ? r.execution_kind : null,
+    executionKind: r.execution_kind === 'workflow' || r.execution_kind === 'agent' || r.execution_kind === 'chat' ? r.execution_kind : null,
     agentId: strOrNull(r.agent_id),
+    adapterId: String(r.adapter_id ?? ''),
+    model: String(r.model ?? ''),
     boardPosition: Number(r.board_position ?? 0),
     statusResetAt: strOrNull(r.status_reset_at),
     createdAt: String(r.created_at),
@@ -171,6 +173,8 @@ export class TasksRepository {
     const workflowId = input.workflowId === undefined && current ? current.workflowId : data.workflowId;
     const executionKind = input.executionKind === undefined && current ? current.executionKind : data.executionKind;
     const agentId = input.agentId === undefined && current ? current.agentId : data.agentId;
+    const adapterId = input.adapterId === undefined && current ? current.adapterId : (data.adapterId ?? '');
+    const model = input.model === undefined && current ? current.model : (data.model ?? '');
     if (current && current.source !== 'local') {
       this.sql.run(
         'UPDATE tasks SET status = ?, column_id = ?, project_id = ?, workflow_id = ?, execution_kind = ?, agent_id = ?, updated_at = ? WHERE id = ?',
@@ -191,7 +195,7 @@ export class TasksRepository {
     }
     if (current) {
       this.sql.run(
-        `UPDATE tasks SET title = ?, description = ?, status = ?, column_id = ?, labels_json = ?, acceptance_criteria = ?, project_id = ?, workflow_id = ?, execution_kind = ?, agent_id = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE tasks SET title = ?, description = ?, status = ?, column_id = ?, labels_json = ?, acceptance_criteria = ?, project_id = ?, workflow_id = ?, execution_kind = ?, agent_id = ?, adapter_id = ?, model = ?, updated_at = ? WHERE id = ?`,
         data.title,
         data.description,
         placement.status,
@@ -202,6 +206,8 @@ export class TasksRepository {
         workflowId,
         executionKind,
         agentId,
+        adapterId,
+        model,
         now,
         current.id,
       );
@@ -216,8 +222,8 @@ export class TasksRepository {
       const row = this.sql.get<{ n: number }>('SELECT COALESCE(MAX(local_number), 0) + 1 AS n FROM tasks');
       const localNumber = Number(row?.n ?? 1);
       this.sql.run(
-        `INSERT INTO tasks (id, source, local_number, title, description, status, column_id, labels_json, acceptance_criteria, project_id, workflow_id, execution_kind, agent_id, created_at, updated_at)
-         VALUES (?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (id, source, local_number, title, description, status, column_id, labels_json, acceptance_criteria, project_id, workflow_id, execution_kind, agent_id, adapter_id, model, created_at, updated_at)
+         VALUES (?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         localNumber,
         data.title,
@@ -230,6 +236,8 @@ export class TasksRepository {
         workflowId,
         executionKind,
         agentId,
+        adapterId,
+        model,
         now,
         now,
       );
@@ -238,6 +246,16 @@ export class TasksRepository {
     });
     this.emitColumnChange(null, created);
     return created;
+  }
+
+  /** Grava o assistente e o modelo escolhidos no chat, sem mexer no restante da tarefa. */
+  setChatModel(id: string, adapterId: string, model: string): Task {
+    const current = this.get(id);
+    if (current.source !== 'local' || current.executionKind === 'workflow' || current.executionKind === 'agent') {
+      throw new Error('Só uma tarefa de chat guarda o modelo.');
+    }
+    this.sql.run('UPDATE tasks SET adapter_id = ?, model = ?, updated_at = ? WHERE id = ?', adapterId, model, nowIso(), id);
+    return this.get(id);
   }
 
   link(id: string, projectId: string | null, workflowId: string | null): Task {

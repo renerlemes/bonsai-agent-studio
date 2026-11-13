@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AgentDefinition, BoardColumn, NormalizedExternalTask, SaveTaskInput, Task, TaskExecutionKind, TaskSource, WorkflowDefinition } from '@agent-studio/contracts';
 import { call, errorMessage, subscribe } from '../api';
 import { useApp } from '../app-context';
+import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
 import { useAction, useAsync } from '../hooks';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity } from '../running-tasks';
 import {
@@ -10,10 +11,11 @@ import {
   CapsuleButton,
   ChevronIcon,
   CloseIcon,
+  AzureDevOpsIcon,
   Empty,
   ErrorBanner,
   Field,
-  ImportIcon,
+  HouseIcon,
   InfoBanner,
   Loading,
   MenuSelect,
@@ -114,6 +116,7 @@ function executionKindOf(task: Task): TaskExecutionKind | null {
 function ExecutionKindCell({ task, workflowsById, agentsById }: { task: Task; workflowsById: ReadonlyMap<string, WorkflowDefinition>; agentsById: ReadonlyMap<string, AgentDefinition> }) {
   const kind = executionKindOf(task);
   if (!kind) return <span className="muted">—</span>;
+  if (kind === 'chat') return <strong className="task-title ellipsis">Chat</strong>;
   const name =
     kind === 'workflow' ? (task.workflowId ? (workflowsById.get(task.workflowId)?.name ?? 'Indisponível') : '—') : task.agentId ? (agentsById.get(task.agentId)?.name ?? 'Indisponível') : '—';
   return (
@@ -156,8 +159,7 @@ export function TaskToolbar({
   columns,
   onSearch,
   onColumnId,
-  onAdd,
-  onImport,
+  add = null,
   leading = null,
   showColumnFilter = true,
 }: {
@@ -166,8 +168,7 @@ export function TaskToolbar({
   columns: BoardColumn[];
   onSearch(value: string): void;
   onColumnId(value: string): void;
-  onAdd?(): void;
-  onImport?(): void;
+  add?: ReactNode;
   leading?: ReactNode;
   showColumnFilter?: boolean;
 }) {
@@ -183,21 +184,10 @@ export function TaskToolbar({
           onChange={onColumnId}
         />
       ) : null}
-      {leading || onAdd || onImport ? (
+      {leading || add ? (
         <div className="task-toolbar-actions">
           {leading}
-          {onAdd ? (
-            <CapsuleButton className="theme-segment-label" label="Adicionar" onClick={onAdd}>
-              <PlusIcon />
-              Adicionar
-            </CapsuleButton>
-          ) : null}
-          {onImport ? (
-            <CapsuleButton className="theme-segment-label" label="Importar" onClick={onImport}>
-              <ImportIcon />
-              Importar
-            </CapsuleButton>
-          ) : null}
+          {add}
         </div>
       ) : null}
     </div>
@@ -234,7 +224,6 @@ export function TasksPage({
   const columnMoves = useColumnMoves();
   const [editing, setEditing] = useState<Task | null>(null);
   const [creating, setCreating] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
 
   const tasks = useAsync(
     () =>
@@ -271,8 +260,9 @@ export function TasksPage({
     );
   }
 
+  const archivedColumnId = (boardColumns.data ?? []).find((column) => column.archived)?.id;
   const visibleTasks = applyColumnMoves(tasks.data, columnMoves)
-    .filter((task) => !columnId || task.columnId === columnId)
+    .filter((task) => (columnId ? task.columnId === columnId : !archivedColumnId || task.columnId !== archivedColumnId))
     .sort((a, b) => compareTasksOnBoard(boardColumns.data ?? [], a, b));
   const columnsById = new Map((boardColumns.data ?? []).map((column) => [column.id, column]));
   const workflowsById = new Map((workflows.data ?? []).filter((workflow) => workflow.projectId === currentProject.id).map((workflow) => [workflow.id, workflow]));
@@ -282,17 +272,8 @@ export function TasksPage({
     setCreating(true);
     setEditing(null);
   };
-  const addTask = (
-    <CapsuleButton className="theme-segment-label" label="Adicionar" onClick={openCreate}>
-      <PlusIcon />
-      Adicionar
-    </CapsuleButton>
-  );
-  const importTask = (
-    <CapsuleButton className="theme-segment-label" label="Importar" onClick={() => setImportOpen(true)}>
-      <ImportIcon />
-      Importar
-    </CapsuleButton>
+  const addMenu = (
+    <AddTaskMenu projectId={currentProject.id} onAdd={openCreate} onImported={() => tasks.reload()} />
   );
   const toolbar = (
     <TaskToolbar
@@ -302,8 +283,7 @@ export function TasksPage({
       onSearch={setSearch}
       onColumnId={setColumnId}
       leading={leadingActions}
-      onAdd={leadingActions ? openCreate : undefined}
-      onImport={leadingActions ? () => setImportOpen(true) : undefined}
+      add={leadingActions ? addMenu : null}
     />
   );
   const body = (
@@ -311,19 +291,13 @@ export function TasksPage({
       <PageHeader
         title="Tarefas"
         actions={
-          leadingActions ? undefined : (
-            <>
-              {addTask}
-              {importTask}
-            </>
-          )
+          leadingActions ? undefined : addMenu
         }
       />
       {embedded ? toolbar : null}
       <div className={embedded ? 'board-list task-list' : 'task-list'}>
         {embedded ? null : toolbar}
         <ErrorBanner message={action.error ?? tasks.error} onClose={action.clear} />
-        {importOpen && currentProject ? <ImportTasksDialog projectId={currentProject.id} onClose={() => setImportOpen(false)} onImported={() => tasks.reload()} /> : null}
         {creating || editing ? (
           <TaskEditor
             key={editing?.id ?? 'new'}
@@ -412,6 +386,8 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
   const boardColumns = useAsync(() => (projectId ? call('columns.list', { projectId }) : Promise.resolve([] as BoardColumn[])), [projectId]);
   const workflows = useAsync(() => call('workflows.list', {}), []);
   const agents = useAsync(() => (projectId ? call('agents.list', { projectId }) : Promise.resolve([] as AgentDefinition[])), [projectId]);
+  const assistants = useAsync(() => call('adapters.status', {}), []);
+  const modelOptions = useMemo(() => modelChoices(assistants.data), [assistants.data]);
   const projectWorkflows = (workflows.data ?? []).filter((workflow) => workflow.projectId === projectId);
   const projectAgents = (agents.data ?? []).filter((agent) => agent.projectId === projectId);
   const initialKind: TaskExecutionKind | '' = task?.executionKind ?? (task?.workflowId ? 'workflow' : task?.agentId ? 'agent' : '');
@@ -428,6 +404,8 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
     workflowId: task?.workflowId ?? null,
     executionKind: task?.executionKind ?? null,
     agentId: task?.agentId ?? null,
+    adapterId: task?.adapterId ?? '',
+    model: task?.model ?? '',
   });
   const save = () => {
     const previousColumnId = task?.columnId ?? null;
@@ -467,7 +445,9 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   });
-  const executionReady = kind === 'workflow' ? Boolean(form.workflowId) : kind === 'agent' ? Boolean(form.agentId) : false;
+  const modelValue = chatModelValue(form.adapterId ?? '', form.model ?? '');
+  const modelReady = modelOptions.some((option) => option.id === modelValue && !option.disabled);
+  const executionReady = kind === 'workflow' ? Boolean(form.workflowId) : kind === 'agent' ? Boolean(form.agentId) : kind === 'chat' && modelReady;
   const chooseKind = (next: TaskExecutionKind | '') => {
     setKind(next);
     setForm({ ...form, executionKind: next || null, workflowId: next === 'workflow' ? form.workflowId : null, agentId: next === 'agent' ? (form.agentId ?? null) : null });
@@ -511,6 +491,7 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
                 value={kind}
                 options={[
                   { id: 'agent', label: 'Agente' },
+                  { id: 'chat', label: 'Chat' },
                   { id: 'workflow', label: 'Workflow' },
                 ]}
                 onChange={(next) => chooseKind(next as TaskExecutionKind | '')}
@@ -539,6 +520,25 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
                     ...(form.agentId && !projectAgents.some((agent) => agent.id === form.agentId) ? [{ id: form.agentId, label: 'Agente indisponível' }] : []),
                   ]}
                   onChange={(agentId) => setForm({ ...form, agentId: agentId || null })}
+                />
+              </Field>
+            ) : null}
+            {kind === 'chat' ? (
+              <Field label="Modelo" required>
+                <MenuSelect
+                  clearable={false}
+                  label="Modelo"
+                  placeholder="Modelo"
+                  loading={assistants.loading && !assistants.data}
+                  value={modelValue}
+                  options={modelOptions}
+                  onChange={(next) => {
+                    const parts = splitChatModel(next);
+                    setForm({ ...form, adapterId: parts?.adapterId ?? '', model: parts?.model ?? '' });
+                    if (task?.id && task.executionKind === 'chat' && parts) {
+                      void call('tasks.setChatModel', { id: task.id, adapterId: parts.adapterId, model: parts.model });
+                    }
+                  }}
                 />
               </Field>
             ) : null}
@@ -573,68 +573,94 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
   );
 }
 
-export function ImportTasksDialog({ projectId, onClose, onImported }: { projectId: string; onClose(): void; onImported(): void }) {
+export function AddTaskMenu({ projectId, onAdd, onImported }: { projectId: string; onAdd(): void; onImported(): void }) {
   const connections = useAsync(() => call('integrations.list', {}), []);
   const binding = useAsync(() => call('integrations.binding', { projectId }), [projectId]);
-  const [azureOpen, setAzureOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [azureId, setAzureId] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const azure = (connections.data ?? []).filter((connection) => connection.provider === 'azure_devops');
   const bound = binding.data && azure.some((connection) => connection.id === binding.data?.connectionId) ? binding.data : null;
-  const connection = bound ? azure.find((item) => item.id === bound.connectionId) : undefined;
+  const connection = bound?.externalProjectId && bound.teamId ? azure.find((item) => item.id === bound.connectionId) : undefined;
+  const integrationsReady = !connections.loading && !binding.loading;
   useEffect(() => {
-    if (azureOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
     };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [azureOpen, onClose]);
-  const ready = !connections.loading && !binding.loading;
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
   return (
-    <>
-      <div className="confirm-backdrop" onMouseDown={onClose}>
-        <div
-          className="form-dialog import-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="import-tasks-title"
-          data-testid="import-tasks-dialog"
-          onMouseDown={(event) => event.stopPropagation()}>
-          <div className="form-dialog-head">
-            <h2 id="import-tasks-title">Importar tarefa</h2>
-            <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
-              <CloseIcon />
+    <div className="task-add-menu" ref={rootRef}>
+      <CapsuleButton className="theme-segment-label" label="Adicionar" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+        <PlusIcon />
+        Adicionar
+      </CapsuleButton>
+      {open ? (
+        <ul className="workspace-corner-menu" role="menu" aria-label="Adicionar">
+          <li className="workspace-corner-label" role="presentation">
+            Local
+          </li>
+          <li>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onAdd();
+              }}
+            >
+              <HouseIcon />
+              <span>Adicionar</span>
             </button>
-          </div>
-          <div className="form-dialog-body stack">
-            {connections.loading || binding.loading ? <Loading /> : null}
-            {ready && azure.length === 0 ? <Empty title="Esse projeto não possui nenhuma integração do tipo tarefa" /> : null}
-            {ready && azure.length > 0 && (!bound?.externalProjectId || !bound.teamId) ? (
-              <Empty title="Esse projeto não possui nenhuma integração do tipo tarefa configurado" />
-            ) : null}
-            {ready && bound?.externalProjectId && bound.teamId ? (
-              <button type="button" className="import-source" onClick={() => setAzureOpen(true)}>
-                <span>{connection?.name ?? 'Azure DevOps'}</span>
-                <span className="muted small">Azure DevOps</span>
+          </li>
+          <li className="workspace-corner-label" role="presentation">
+            Integrações
+          </li>
+          {connection && bound?.externalProjectId && bound.teamId ? (
+            <li>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  setAzureId(connection.id);
+                }}
+              >
+                <AzureDevOpsIcon />
+                <span className="task-add-copy">
+                  <span>Azure DevOps</span>
+                  <span className="task-add-desc">{connection.name}</span>
+                </span>
               </button>
-            ) : null}
-          </div>
-          <div className="form-dialog-actions">
-            <Button onClick={onClose}>Cancelar</Button>
-          </div>
-        </div>
-      </div>
-      {azureOpen && bound?.externalProjectId && bound.teamId && connection ? (
+            </li>
+          ) : integrationsReady ? (
+            <li className="task-add-desc task-add-empty" role="presentation">
+              Nenhuma integração nesse projeto
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+      {azureId && connection && bound?.externalProjectId && bound.teamId ? (
         <AzureImportDialog
           projectId={projectId}
           connectionId={connection.id}
           externalProjectId={bound.externalProjectId}
           teamId={bound.teamId}
-          onBack={() => setAzureOpen(false)}
-          onClose={onClose}
+          onClose={() => setAzureId(null)}
           onImported={onImported}
         />
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -643,7 +669,6 @@ function AzureImportDialog({
   connectionId,
   externalProjectId,
   teamId,
-  onBack,
   onClose,
   onImported,
 }: {
@@ -651,7 +676,6 @@ function AzureImportDialog({
   connectionId: string;
   externalProjectId: string;
   teamId: string;
-  onBack(): void;
   onClose(): void;
   onImported(): void;
 }) {
@@ -695,11 +719,11 @@ function AzureImportDialog({
         setDetail(null);
         return;
       }
-      onBack();
+      onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [detail, onBack]);
+  }, [detail, onClose]);
   const loadItems = (sprintId: string) => {
     itemsFor.current = sprintId;
     setIterationId(sprintId);
@@ -747,7 +771,7 @@ function AzureImportDialog({
     });
   return (
     <>
-      <div className="confirm-backdrop" onMouseDown={onBack}>
+      <div className="confirm-backdrop" onMouseDown={onClose}>
         <div
           className="form-dialog import-dialog azure-import"
           role="dialog"
@@ -758,7 +782,7 @@ function AzureImportDialog({
           onMouseDown={(event) => event.stopPropagation()}>
           <div className="form-dialog-head">
             <h2 id="azure-import-title">Azure DevOps</h2>
-            <button type="button" className="confirm-close" aria-label="Fechar" onClick={onBack}>
+            <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
               <CloseIcon />
             </button>
           </div>
@@ -883,9 +907,6 @@ function AzureImportDialog({
             />
           </div>
           <div className="form-dialog-actions">
-            <Button onClick={onBack} disabled={action.busy}>
-              Voltar
-            </Button>
             <Button onClick={onClose} disabled={action.busy}>
               Cancelar
             </Button>

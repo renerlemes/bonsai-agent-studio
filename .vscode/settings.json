@@ -1,4 +1,5 @@
 {
   "biome.enabled": false,
-  "eslint.enable": false
+  "eslint.enable": false,
+  "json.schemaDownload.enable": true
 }

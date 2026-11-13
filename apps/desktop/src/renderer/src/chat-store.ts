@@ -1,0 +1,183 @@
+import { useSyncExternalStore } from 'react';
+import type { ChatEvent, ChatToolStatus, ChatTranscript } from '@agent-studio/contracts';
+import { subscribe } from './api';
+
+export type ChatPart =
+  | { type: 'text'; text: string }
+  | { type: 'reasoning'; text: string }
+  | { type: 'tool'; callId: string | null; tool: string; summary: string; status: ChatToolStatus; output: string }
+  | { type: 'file'; path: string; change: string }
+  | { type: 'notice'; text: string }
+  | { type: 'error'; text: string };
+
+export interface UserChatItem {
+  role: 'user';
+  id: string;
+  text: string;
+  attachmentName: string | null;
+}
+
+export interface AssistantChatItem {
+  role: 'assistant';
+  id: string;
+  label: string;
+  parts: ChatPart[];
+  status: 'running' | 'done' | 'error' | 'cancelled';
+  error: string | null;
+  durationMs: number | null;
+}
+
+export type ChatItem = UserChatItem | AssistantChatItem;
+
+const EMPTY: readonly ChatItem[] = [];
+
+export interface ChatConversation {
+  items: readonly ChatItem[];
+  taskId: string | null;
+  title: string | null;
+}
+
+const BLANK: ChatConversation = { items: EMPTY, taskId: null, title: null };
+/** Conversa de cada projeto. O banco é a cópia que sobrevive ao fechar o aplicativo. */
+const conversations = new Map<string, ChatConversation>();
+const fresh = new Set<string>();
+const turnProjects = new Map<string, string>();
+const listeners = new Set<() => void>();
+let unsubscribe: (() => void) | null = null;
+
+function notify(): void {
+  for (const listener of listeners) listener();
+}
+
+function update(projectId: string, change: (items: readonly ChatItem[]) => readonly ChatItem[]): void {
+  const current = conversations.get(projectId) ?? BLANK;
+  conversations.set(projectId, { ...current, items: change(current.items) });
+  notify();
+}
+
+function ensureSubscribed(): void {
+  if (unsubscribe) return;
+  unsubscribe = subscribe('chat.event', ({ turnId, event }) => {
+    const projectId = turnProjects.get(turnId);
+    if (!projectId) return;
+    update(projectId, (items) => items.map((item) => (item.role === 'assistant' && item.id === turnId ? applyEvent(item, event) : item)));
+    if (event.type === 'done') turnProjects.delete(turnId);
+  });
+}
+
+function applyEvent(item: AssistantChatItem, event: ChatEvent): AssistantChatItem {
+  switch (event.type) {
+    case 'message':
+      return { ...item, parts: [...item.parts, { type: 'text', text: event.text }] };
+    case 'reasoning':
+      return { ...item, parts: [...item.parts, { type: 'reasoning', text: event.text }] };
+    case 'tool': {
+      const index = event.callId ? item.parts.findIndex((part) => part.type === 'tool' && part.callId === event.callId) : -1;
+      if (index < 0) {
+        return { ...item, parts: [...item.parts, { type: 'tool', callId: event.callId, tool: event.tool, summary: event.summary, status: event.status, output: event.output }] };
+      }
+      const parts = item.parts.slice();
+      const previous = parts[index] as Extract<ChatPart, { type: 'tool' }>;
+      parts[index] = {
+        ...previous,
+        summary: event.summary || previous.summary,
+        status: event.status,
+        output: event.output || previous.output,
+      };
+      return { ...item, parts };
+    }
+    case 'file':
+      return { ...item, parts: [...item.parts, { type: 'file', path: event.path, change: event.change }] };
+    case 'notice':
+      return { ...item, parts: [...item.parts, { type: 'notice', text: event.text }] };
+    case 'error': {
+      const last = item.parts[item.parts.length - 1];
+      if (last?.type === 'error' && last.text === event.message) return item;
+      return { ...item, parts: [...item.parts, { type: 'error', text: event.message }] };
+    }
+    case 'done': {
+      const parts = item.parts.map((part) => (part.type === 'tool' && part.status === 'running' ? { ...part, status: event.ok ? ('ok' as const) : ('error' as const) } : part));
+      const status = event.cancelled ? 'cancelled' : event.ok ? 'done' : 'error';
+      return { ...item, parts, status, error: event.error, durationMs: event.durationMs };
+    }
+  }
+}
+
+export function useChatConversation(projectId: string | null): ChatConversation {
+  return useSyncExternalStore(
+    (listener) => {
+      ensureSubscribed();
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => (projectId ? (conversations.get(projectId) ?? BLANK) : BLANK),
+  );
+}
+
+export function setChatTitle(projectId: string, title: string | null): void {
+  const current = conversations.get(projectId) ?? BLANK;
+  conversations.set(projectId, { ...current, title });
+  notify();
+}
+
+/** Abre a conversa desta tarefa. Outra conversa do projeto sai da tela. */
+export function openChatForTask(projectId: string, taskId: string, title: string): void {
+  const current = conversations.get(projectId);
+  conversations.set(projectId, current?.taskId === taskId ? { ...current, title } : { items: EMPTY, taskId, title });
+  notify();
+}
+
+export function rememberChatTask(projectId: string, taskId: string, title: string): void {
+  fresh.delete(projectId);
+  const current = conversations.get(projectId) ?? BLANK;
+  conversations.set(projectId, { ...current, taskId, title });
+  notify();
+}
+
+export function hydrateChat(projectId: string, saved: ChatTranscript): boolean {
+  if (fresh.has(projectId)) return false;
+  const current = conversations.get(projectId);
+  if (current && current.items.length > 0) return false;
+  conversations.set(projectId, {
+    taskId: saved.taskId,
+    title: saved.title,
+    items: saved.messages.map((message) =>
+      message.role === 'user'
+        ? { role: 'user' as const, id: message.id, text: message.text, attachmentName: message.attachmentName }
+        : {
+            role: 'assistant' as const,
+            id: message.id,
+            label: message.model ? `${message.adapterId} · ${message.model}` : message.adapterId,
+            parts: message.text.trim() ? [{ type: 'text' as const, text: message.text }] : [],
+            status: 'done' as const,
+            error: null,
+            durationMs: null,
+          },
+    ),
+  });
+  notify();
+  return true;
+}
+
+export function startTurn(projectId: string, user: UserChatItem, assistant: AssistantChatItem): void {
+  ensureSubscribed();
+  turnProjects.set(assistant.id, projectId);
+  update(projectId, (items) => [...items, user, assistant]);
+}
+
+export function failTurn(projectId: string, turnId: string, message: string): void {
+  turnProjects.delete(turnId);
+  update(projectId, (items) =>
+    items.map((item) => (item.role === 'assistant' && item.id === turnId ? { ...item, status: 'error' as const, error: message } : item)),
+  );
+}
+
+export function clearChat(projectId: string): void {
+  fresh.add(projectId);
+  for (const [turnId, owner] of turnProjects) {
+    if (owner === projectId) turnProjects.delete(turnId);
+  }
+  conversations.delete(projectId);
+  notify();
+}
+

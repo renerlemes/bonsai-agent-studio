@@ -1,0 +1,88 @@
+import { z } from 'zod';
+import { IdSchema } from './entities';
+
+export const ChatModeSchema = z.enum(['agente', 'plano', 'perguntar']);
+export type ChatMode = z.infer<typeof ChatModeSchema>;
+
+export const ChatHistoryTurnSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  text: z.string().max(20_000),
+});
+export type ChatHistoryTurn = z.infer<typeof ChatHistoryTurnSchema>;
+
+export const ChatAttachmentSchema = z.object({
+  name: z.string().trim().min(1).max(260),
+  content: z.string().max(500_000),
+});
+
+export const ChatSendInputSchema = z.object({
+  /** Gerado pela interface para casar os eventos com a mensagem antes do retorno do invoke. */
+  turnId: z.string().uuid(),
+  projectId: IdSchema,
+  adapterId: z.string().trim().min(1).max(80),
+  model: z.string().trim().min(1).max(120),
+  mode: ChatModeSchema,
+  message: z.string().trim().min(1).max(100_000),
+  history: z.array(ChatHistoryTurnSchema).max(40).default([]),
+  attachment: ChatAttachmentSchema.nullable().default(null),
+  /** Conversa já ligada a uma tarefa. Nulo cria uma tarefa nova. */
+  taskId: IdSchema.nullable().default(null),
+});
+export type ChatSendInput = z.infer<typeof ChatSendInputSchema>;
+
+export const ChatGetInputSchema = z.object({
+  projectId: IdSchema,
+  taskId: IdSchema.nullable().default(null),
+});
+export type ChatGetInput = z.infer<typeof ChatGetInputSchema>;
+
+export interface ChatTranscriptMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  adapterId: string;
+  model: string;
+  attachmentName: string | null;
+  createdAt: string;
+}
+
+export interface ChatTranscript {
+  taskId: string;
+  title: string;
+  adapterId: string;
+  model: string;
+  messages: ChatTranscriptMessage[];
+}
+
+/** Título curto da tarefa, a partir da mensagem que abriu a conversa. */
+export function chatTaskTitle(message: string): string {
+  const plain = message
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[#>*_[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!plain) return 'Nova conversa';
+  const end = plain.search(/[.!?](\s|$)/);
+  const sentence = end === -1 ? plain : plain.slice(0, end + 1);
+  if (sentence.length <= 80) return sentence;
+  const cut = sentence.slice(0, 79);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 40 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+export type ChatToolStatus = 'running' | 'ok' | 'error';
+
+export type ChatEvent =
+  | { type: 'message'; text: string }
+  | { type: 'reasoning'; text: string }
+  | { type: 'tool'; callId: string | null; tool: string; summary: string; status: ChatToolStatus; output: string }
+  | { type: 'file'; path: string; change: string }
+  | { type: 'notice'; text: string }
+  | { type: 'error'; message: string }
+  | { type: 'done'; ok: boolean; cancelled: boolean; error: string | null; durationMs: number };
+
+export interface ChatEventPayload {
+  turnId: string;
+  event: ChatEvent;
+}

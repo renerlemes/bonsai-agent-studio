@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { BrowserWindow, Notification, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron';
 import { IPC_EVENT_CHANNEL_PREFIX, IPC_INVOKE_CHANNEL } from '@agent-studio/contracts/ipc-constants';
 import type { IpcEventName, IpcEvents } from '@agent-studio/contracts';
-import { RuntimeService, TaskSyncService, ensureDefaultAgents, ensureDefaultSkills } from '@agent-studio/orchestrator';
+import { ChatService, RuntimeService, TaskSyncService, ensureDefaultAgents, ensureDefaultSkills } from '@agent-studio/orchestrator';
 import { AgentStudioDatabase, type SecretCipher } from '@agent-studio/persistence';
 import { dispatch } from './dispatch';
 import { createUpdater } from './updater';
@@ -218,10 +218,12 @@ async function bootstrap(): Promise<void> {
   if (interrupted.length > 0) console.warn(`[agent-studio] ${interrupted.length} execução(ões) interrompida(s) aguardando decisão do usuário.`);
 
   const updater = createUpdater((snapshot) => broadcast('update.status', snapshot));
+  const chat = new ChatService(db, rt, (payload) => broadcast('chat.event', payload));
   const handlers = createHandlers({
     db,
     runtime: rt,
     sync,
+    chat,
     platform: {
       appInfo: () => ({
         version: app.getVersion(),

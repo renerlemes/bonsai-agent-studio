@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { BoardColumn, Task, TaskSource } from '@agent-studio/contracts';
 import { call, subscribe } from '../api';
 import { ColumnManager } from '../components/ColumnManager';
 import { ColumnGlyph, GripIcon } from '../components/column-icons';
 import { layoutCenter, rememberEdges, shiftColumn, slide } from '../column-order';
 import { useApp, type BoardView } from '../app-context';
+import { openChatForTask } from '../chat-store';
 import { useAction, useAsync } from '../hooks';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity, type TaskActivity } from '../running-tasks';
-import { Empty, ErrorBanner, PageHeader, PencilIcon, TaskActivityMark, TrashIcon, confirmAction } from '../ui';
+import { AzureDevOpsIcon, Empty, ErrorBanner, HouseIcon, PageHeader, PencilIcon, TaskActivityMark, TrashIcon, confirmAction } from '../ui';
 import { TaskSession } from '../components/TaskSession';
-import { ImportTasksDialog, TaskEditor, TaskToolbar, TasksPage } from './TasksPage';
+import { AddTaskMenu, TaskEditor, TaskToolbar, TasksPage } from './TasksPage';
 
 type TaskDrag = { taskId: string; columnId: string; index: number };
 type CardArm = {
@@ -57,12 +59,11 @@ const SOURCE_LABEL: Record<Exclude<TaskSource, 'local'>, string> = {
 
 /** Quadro das tarefas do projeto selecionado na árvore. */
 export function BoardPage() {
-  const { currentProject, boardView, setBoardView } = useApp();
+  const { currentProject, boardView, setBoardView, navigate } = useApp();
   const action = useAction();
   const activity = useTaskActivity();
   const [creatingTask, setCreatingTask] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
   const [taskSearch, setTaskSearch] = useState('');
   const [taskColumnId, setTaskColumnId] = useState('');
   const [managingId, setManagingId] = useState<string | null>(null);
@@ -98,6 +99,7 @@ export function BoardPage() {
   useEffect(() => subscribe('run.updated', () => tasks.reload()), [tasks.reload]);
   useEffect(() => releaseConfirmedColumnMoves(tasks.data), [tasks.data]);
   const backlogId = columns.data?.find((column) => column.backlog)?.id;
+  const archivedId = columns.data?.find((column) => column.archived)?.id;
 
   useLayoutEffect(() => {
     slide(boardRef.current?.querySelectorAll<HTMLElement>('[data-column-id]'), columnShift.current, 'x', 'data-column-id');
@@ -336,14 +338,25 @@ export function BoardPage() {
     armRef.current = null;
     armListen.current.remove();
   };
+  const openTask = (taskId: string) => {
+    const task = (tasksRef.current ?? []).find((item) => item.id === taskId);
+    const kind = task?.executionKind ?? (task?.workflowId ? 'workflow' : task?.agentId ? 'agent' : null);
+    if (task && kind === 'chat' && task.projectId) {
+      openChatForTask(task.projectId, task.id, task.title);
+      navigate({ page: 'chat' });
+      return;
+    }
+    if (task && kind === 'workflow' && task.workflowId) {
+      navigate({ page: 'workflows', id: task.workflowId });
+      return;
+    }
+    setSessionTaskId(taskId);
+  };
   armHandlers.current.move = (event) => {
     const arm = armRef.current;
     if (!arm) return;
     if ((event.buttons & 1) === 0) {
-      const taskId = arm.taskId;
-      const moved = Math.hypot(event.clientX - arm.x, event.clientY - arm.y) >= 5;
       releaseArm();
-      if (!moved) setSessionTaskId(taskId);
       return;
     }
     if (Math.hypot(event.clientX - arm.x, event.clientY - arm.y) < 5) return;
@@ -355,11 +368,8 @@ export function BoardPage() {
     trackTaskDrag(event);
   };
   armHandlers.current.up = () => {
-    const arm = armRef.current;
-    if (!arm) return;
-    const taskId = arm.taskId;
+    if (!armRef.current) return;
     releaseArm();
-    setSessionTaskId(taskId);
   };
   armHandlers.current.cancel = () => {
     if (!armRef.current) return;
@@ -372,15 +382,16 @@ export function BoardPage() {
   };
 
   const commitColumnOrder = (ids: readonly string[]) => {
+    const full = archivedId && !ids.includes(archivedId) ? [...ids, archivedId] : [...ids];
     const current = (columns.data ?? []).map((column) => column.id);
     columnShift.current.clear();
     finishColumnDrag();
-    if (ids.length === 0 || ids.join() === current.join()) {
+    if (full.length === 0 || full.join() === current.join()) {
       setDragOrder(null);
       return;
     }
     void (async () => {
-      const saved = await action.run(() => call('columns.reorder', { projectId: project.id, ids: [...ids] }));
+      const saved = await action.run(() => call('columns.reorder', { projectId: project.id, ids: full }));
       if (saved) columns.setData(saved);
       setDragOrder(null);
     })();
@@ -416,7 +427,7 @@ export function BoardPage() {
   const startColumnDrag = (event: ReactPointerEvent<HTMLButtonElement>, columnId: string) => {
     if (event.button !== 0) return;
     event.preventDefault();
-    const ids = (columns.data ?? []).map((item) => item.id);
+    const ids = (columns.data ?? []).filter((item) => !item.archived).map((item) => item.id);
     draggingRef.current = columnId;
     orderRef.current = ids;
     columnShift.current.clear();
@@ -442,7 +453,8 @@ export function BoardPage() {
   };
 
   const sessionTask = sessionTaskId ? (boardTasks.find((task) => task.id === sessionTaskId) ?? null) : null;
-  const savedColumns = columns.data ?? [];
+  const allColumns = columns.data ?? [];
+  const savedColumns = allColumns.filter((column) => !column.archived);
   const visualIds = dragOrder ?? savedColumns.map((column) => column.id);
 
   return (
@@ -455,20 +467,18 @@ export function BoardPage() {
         onSearch={setTaskSearch}
         onColumnId={setTaskColumnId}
         leading={viewSwitch}
-        onAdd={() => {
-          setEditingTask(null);
-          setCreatingTask(true);
-        }}
-        onImport={() => setImportOpen(true)}
+        add={
+          <AddTaskMenu
+            projectId={project.id}
+            onAdd={() => {
+              setEditingTask(null);
+              setCreatingTask(true);
+            }}
+            onImported={() => tasks.reload()}
+          />
+        }
         showColumnFilter={false}
       />
-      {importOpen ? (
-        <ImportTasksDialog
-          projectId={project.id}
-          onClose={() => setImportOpen(false)}
-          onImported={() => tasks.reload()}
-        />
-      ) : null}
       <ErrorBanner message={action.error ?? columns.error ?? tasks.error} onClose={action.clear} />
       <div className="board" ref={boardRef}>
         {savedColumns.map((column) => {
@@ -557,6 +567,7 @@ export function BoardPage() {
                     <CardFace
                       task={task}
                       activity={activity.tasks.get(task.id) ?? null}
+                      onDetails={role === 'card' ? () => openTask(task.id) : undefined}
                       onEdit={role === 'card' ? () => { setCreatingTask(false); setEditingTask(task); } : undefined}
                       onDelete={role === 'card' ? () => removeTask(task) : undefined}
                     />
@@ -596,7 +607,7 @@ export function BoardPage() {
       {sessionTask ? (
         <TaskSession
           task={sessionTask}
-          columnName={savedColumns.find((column) => column.id === sessionTask.columnId)?.name ?? null}
+          columnName={allColumns.find((column) => column.id === sessionTask.columnId)?.name ?? null}
           onClose={() => setSessionTaskId(null)}
           onDelete={() => removeTask(sessionTask)}
         />
@@ -604,7 +615,7 @@ export function BoardPage() {
       {managingId ? (
         <ColumnManager
           projectId={project.id}
-          columns={savedColumns}
+          columns={allColumns}
           tasks={boardTasks}
           initialId={managingId}
           onClose={() => setManagingId(null)}
@@ -621,11 +632,13 @@ export function BoardPage() {
 function CardFace({
   task,
   activity = null,
+  onDetails,
   onEdit,
   onDelete,
 }: {
   task: Task | null;
   activity?: TaskActivity | null;
+  onDetails?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
 }) {
@@ -634,40 +647,7 @@ function CardFace({
     <>
       <div className="board-card-top">
         <TaskIdentity task={task} />
-        {onEdit || onDelete ? (
-          <div className="board-card-actions">
-            {onEdit ? (
-              <button
-                type="button"
-                className="board-card-edit"
-                aria-label={`Editar ${task.title}`}
-                title="Editar"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onEdit();
-                }}
-              >
-                <PencilIcon />
-              </button>
-            ) : null}
-            {onDelete ? (
-              <button
-                type="button"
-                className="board-card-delete"
-                aria-label={`Excluir ${task.title}`}
-                title="Excluir"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onDelete();
-                }}
-              >
-                <TrashIcon />
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+        {onDetails && onEdit && onDelete ? <CardMenu title={task.title} onDetails={onDetails} onEdit={onEdit} onDelete={onDelete} /> : null}
       </div>
       <strong className="board-card-title">{task.title}</strong>
       {task.labels.length > 0 ? <div className="muted small">{task.labels.join(' · ')}</div> : null}
@@ -683,13 +663,133 @@ function CardFace({
   );
 }
 
+function CardMenu({ title, onDetails, onEdit, onDelete }: { title: string; onDetails(): void; onEdit(): void; onDelete(): void }) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLUListElement>(null);
+  const [open, setOpen] = useState(false);
+  const [box, setBox] = useState<{ top: number; left: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setBox(null);
+      return;
+    }
+    const button = buttonRef.current;
+    const panel = panelRef.current;
+    if (!button || !panel) return;
+    const anchor = button.getBoundingClientRect();
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
+    const margin = 8;
+    let top = anchor.bottom + 4;
+    if (top + height > window.innerHeight - margin) top = Math.max(margin, anchor.top - height - 4);
+    let left = anchor.right - width;
+    left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
+    setBox((current) => (current?.top === top && current.left === left ? current : { top, left }));
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (buttonRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    const dismiss = () => setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [open]);
+
+  const choose = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="tree-action board-card-menu"
+        aria-label={`Opções de ${title}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen((current) => !current);
+        }}
+      >
+        <span className="tree-action-icon">
+          <DotsIcon />
+        </span>
+      </button>
+      {open
+        ? createPortal(
+            <ul ref={panelRef} className="workspace-corner-menu tree-dropdown" role="menu" style={{ top: box?.top ?? 0, left: box?.left ?? 0, visibility: box ? 'visible' : 'hidden' }}>
+              <li role="none">
+                <button type="button" role="menuitem" onClick={() => choose(onDetails)}>
+                  <DetailsIcon />
+                  <span>Detalhes</span>
+                </button>
+              </li>
+              <li role="none">
+                <button type="button" role="menuitem" onClick={() => choose(onEdit)}>
+                  <PencilIcon />
+                  <span>Editar</span>
+                </button>
+              </li>
+              <li className="tree-dropdown-sep" role="separator" />
+              <li role="none">
+                <button type="button" role="menuitem" className="danger" onClick={() => choose(onDelete)}>
+                  <TrashIcon />
+                  <span>Excluir</span>
+                </button>
+              </li>
+            </ul>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+function DetailsIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3.5 4.2h9M3.5 8h9M3.5 11.8h5.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function DotsIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="3.5" r="1.15" fill="currentColor" />
+      <circle cx="8" cy="8" r="1.15" fill="currentColor" />
+      <circle cx="8" cy="12.5" r="1.15" fill="currentColor" />
+    </svg>
+  );
+}
+
 function TaskIdentity({ task }: { task: Task }) {
   const raw = task.source === 'local' ? (task.localNumber == null ? null : String(task.localNumber)) : task.externalKey;
   if (!raw) return null;
   const number = raw.startsWith('#') ? raw : `#${raw}`;
   const label = task.source === 'local' ? 'Local' : SOURCE_LABEL[task.source];
   const href = task.source !== 'local' && task.url?.startsWith('https://') ? task.url : null;
-  const icon = task.source === 'local' ? <HouseIcon /> : task.source === 'azure_devops' ? <AzureDevOpsIcon /> : null;
+  const icon = task.source === 'local' ? <HouseIcon /> : task.source === 'azure_devops' ? <AzureDevOpsIcon className="source-azure" /> : null;
   const key = href ? (
     <a
       className="board-card-key mono"
@@ -715,27 +815,10 @@ function TaskIdentity({ task }: { task: Task }) {
   );
 }
 
-function HouseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.4 7.1 8 2.6l5.6 4.5V13a.8.8 0 0 1-.8.8H3.2a.8.8 0 0 1-.8-.8V7.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M6.4 13.8V9.2h3.2v4.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function AzureDevOpsIcon() {
-  return (
-    <svg className="source-azure" viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M0 8.88 2.25 5.91l8.4-3.42V.02l7.37 5.4-15.06 2.92v8.23L0 15.71V8.88zm24-4.45v14.65l-5.75 4.9-9.3-3.06v3.06l-5.98-7.42 15.06-1.8V5.39L24 4.43z" />
-    </svg>
-  );
-}
-
 function BoardViewSwitch({ view, onChange }: { view: BoardView; onChange(view: BoardView): void }) {
   return (
     <div className="theme-segment theme-segment-icons" data-testid="board-view" data-mode={view} role="radiogroup" aria-label="Exibição">
-      <button type="button" role="radio" aria-checked={view === 'board'} aria-label="Quadro" title="Quadro" className={view === 'board' ? 'on' : ''} onClick={() => onChange('board')}>
+      <button type="button" role="radio" aria-checked={view === 'board'} aria-label="Board" title="Board" className={view === 'board' ? 'on' : ''} onClick={() => onChange('board')}>
         <BoardIcon />
       </button>
       <button type="button" role="radio" aria-checked={view === 'list'} aria-label="Lista" title="Lista" className={view === 'list' ? 'on' : ''} onClick={() => onChange('list')}>

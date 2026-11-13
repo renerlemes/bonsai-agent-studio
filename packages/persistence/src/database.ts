@@ -15,6 +15,7 @@ import { SecretStore, type SecretCipher } from './repositories/secrets';
 import { SettingsRepository } from './repositories/settings';
 import { McpsRepository } from './repositories/mcps';
 import { SkillsRepository } from './repositories/skills';
+import { ConversationsRepository } from './repositories/conversations';
 import { TasksRepository } from './repositories/tasks';
 import { WorkflowsRepository } from './repositories/workflows';
 
@@ -82,6 +83,7 @@ export class AgentStudioDatabase {
   mcps!: McpsRepository;
   workflows!: WorkflowsRepository;
   tasks!: TasksRepository;
+  conversations!: ConversationsRepository;
   columns!: ColumnsRepository;
   runs!: RunsRepository;
   integrations!: IntegrationsRepository;
@@ -129,6 +131,7 @@ export class AgentStudioDatabase {
     this.mcps = new McpsRepository(this.sql, this.secrets);
     this.workflows = new WorkflowsRepository(this.sql);
     this.tasks = new TasksRepository(this.sql);
+    this.conversations = new ConversationsRepository(this.sql);
     this.columns = new ColumnsRepository(this.sql);
     this.runs = new RunsRepository(this.sql);
     this.integrations = new IntegrationsRepository(this.sql);

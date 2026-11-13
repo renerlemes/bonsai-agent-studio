@@ -2,9 +2,7 @@
 
 Aplicativo desktop (Windows primeiro; macOS e Linux depois) para criar agentes de IA, organizar skills, montar workflows visuais e executar agentes de linha de comando (Codex CLI, Claude Code, Gemini CLI, OpenCode) sobre projetos locais, com supervisão de processos, aprovações humanas, histórico e revisão de alterações.
 
-> Estado atual: veja [docs/PROGRESS.md](docs/PROGRESS.md). O que foi testado e o que ainda não foi validado (por exemplo, CLIs reais e APIs reais de Azure DevOps/Linear/Jira) está descrito lá.
-
-![Editor de workflow](docs/screenshots/workflow-editor.png)
+> Arquitetura, segurança e distribuição: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Requisitos
 
@@ -53,20 +51,11 @@ pnpm headless run --workflow <id> --project <id>        # executa e mostra event
 pnpm headless validate templates/workflows/implement-review-approve.json
 ```
 
-## Testes
+## Verificação de tipos
 
 ```powershell
 pnpm typecheck  # tsc --noEmit em todos os pacotes (turbo)
-pnpm test       # Vitest: unidade + integração (SQLite real, processos reais, git real)
-pnpm check      # typecheck + testes
-```
-
-Teste de fumaça da aplicação real (abre o Electron, percorre a navegação e usa o IPC de ponta a ponta, reinicia e verifica a persistência):
-
-```powershell
-pnpm build
-pnpm --filter @agent-studio/desktop smoke              # build de desenvolvimento
-node apps/desktop/scripts/smoke.mjs --packaged          # executável empacotado (após dist:win)
+pnpm check      # o mesmo que typecheck
 ```
 
 ## Gerar o instalador Windows
@@ -75,12 +64,9 @@ node apps/desktop/scripts/smoke.mjs --packaged          # executável empacotado
 pnpm dist:win   # apps/desktop/release/Agent-Studio-Setup-<versão>-x64.exe (NSIS, não assinado)
 ```
 
-Assinatura de código e atualização automática ainda não estão configuradas; o plano está em [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+Assinatura de código ainda não está configurada. O instalador e a atualização estão em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Documentação
 
-- [docs/ROADMAP.md](docs/ROADMAP.md): fases, critérios de aceite e status
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): arquitetura, segurança e limites do isolamento
-- [docs/PROGRESS.md](docs/PROGRESS.md): o que foi feito, testes executados, falhas e próximo passo
-- [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md): instalador, assinatura e auto-update
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): arquitetura, segurança, isolamento e distribuição
 - [AGENTS.md](AGENTS.md): regras permanentes de desenvolvimento

@@ -51,6 +51,7 @@ import {
   type TaskProviderId,
 } from './integrations';
 import { GlobalSettings, GlobalSettingsSchema, ProjectSettings, ProjectSettingsSchema } from './settings';
+import { ChatGetInputSchema, ChatSendInputSchema, type ChatEventPayload, type ChatTranscript } from './chat';
 import {
   SaveWorkflowInputSchema,
   ValidationResult,
@@ -155,6 +156,7 @@ export const ipcContract = {
 
   'tasks.list': TaskFilterSchema.default({}),
   'tasks.save': SaveTaskInputSchema,
+  'tasks.setChatModel': z.object({ id: IdSchema, adapterId: z.string().trim().min(1).max(80), model: z.string().trim().min(1).max(120) }),
   'tasks.delete': ById,
   'tasks.link': z.object({ id: IdSchema, projectId: IdSchema.nullable(), workflowId: IdSchema.nullable() }),
   'columns.list': z.object({ projectId: IdSchema }),
@@ -177,6 +179,10 @@ export const ipcContract = {
   'adapters.install': z.object({ adapterId: z.string().trim().min(1).max(80) }),
   'adapters.remove': z.object({ adapterId: z.string().trim().min(1).max(80) }),
   'adapters.login': z.object({ adapterId: z.string().trim().min(1).max(80) }),
+
+  'chat.send': ChatSendInputSchema,
+  'chat.cancel': z.object({ turnId: z.string().uuid() }),
+  'chat.get': ChatGetInputSchema,
 
   'integrations.providers': Empty,
   'integrations.list': Empty,
@@ -272,6 +278,7 @@ export interface IpcOutputs {
   'workflows.import': WorkflowDefinition;
   'tasks.list': Task[];
   'tasks.save': Task;
+  'tasks.setChatModel': Task;
   'tasks.delete': { deleted: boolean };
   'tasks.link': Task;
   'columns.list': BoardColumn[];
@@ -293,6 +300,9 @@ export interface IpcOutputs {
   'adapters.install': { ok: boolean; message: string };
   'adapters.remove': { ok: boolean; message: string };
   'adapters.login': { ok: boolean; message: string };
+  'chat.send': { turnId: string; taskId: string; title: string };
+  'chat.cancel': { cancelled: boolean };
+  'chat.get': ChatTranscript | null;
   'integrations.providers': TaskProviderInfo[];
   'integrations.list': IntegrationConnection[];
   'integrations.save': IntegrationConnection;
@@ -322,6 +332,7 @@ export interface IpcEvents {
   'run.updated': { runId: string; status: string; taskId: string | null; columnId: string | null };
   'adapter.login': { adapterId: string; line: string };
   'update.status': UpdateStatus;
+  'chat.event': ChatEventPayload;
 }
 export type IpcEventName = keyof IpcEvents;
 

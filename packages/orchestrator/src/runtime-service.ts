@@ -662,7 +662,7 @@ export class RuntimeService {
   // Handlers de nós
   // -------------------------------------------------------------------------
 
-  private async mcpServersForProject(projectId: string): Promise<AgentMcpServer[]> {
+  async mcpServersForProject(projectId: string): Promise<AgentMcpServer[]> {
     const servers = (await this.db.mcps.list(projectId)).filter((server) => server.scope === 'project' && server.projectId === projectId);
     return this.mcpServersFor(servers);
   }
@@ -984,10 +984,11 @@ function automationOutcome(status: RunStatus): ColumnAutomationStatus | null {
   }
 }
 
-function resolveAutomationColumn(columns: readonly { id: string }[], columnId: string, targetColumnId: string): { id: string } | undefined {
+function resolveAutomationColumn(columns: readonly { id: string; archived?: boolean }[], columnId: string, targetColumnId: string): { id: string } | undefined {
   if (targetColumnId === NEXT_COLUMN_TARGET) {
     const index = columns.findIndex((column) => column.id === columnId);
-    return index >= 0 ? columns[index + 1] : undefined;
+    if (index < 0) return undefined;
+    return columns.slice(index + 1).find((column) => !column.archived);
   }
   const target = columns.find((column) => column.id === targetColumnId);
   return target && target.id !== columnId ? target : undefined;

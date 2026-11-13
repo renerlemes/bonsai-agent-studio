@@ -7,7 +7,7 @@ alwaysApply: true
 
 Ao concluir uma instrução do usuário:
 
-- Não rode `pnpm test`, `pnpm typecheck`, `pnpm build` nem o smoke, salvo se o usuário pedir essa verificação.
+- Não rode `pnpm typecheck` nem `pnpm build`, salvo se o usuário pedir essa verificação.
 - Não alongue a resposta com plano, lista de arquivos ou relato do que foi testado.
 - Informe apenas um resumo curto do que foi feito.
 

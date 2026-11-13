@@ -1,0 +1,306 @@
+import { existsSync } from 'node:fs';
+import { getAdapter, runAgentProcess, type AgentEvent } from '@agent-studio/agent-adapters';
+import { effectiveAgentPermission } from '@agent-studio/config';
+import {
+  ChatGetInputSchema,
+  ChatSendInputSchema,
+  chatTaskTitle,
+  type ChatEvent,
+  type ChatEventPayload,
+  type ChatMode,
+  type ChatSendInput,
+  type ChatTranscript,
+  type PermissionMode,
+} from '@agent-studio/contracts';
+import type { AgentStudioDatabase, StoredChatMessage } from '@agent-studio/persistence';
+import { gitRecognizesWorkTree } from './git';
+import { RuntimeError, type RuntimeService } from './runtime-service';
+
+const CHAT_TIMEOUT_MS = 30 * 60 * 1000;
+const HISTORY_CHAR_LIMIT = 60_000;
+
+const MODE_PERMISSION: Record<ChatMode, PermissionMode> = {
+  agente: 'workspace_write',
+  plano: 'read_only',
+  perguntar: 'read_only',
+};
+
+const MODE_INSTRUCTION: Record<ChatMode, string> = {
+  agente: '',
+  plano: 'Não altere arquivos. Analise o projeto e responda com um plano detalhado, dividido em etapas e tarefas.',
+  perguntar: 'Não altere arquivos. Responda à pergunta com base no projeto.',
+};
+
+/** Conversa avulsa com um assistente, fora dos workflows. A primeira mensagem cria uma tarefa local. */
+export class ChatService {
+  private readonly active = new Map<string, AbortController>();
+
+  constructor(
+    private readonly db: AgentStudioDatabase,
+    private readonly runtime: RuntimeService,
+    private readonly onEvent: (payload: ChatEventPayload) => void,
+    private readonly baseEnv?: NodeJS.ProcessEnv,
+  ) {}
+
+  send(input: ChatSendInput): { turnId: string; taskId: string; title: string } {
+    const data = ChatSendInputSchema.parse(input);
+    if (this.active.has(data.turnId)) throw new RuntimeError('Esta mensagem já foi enviada.', 'CHAT_DUPLICATE');
+    const project = this.db.projects.get(data.projectId);
+    if (!existsSync(project.path)) throw new RuntimeError(`A pasta do projeto não existe: ${project.path}`, 'PROJECT_PATH_MISSING');
+    const adapter = getAdapter(data.adapterId);
+    if (!adapter) throw new RuntimeError('Assistente desconhecido.', 'ADAPTER_UNKNOWN');
+    const task = this.openTask(data);
+    const controller = new AbortController();
+    this.active.set(data.turnId, controller);
+    void this.run(data, task.id, project.path, controller).finally(() => this.active.delete(data.turnId));
+    return { turnId: data.turnId, taskId: task.id, title: task.title };
+  }
+
+  get(input: { projectId: string; taskId?: string | null }): ChatTranscript | null {
+    const data = ChatGetInputSchema.parse(input);
+    const taskId = data.taskId ?? this.db.conversations.latest(data.projectId)?.taskId ?? null;
+    if (!taskId) return null;
+    const task = this.db.tasks.find(taskId);
+    if (!task || task.projectId !== data.projectId || !canHoldConversation(task.executionKind)) return null;
+    return { taskId: task.id, title: task.title, adapterId: task.adapterId, model: task.model, messages: this.db.conversations.list(taskId) };
+  }
+
+  /** Reusa a tarefa da conversa. Sem tarefa, cria uma local na coluna configurada para o chat. */
+  private openTask(data: ChatSendInput): { id: string; title: string } {
+    if (data.taskId) {
+      const existing = this.db.tasks.find(data.taskId);
+      if (existing && existing.projectId === data.projectId && existing.source === 'local') {
+        if (!canHoldConversation(existing.executionKind)) throw new RuntimeError('Só uma tarefa de chat guarda a conversa.', 'CHAT_TASK_KIND');
+        if (existing.adapterId !== data.adapterId || existing.model !== data.model) {
+          this.db.tasks.setChatModel(existing.id, data.adapterId, data.model);
+        }
+        return { id: existing.id, title: existing.title };
+      }
+    }
+    const columns = this.db.columns.list(data.projectId);
+    const configured = this.db.projects.getSettings(data.projectId).chatColumnId;
+    const column = columns.find((item) => item.id === configured) ?? columns.find((item) => item.backlog) ?? columns.find((item) => !item.archived) ?? columns[0];
+    if (!column) throw new RuntimeError('Este projeto não tem colunas para receber o chat.', 'CHAT_COLUMN_MISSING');
+    const created = this.db.tasks.save({
+      title: chatTaskTitle(data.message),
+      projectId: data.projectId,
+      columnId: column.id,
+      description: '',
+      executionKind: 'chat',
+      adapterId: data.adapterId,
+      model: data.model,
+    });
+    return { id: created.id, title: created.title };
+  }
+
+  cancel(turnId: string): boolean {
+    const controller = this.active.get(turnId);
+    if (!controller) return false;
+    controller.abort();
+    return true;
+  }
+
+  private emit(turnId: string, event: ChatEvent): void {
+    this.onEvent({ turnId, event: this.runtime.redactor.redactValue(event) });
+  }
+
+  private async run(data: ChatSendInput, taskId: string, projectPath: string, controller: AbortController): Promise<void> {
+    const started = Date.now();
+    const emit = (event: ChatEvent) => this.emit(data.turnId, event);
+    const adapter = getAdapter(data.adapterId);
+    if (!adapter) return;
+    let release: (() => void) | null = null;
+    try {
+      const previous = this.db.conversations.list(taskId);
+      this.db.conversations.addMessage(taskId, {
+        role: 'user',
+        text: data.message,
+        adapterId: data.adapterId,
+        model: data.model,
+        attachmentName: data.attachment?.name ?? null,
+      });
+      const stored = this.db.conversations.session(taskId);
+      const sameAssistant = stored?.adapterId === data.adapterId && Boolean(stored.cliSessionId);
+      let resumeSessionId = sameAssistant && adapter.capabilities.resume ? stored?.cliSessionId ?? null : null;
+
+      const project = this.db.projects.get(data.projectId);
+      const policy = this.runtime.effectiveSecurity(project).policy;
+      const requested = MODE_PERMISSION[data.mode];
+      const permission = effectiveAgentPermission(requested, policy);
+      if (permission !== requested) emit({ type: 'notice', text: 'A política de segurança do projeto deixou este chat em somente leitura.' });
+
+      const lockMode = permission === 'read_only' ? 'read' : 'write';
+      const holders = this.runtime.locks.holders(projectPath);
+      if (holders.writer || (lockMode === 'write' && holders.readers.length > 0)) {
+        emit({ type: 'notice', text: 'Aguardando outro agente liberar a pasta do projeto.' });
+      }
+      release = await this.runtime.locks.acquire(projectPath, `chat:${data.turnId}`, lockMode, controller.signal);
+
+      const once = (sessionId: string | null) => this.turn(data, taskId, projectPath, permission, previous, sessionId, emit, controller);
+      let outcome = await once(resumeSessionId);
+      if (!outcome.ok && !outcome.cancelled && resumeSessionId && sessionMissing(outcome.error)) {
+        emit({ type: 'notice', text: 'A sessão da CLI não foi encontrada. A conversa segue a partir do histórico.' });
+        resumeSessionId = null;
+        outcome = await once(null);
+      }
+      if (outcome.ok && outcome.text.trim()) {
+        this.db.conversations.addMessage(taskId, { role: 'assistant', text: outcome.text.trim(), adapterId: data.adapterId, model: data.model });
+      }
+      emit({ type: 'done', ok: outcome.ok, cancelled: outcome.cancelled, error: outcome.ok || outcome.cancelled ? null : outcome.error, durationMs: Date.now() - started });
+    } catch (err) {
+      const cancelled = controller.signal.aborted;
+      emit({
+        type: 'done',
+        ok: false,
+        cancelled,
+        error: cancelled ? null : err instanceof Error ? err.message : String(err),
+        durationMs: Date.now() - started,
+      });
+    } finally {
+      release?.();
+    }
+  }
+
+  private async turn(
+    data: ChatSendInput,
+    taskId: string,
+    projectPath: string,
+    permission: PermissionMode,
+    previous: StoredChatMessage[],
+    resumeSessionId: string | null,
+    emit: (event: ChatEvent) => void,
+    controller: AbortController,
+  ): Promise<{ ok: boolean; cancelled: boolean; error: string | null; text: string }> {
+    const adapter = getAdapter(data.adapterId);
+    if (!adapter) return { ok: false, cancelled: false, error: 'Assistente desconhecido.', text: '' };
+    const overrides = this.db.settings.getGlobal().adapterExecutables;
+    const stderr: string[] = [];
+    let lastMessage = '';
+    let joined = '';
+    const result = await runAgentProcess(
+      adapter,
+      {
+        prompt: chatPrompt(data, previous, resumeSessionId !== null),
+        cwd: projectPath,
+        model: data.model,
+        permission,
+        isGitRepo: await gitRecognizesWorkTree(this.runtime.supervisor, projectPath),
+        mcpServers: await this.runtime.mcpServersForProject(data.projectId),
+        resumeSessionId,
+      },
+      this.runtime.supervisor,
+      {
+        executable: overrides[adapter.id] ?? null,
+        signal: controller.signal,
+        timeoutMs: CHAT_TIMEOUT_MS,
+        baseEnv: this.baseEnv,
+        onEvent: (e) => {
+          if (e.kind === 'session' && e.sessionId.trim()) this.db.conversations.setSession(taskId, data.adapterId, e.sessionId.trim());
+          if (e.kind === 'log' && e.stream === 'stderr' && e.text.trim()) {
+            stderr.push(e.text.trim());
+            if (stderr.length > 6) stderr.shift();
+          }
+          if (e.kind === 'message') {
+            lastMessage = e.text.trim();
+            joined += e.text;
+          }
+          // O resultado final costuma repetir a última mensagem (ou a soma dos trechos, no Gemini).
+          if (e.kind === 'final' && [lastMessage, joined.trim(), ''].includes(e.text.trim())) return;
+          const event = toChatEvent(e);
+          if (event) emit(event);
+        },
+      },
+    );
+    const cancelled = controller.signal.aborted;
+    const ok = result.interpretation.ok && !cancelled;
+    let error: string | null = null;
+    if (!ok && !cancelled) {
+      error = result.interpretation.reason ?? 'O assistente não concluiu a resposta.';
+      if (result.errors.length === 0 && stderr.length > 0) error = `${error}\n${stderr.slice(-3).join('\n')}`;
+    }
+    const text = joined.trim() || lastMessage;
+    return { ok, cancelled, error, text };
+  }
+}
+
+/** Workflow e agente não carregam conversa. O tipo Chat entra quando for criado. */
+function canHoldConversation(kind: string | null): boolean {
+  return kind !== 'workflow' && kind !== 'agent';
+}
+
+function sessionMissing(error: string | null): boolean {
+  const text = error ?? '';
+  return /session|thread|resume/i.test(text) && /not found|unknown|invalid|no such|missing|expired|não encontr/i.test(text);
+}
+
+function chatPrompt(data: ChatSendInput, previous: StoredChatMessage[], resumed: boolean): string {
+  const sections: string[] = [];
+  const history = resumed ? '' : recentHistory(previous);
+  if (history) sections.push(`## Conversa anterior\n\n${history}`);
+  const instruction = MODE_INSTRUCTION[data.mode];
+  if (instruction) sections.push(`## Modo\n\n${instruction}`);
+  if (data.attachment) sections.push(`## Anexo: ${data.attachment.name}\n\n\`\`\`\n${data.attachment.content}\n\`\`\``);
+  if (sections.length === 0) return data.message;
+  sections.push(`## Mensagem\n\n${data.message}`);
+  return sections.join('\n\n');
+}
+
+function recentHistory(turns: readonly { role: 'user' | 'assistant'; text: string }[]): string {
+  const lines: string[] = [];
+  let size = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i]!;
+    const text = turn.text.trim();
+    if (!text) continue;
+    const line = `${turn.role === 'user' ? 'Usuário' : 'Assistente'}: ${text}`;
+    if (size + line.length > HISTORY_CHAR_LIMIT) break;
+    size += line.length;
+    lines.unshift(line);
+  }
+  return lines.join('\n\n');
+}
+
+function toChatEvent(e: AgentEvent): ChatEvent | null {
+  switch (e.kind) {
+    case 'message':
+    case 'final':
+      return e.text.trim() ? { type: 'message', text: e.text } : null;
+    case 'reasoning':
+      return e.text.trim() ? { type: 'reasoning', text: e.text } : null;
+    case 'tool_started':
+      return { type: 'tool', callId: e.callId, tool: e.tool, summary: toolSummary(e.detail), status: 'running', output: '' };
+    case 'tool_completed':
+      return {
+        type: 'tool',
+        callId: e.callId,
+        tool: e.tool,
+        summary: toolSummary(e.detail),
+        status: e.ok === false ? 'error' : 'ok',
+        output: typeof e.detail.output === 'string' ? e.detail.output : '',
+      };
+    case 'file_change':
+      return e.path ? { type: 'file', path: e.path, change: e.change } : null;
+    case 'approval_requested':
+    case 'input_requested':
+      return { type: 'notice', text: e.message };
+    case 'error':
+      return e.message.trim() ? { type: 'error', message: e.message } : null;
+    default:
+      return null;
+  }
+}
+
+/** Texto curto da chamada. Cada CLI coloca o alvo num campo diferente. */
+function toolSummary(detail: Record<string, unknown>): string {
+  const input = record(detail.input) ?? record(detail.parameters) ?? detail;
+  for (const key of ['command', 'file_path', 'path', 'pattern', 'query', 'url', 'description']) {
+    const value = input[key];
+    if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 300);
+    if (Array.isArray(value) && value.every((part) => typeof part === 'string')) return value.join(' ').slice(0, 300);
+  }
+  return '';
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}

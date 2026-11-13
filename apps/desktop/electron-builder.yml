@@ -29,7 +29,7 @@ win:
   # Sem arch fixa: `electron-builder --win` usa a da máquina. O workflow passa `--x64 --arm64`.
   target: nsis
   artifactName: Agent-Studio-Setup-${version}-${arch}.${ext}
-  # Assinatura de código ainda não configurada (ver docs/DISTRIBUTION.md).
+  # Assinatura de código ainda não configurada (ver docs/ARCHITECTURE.md).
   signAndEditExecutable: true
 linux:
   target:

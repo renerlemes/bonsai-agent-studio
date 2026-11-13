@@ -73,43 +73,95 @@ function ProjectDetail({ project }: { project: Project }) {
   return (
     <>
       <ErrorBanner message={action.error} onClose={action.clear} />
-      <section className="settings-sheet">
-        <div className="settings-row about-key-row">
-          <span className="settings-row-label">
-            Nome
-            <span className="field-required" title="Obrigatório">
-              *<span className="field-required-text"> obrigatório</span>
-            </span>
-          </span>
-          <input value={name} maxLength={200} aria-label="Nome" aria-required="true" data-testid="project-settings" onChange={(e) => setName(e.target.value)} onBlur={() => save({ name })} />
-        </div>
-        <div className="settings-row about-key-row">
-          <span className="settings-row-label">Descrição</span>
-          <textarea value={description} rows={3} maxLength={4000} aria-label="Descrição" onChange={(e) => setDescription(e.target.value)} onBlur={() => save({ description })} />
-        </div>
-        <div className="settings-row">
-          <div>
-            <span className="settings-row-label">
-              Grupo
-              <span className="field-required" title="Obrigatório">
-                *<span className="field-required-text"> obrigatório</span>
-              </span>
-            </span>
-            <p className="about-note">Define o grupo de projetos que este projeto pertence</p>
+      <div className="about-groups">
+        <section className="about-group">
+          <h2>Grupo</h2>
+          <div className="settings-sheet">
+            <div className="settings-row">
+              <div>
+                <span className="settings-row-label">
+                  Grupo
+                  <span className="field-required" title="Obrigatório">
+                    *<span className="field-required-text"> obrigatório</span>
+                  </span>
+                </span>
+                <p className="about-note">Define o grupo de projetos que este projeto pertence</p>
+              </div>
+              <MenuSelect
+                label="Grupo"
+                value={groupId}
+                clearable={false}
+                options={groups.map((group) => ({ id: group.id, label: group.name }))}
+                onChange={(next) => {
+                  if (!next) return;
+                  setGroupId(next);
+                  save({ groupId: next });
+                }}
+              />
+            </div>
           </div>
-          <MenuSelect
-            label="Grupo"
-            value={groupId}
-            clearable={false}
-            options={groups.map((group) => ({ id: group.id, label: group.name }))}
-            onChange={(next) => {
-              if (!next) return;
-              setGroupId(next);
-              save({ groupId: next });
-            }}
-          />
+        </section>
+        <section className="about-group">
+          <h2>Detalhes</h2>
+          <div className="settings-sheet">
+            <div className="settings-row about-key-row">
+              <span className="settings-row-label">
+                Nome
+                <span className="field-required" title="Obrigatório">
+                  *<span className="field-required-text"> obrigatório</span>
+                </span>
+              </span>
+              <input value={name} maxLength={200} aria-label="Nome" aria-required="true" data-testid="project-settings" onChange={(e) => setName(e.target.value)} onBlur={() => save({ name })} />
+            </div>
+            <div className="settings-row about-key-row">
+              <span className="settings-row-label">Descrição</span>
+              <textarea value={description} rows={3} maxLength={4000} aria-label="Descrição" onChange={(e) => setDescription(e.target.value)} onBlur={() => save({ description })} />
+            </div>
+          </div>
+        </section>
+        <section className="about-group">
+          <h2>Chat</h2>
+          <div className="settings-sheet">
+            <ChatColumnSetting projectId={project.id} />
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function ChatColumnSetting({ projectId }: { projectId: string }) {
+  const settings = useAsync(() => call('projects.getSettings', { id: projectId }), [projectId]);
+  const columns = useAsync(() => call('columns.list', { projectId }), [projectId]);
+  const action = useAction();
+  const list = columns.data ?? [];
+  const saved = settings.data?.chatColumnId ?? null;
+  const value = list.some((column) => column.id === saved) ? (saved ?? '') : (list.find((column) => column.backlog)?.id ?? list[0]?.id ?? '');
+
+  return (
+    <>
+      <ErrorBanner message={action.error ?? settings.error ?? columns.error} onClose={action.clear} />
+      <div className="settings-row">
+        <div>
+          <span className="settings-row-label">Coluna dos novos chats</span>
+          <p className="about-note">A tarefa criada ao enviar a primeira mensagem entra nesta coluna</p>
         </div>
-      </section>
+        <MenuSelect
+          label="Coluna"
+          value={value}
+          clearable={false}
+          loading={columns.loading && !columns.data}
+          options={list.map((column) => ({ id: column.id, label: column.name }))}
+          onChange={(next) => {
+            const current = settings.data;
+            if (!next || !current || next === saved) return;
+            void action.run(async () => {
+              await call('projects.saveSettings', { id: projectId, settings: { ...current, chatColumnId: next } });
+              settings.reload();
+            });
+          }}
+        />
+      </div>
     </>
   );
 }

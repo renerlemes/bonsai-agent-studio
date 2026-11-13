@@ -266,14 +266,18 @@ export const TaskSourceSchema = z.enum(['local', 'azure_devops', 'linear', 'jira
 export type TaskSource = z.infer<typeof TaskSourceSchema>;
 
 /** Como a tarefa é executada quando uma automação pede para executá-la. */
-export const TaskExecutionKindSchema = z.enum(['workflow', 'agent']);
+export const TaskExecutionKindSchema = z.enum(['workflow', 'agent', 'chat']);
 export type TaskExecutionKind = z.infer<typeof TaskExecutionKindSchema>;
 
 /** Colunas iniciais de cada projeto. Outras colunas são criadas no board. */
-export const DEFAULT_BOARD_COLUMNS = ['Backlog', 'Planejamento', 'Executando', 'Testes', 'Concluída'] as const;
+export const DEFAULT_BOARD_COLUMNS = ['Backlog', 'Planejamento', 'Executando', 'Testes', 'Concluída', 'Arquivadas'] as const;
 
 export function isBacklogColumn(name: string): boolean {
   return name.trim().toLocaleLowerCase('pt-BR') === 'backlog';
+}
+
+export function isArchivedColumn(name: string): boolean {
+  return name.trim().toLocaleLowerCase('pt-BR') === 'arquivadas';
 }
 
 export const COLUMN_ICONS = ['circle', 'circle-dot', 'square', 'terminal', 'code', 'bug', 'git-merge', 'check', 'flag', 'list', 'eye', 'play'] as const;
@@ -339,6 +343,7 @@ export const DEFAULT_COLUMN_APPEARANCE: Record<(typeof DEFAULT_BOARD_COLUMNS)[nu
   Executando: { icon: 'terminal', color: '#f97316' },
   Testes: { icon: 'bug', color: '#3fb97a' },
   Concluída: { icon: 'check', color: '#14b8a6' },
+  Arquivadas: { icon: 'flag', color: '#8b98a8' },
 };
 
 export const BoardColumnSchema = z.object({
@@ -351,6 +356,8 @@ export const BoardColumnSchema = z.object({
   position: z.number().int().nonnegative(),
   /** Coluna inicial do quadro. Continua protegida mesmo se o nome deixar de ser Backlog. */
   backlog: z.boolean().default(false),
+  /** Coluna de tarefas arquivadas. Continua protegida e no fim, mesmo se o nome mudar. */
+  archived: z.boolean().default(false),
   /**
    * Nome padrão usado para ligar a coluna a um estado da tarefa.
    * Não muda quando a coluna é renomeada. Nulo nas colunas criadas pelo usuário.
@@ -397,6 +404,9 @@ export const TaskSchema = z.object({
   /** Workflow ou agente. Nulo em tarefas antigas, até serem editadas. */
   executionKind: TaskExecutionKindSchema.nullable().default(null),
   agentId: IdSchema.nullable().default(null),
+  /** Assistente e modelo do chat. Vazios nos outros tipos. */
+  adapterId: z.string().max(80).default(''),
+  model: z.string().max(120).default(''),
   /** Ordem do cartão dentro da coluna. */
   boardPosition: z.number().int().min(0),
   /** Execuções anteriores a este instante deixam de aparecer no cartão. */
@@ -418,6 +428,9 @@ export const SaveTaskInputSchema = z.object({
   workflowId: IdSchema.nullable().default(null),
   executionKind: TaskExecutionKindSchema.nullable().default(null),
   agentId: IdSchema.nullable().default(null),
+  /** Omitir mantém o modelo já gravado. Vazio só quando o formulário envia vazio. */
+  adapterId: z.string().max(80).optional(),
+  model: z.string().max(120).optional(),
   /** Posição entre os cartões da coluna. Omitir mantém a ordem atual. */
   boardIndex: z.number().int().min(0).max(5000).optional(),
 });

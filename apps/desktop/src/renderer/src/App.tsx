@@ -6,6 +6,7 @@ import { ProjectTree } from './components/ProjectTree';
 import { ConfirmDialogHost, ErrorBanner } from './ui';
 import { DashboardPage } from './pages/DashboardPage';
 import { BoardPage } from './pages/BoardPage';
+import { ChatPage } from './pages/ChatPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { PluginsPage } from './pages/PluginsPage';
 import { TasksPage } from './pages/TasksPage';
@@ -13,21 +14,24 @@ import { AssistantsPage } from './pages/AssistantsPage';
 import { SettingsPage, applyTheme } from './pages/SettingsPage';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { greetingDate, greetingForHour } from './dashboard-greeting';
+import { clearChat } from './chat-store';
 
 const NAV: { id: PageId; label: string; description: string }[] = [
-  { id: 'board', label: 'Tarefas', description: 'Quadro e lista das tarefas deste projeto' },
+  { id: 'board', label: 'Tarefas', description: 'Board e lista das tarefas deste projeto' },
+  { id: 'chat', label: 'Chat', description: 'Chat deste projeto' },
   { id: 'runs', label: 'Execuções', description: 'Histórico e aprovações' },
   { id: 'plugins', label: 'Plugins', description: 'Agentes, integrações, MCP, skills e workflows deste projeto' },
   { id: 'projects', label: 'Configurações', description: 'Nome, pasta e opções deste projeto' },
 ];
 
 /** Só entram no menu depois que um projeto é escolhido. */
-const PROJECT_NAV = new Set<PageId>(['board', 'tasks', 'integrations', 'agents', 'skills', 'mcp', 'plugins', 'workflows', 'runs', 'projects']);
+const PROJECT_NAV = new Set<PageId>(['board', 'chat', 'tasks', 'integrations', 'agents', 'skills', 'mcp', 'plugins', 'workflows', 'runs', 'projects']);
 const PLUGIN_PAGES = new Set<PageId>(['plugins', 'agents', 'skills', 'mcp', 'integrations', 'workflows']);
 
 const PAGES: Record<PageId, () => ReactNode> = {
   dashboard: () => <DashboardPage />,
   board: () => <BoardPage />,
+  chat: () => <ChatPage />,
   projects: () => <ProjectsPage />,
   tasks: () => <TasksPage />,
   agents: () => <PluginsPage />,
@@ -329,13 +333,14 @@ export function App() {
                       className={`top-icon ${active ? 'on' : ''}`}
                       aria-label={`${item.label}. ${item.description}`}
                       aria-current={active ? 'page' : undefined}
-                      onClick={() =>
+                      onClick={() => {
+                        if (item.id === 'chat' && currentId) clearChat(currentId);
                         setTarget(
                           item.id === 'board' || item.id === 'projects'
                             ? { page: item.id, id: currentId ?? undefined }
                             : { page: item.id },
-                        )
-                      }
+                        );
+                      }}
                     >
                       <NavIcon id={item.id} />
                       {item.id === 'runs' && pendingApprovals > 0 ? (
@@ -420,6 +425,13 @@ function NavIcon({ id }: { id: PageId }) {
         <circle cx="12" cy="8" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
         <circle cx="4" cy="12" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
         <path d="M5.5 4.6 10.4 7.4M5.5 11.4 10.4 8.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === 'chat') {
+    return (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M2.8 3.2h10.4a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H7.1L4.4 13.7v-2.3H2.8a1 1 0 0 1-1-1V4.2a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
       </svg>
     );
   }

@@ -10,6 +10,7 @@ import { defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEven
  * - sem `--skip-git-repo-check`, `codex exec` sai com código 1 se não achar `.git` a partir do diretório de trabalho
  * - `-c key=value` cobre `mcp_servers` só nesta execução: https://developers.openai.com/codex/config-reference
  * - `codex login status`: exit 0 quando autenticado
+ * - `codex exec resume [SESSION_ID]` continua a sessão não interativa: https://developers.openai.com/codex/cli/reference
  */
 /** Frase fixa do `codex exec` quando `get_git_repo_root` não acha um `.git`. */
 export const CODEX_UNTRUSTED_DIRECTORY = 'Not inside a trusted directory and --skip-git-repo-check was not specified.';
@@ -36,7 +37,7 @@ export const codexAdapter: AgentAdapter = {
     modelSelection: true,
     stdinInput: false,
     approvalRequests: false,
-    resume: false,
+    resume: true,
     cancel: true,
     sandboxModes: true,
   },
@@ -53,7 +54,9 @@ export const codexAdapter: AgentAdapter = {
 
   buildInvocation(req) {
     const mcp = codexMcpOverrides(req.mcpServers ?? []);
-    const args = ['exec', '--json', '--color', 'never', '--sandbox', SANDBOX[req.permission], '--cd', req.cwd];
+    const args = ['exec'];
+    if (req.resumeSessionId) args.push('resume', req.resumeSessionId);
+    args.push('--json', '--color', 'never', '--sandbox', SANDBOX[req.permission], '--cd', req.cwd);
     if (req.model) args.push('--model', req.model);
     if (req.skipGitRepoCheck || !req.isGitRepo) args.push('--skip-git-repo-check');
     for (const override of mcp.args) args.push('-c', override);
