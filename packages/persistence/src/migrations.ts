@@ -670,6 +670,11 @@ WHERE execution_kind = 'chat'
     name: 'archived_board_column',
     sql: `ALTER TABLE board_columns ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;`,
   },
+  {
+    version: 33,
+    name: 'chat_message_status',
+    sql: `ALTER TABLE task_messages ADD COLUMN status TEXT NOT NULL DEFAULT 'done';`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {

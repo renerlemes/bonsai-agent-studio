@@ -150,7 +150,7 @@ export function hydrateChat(projectId: string, saved: ChatTranscript): boolean {
             id: message.id,
             label: message.model ? `${message.adapterId} · ${message.model}` : message.adapterId,
             parts: message.text.trim() ? [{ type: 'text' as const, text: message.text }] : [],
-            status: 'done' as const,
+            status: message.status === 'cancelled' ? ('cancelled' as const) : ('done' as const),
             error: null,
             durationMs: null,
           },

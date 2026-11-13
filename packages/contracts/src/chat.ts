@@ -36,6 +36,8 @@ export const ChatGetInputSchema = z.object({
 });
 export type ChatGetInput = z.infer<typeof ChatGetInputSchema>;
 
+export type ChatMessageStatus = 'done' | 'cancelled';
+
 export interface ChatTranscriptMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -44,6 +46,7 @@ export interface ChatTranscriptMessage {
   model: string;
   attachmentName: string | null;
   createdAt: string;
+  status: ChatMessageStatus;
 }
 
 export interface ChatTranscript {

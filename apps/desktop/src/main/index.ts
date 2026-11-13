@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BrowserWindow, Notification, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron';
 import { IPC_EVENT_CHANNEL_PREFIX, IPC_INVOKE_CHANNEL } from '@agent-studio/contracts/ipc-constants';
 import type { IpcEventName, IpcEvents } from '@agent-studio/contracts';
 import { ChatService, RuntimeService, TaskSyncService, ensureDefaultAgents, ensureDefaultSkills } from '@agent-studio/orchestrator';
@@ -30,32 +30,25 @@ function appIconPath(): string | undefined {
   return undefined;
 }
 
-/** A barra de tarefas do Windows lê o ícone do atalho, não o PNG da janela. */
-function appIconIcoPath(): string | undefined {
-  const dev = path.join(__dirname, '../../build/icon.ico');
-  if (existsSync(dev)) return dev;
-  return undefined;
-}
-
 if (process.env.AGENT_STUDIO_DATA_DIR) app.setPath('userData', path.resolve(process.env.AGENT_STUDIO_DATA_DIR));
 if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 
-/** O Windows usa o nome do atalho do Menu Iniciar com o mesmo AppUserModelID. Sem ele, a notificação mostra Electron. */
-function ensureWindowsNotificationName(): void {
+/** Desenvolvimento não deixa atalho no Menu Iniciar. O instalador é quem cria o do aplicativo publicado. */
+function removeDevStartMenuShortcuts(): void {
   if (process.platform !== 'win32' || app.isPackaged) return;
-  const shortcutPath = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Agent Studio.lnk');
-  const base = {
-    target: process.execPath,
-    args: app.getAppPath(),
-    cwd: app.getAppPath(),
-    description: 'Agent Studio',
-    appUserModelId: APP_USER_MODEL_ID,
-  };
-  const icon = appIconIcoPath();
-  // create também substitui. replace falha quando o atalho ainda não existe, e a barra fica com o ícone do Electron.
-  let created = shell.writeShortcutLink(shortcutPath, 'create', icon ? { ...base, icon, iconIndex: 0 } : base);
-  if (!created && icon) created = shell.writeShortcutLink(shortcutPath, 'create', base);
-  if (!created) console.warn('[agent-studio] Não foi possível registrar o nome Agent Studio na notificação do Windows.');
+  const programs = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  for (const name of ['Agent Studio.lnk', 'Electron.lnk']) removeOwnedShortcut(path.join(programs, name));
+}
+
+function removeOwnedShortcut(file: string): void {
+  if (!existsSync(file)) return;
+  try {
+    const current = shell.readShortcutLink(file);
+    if (current.appUserModelId !== APP_USER_MODEL_ID || path.resolve(current.target) !== path.resolve(process.execPath)) return;
+    unlinkSync(file);
+  } catch {
+    // Um atalho de outra instalação permanece.
+  }
 }
 
 /** Cifra baseada no armazenamento seguro do SO (DPAPI no Windows, Keychain no macOS, libsecret no Linux). */
@@ -71,6 +64,8 @@ const safeStorageCipher: SecretCipher = {
 let db: AgentStudioDatabase | null = null;
 let runtime: RuntimeService | null = null;
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let quitting = false;
 let lastLoginUrl = '';
 
 /** Só abre o https que o login do Codex ou do Claude imprime. */
@@ -162,8 +157,57 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (!db) return;
+    mainWindow = createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  applyWindowsTaskbarIcon(mainWindow);
+}
+
+function restartApp(): void {
+  quitting = true;
+  app.relaunch();
+  app.exit(0);
+}
+
+function quitApp(): void {
+  quitting = true;
+  app.quit();
+}
+
+/** Menu de baixo para cima: Sair, Reiniciar, Mostrar. */
+function createTray(): void {
+  if (tray) return;
+  const icon = appIconPath();
+  if (!icon) return;
+  tray = new Tray(icon);
+  tray.setToolTip('Agent Studio');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Mostrar', click: () => showMainWindow() },
+      { label: 'Reiniciar', click: () => restartApp() },
+      { label: 'Sair', click: () => quitApp() },
+    ]),
+  );
+  if (process.platform !== 'darwin') tray.on('click', () => tray?.popUpContextMenu());
+}
+
+function showDesktopNotice(notice: { title: string; body: string }): void {
+  if (!Notification.isSupported()) return;
+  try {
+    new Notification({ title: notice.title, body: notice.body, icon: appIconPath() }).show();
+  } catch {
+    // A notificação não desfaz o que o agente já fez.
+  }
+}
+
 async function bootstrap(): Promise<void> {
-  ensureWindowsNotificationName();
+  removeDevStartMenuShortcuts();
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   app.on('web-contents-created', (_e, contents) => hardenWebContents(contents));
@@ -181,14 +225,7 @@ async function bootstrap(): Promise<void> {
     db,
     onEvent: (event) => broadcast('run.event', event),
     onRunUpdated: (runId, status, moved) => broadcast('run.updated', { runId, status, taskId: moved?.taskId ?? null, columnId: moved?.columnId ?? null }),
-    onDesktopNotice: (notice) => {
-      if (!Notification.isSupported()) return;
-      try {
-        new Notification({ title: notice.title, body: notice.body, icon: appIconPath() }).show();
-      } catch {
-        // A notificação não desfaz a automação.
-      }
-    },
+    onDesktopNotice: showDesktopNotice,
     onLoginLine: (adapterId, line) => {
       broadcast('adapter.login', { adapterId, line });
       const url = loginUrl(line);
@@ -218,7 +255,7 @@ async function bootstrap(): Promise<void> {
   if (interrupted.length > 0) console.warn(`[agent-studio] ${interrupted.length} execução(ões) interrompida(s) aguardando decisão do usuário.`);
 
   const updater = createUpdater((snapshot) => broadcast('update.status', snapshot));
-  const chat = new ChatService(db, rt, (payload) => broadcast('chat.event', payload));
+  const chat = new ChatService(db, rt, (payload) => broadcast('chat.event', payload), undefined, showDesktopNotice);
   const handlers = createHandlers({
     db,
     runtime: rt,
@@ -261,10 +298,7 @@ async function bootstrap(): Promise<void> {
         }
         await shell.openExternal(url);
       },
-      relaunch: () => {
-        app.relaunch();
-        app.exit(0);
-      },
+      relaunch: () => restartApp(),
       updateStatus: () => updater.snapshot(),
       checkForUpdate: () => updater.check(),
       downloadUpdate: () => updater.download(),
@@ -278,7 +312,13 @@ async function bootstrap(): Promise<void> {
     return dispatch(handlers, rt.redactor, channel, input);
   });
 
+  createTray();
   mainWindow = createWindow();
+  mainWindow.on('close', (event) => {
+    if (quitting || db?.settings.getGlobal().closeAction !== 'minimize') return;
+    event.preventDefault();
+    mainWindow?.minimize();
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -287,12 +327,7 @@ async function bootstrap(): Promise<void> {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
+  app.on('second-instance', () => showMainWindow());
   app.whenReady().then(bootstrap, (err: unknown) => {
     console.error('[agent-studio] falha ao iniciar', err);
     app.exit(1);
@@ -304,9 +339,12 @@ if (!app.requestSingleInstanceLock()) {
     if (BrowserWindow.getAllWindows().length === 0 && db) mainWindow = createWindow();
   });
   app.on('before-quit', () => {
+    quitting = true;
     runtime?.shutdown();
   });
   app.on('will-quit', () => {
+    tray?.destroy();
+    tray = null;
     db?.close();
     db = null;
   });

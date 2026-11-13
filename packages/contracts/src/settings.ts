@@ -25,8 +25,16 @@ export type SecurityPolicy = z.infer<typeof SecurityPolicySchema>;
 export const GlobalSettingsSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   theme: z.enum(['dark', 'light', 'system']).default('dark'),
+  color: z
+    .enum(['gray', 'brown', 'blue'])
+    .default('gray')
+    .transform((value) => (value === 'blue' ? 'gray' : value)),
   /** A introdução de abertura já foi concluída ou pulada. */
   introCompleted: z.boolean().default(false),
+  /** Notificação do sistema quando o chat termina ou pede atenção. */
+  chatNotifications: z.boolean().default(true),
+  /** O que o botão X da janela faz. */
+  closeAction: z.enum(['quit', 'minimize']).default('quit'),
   security: SecurityPolicySchema.default(SecurityPolicySchema.parse({})),
   defaultAdapterId: z.string().default('codex-cli'),
   /** Caminhos explícitos de executáveis por adapter (opcional). */

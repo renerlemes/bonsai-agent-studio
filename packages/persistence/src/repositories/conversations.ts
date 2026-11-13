@@ -9,6 +9,7 @@ export interface StoredChatMessage {
   model: string;
   attachmentName: string | null;
   createdAt: string;
+  status: 'done' | 'cancelled';
 }
 
 export interface StoredChatSession {
@@ -43,7 +44,10 @@ export class ConversationsRepository {
     this.sql.run('UPDATE task_conversations SET adapter_id = ?, cli_session_id = ?, updated_at = ? WHERE task_id = ?', adapterId, cliSessionId, nowIso(), taskId);
   }
 
-  addMessage(taskId: string, message: { role: 'user' | 'assistant'; text: string; adapterId: string; model: string; attachmentName?: string | null }): StoredChatMessage {
+  addMessage(
+    taskId: string,
+    message: { role: 'user' | 'assistant'; text: string; adapterId: string; model: string; attachmentName?: string | null; status?: 'done' | 'cancelled' },
+  ): StoredChatMessage {
     this.ensure(taskId);
     const saved: StoredChatMessage = {
       id: randomUUID(),
@@ -53,11 +57,12 @@ export class ConversationsRepository {
       model: message.model,
       attachmentName: message.attachmentName ?? null,
       createdAt: nowIso(),
+      status: message.status ?? 'done',
     };
     this.sql.tx(() => {
       this.sql.run(
-        `INSERT INTO task_messages (id, task_id, role, body, adapter_id, model, attachment_name, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task_messages (id, task_id, role, body, adapter_id, model, attachment_name, created_at, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         saved.id,
         taskId,
         saved.role,
@@ -66,6 +71,7 @@ export class ConversationsRepository {
         saved.model,
         saved.attachmentName,
         saved.createdAt,
+        saved.status,
       );
       this.sql.run('UPDATE task_conversations SET updated_at = ? WHERE task_id = ?', saved.createdAt, taskId);
     });
@@ -74,8 +80,8 @@ export class ConversationsRepository {
 
   list(taskId: string): StoredChatMessage[] {
     return this.sql
-      .all<{ id: string; role: string; body: string; adapter_id: string; model: string; attachment_name: string | null; created_at: string }>(
-        `SELECT id, role, body, adapter_id, model, attachment_name, created_at
+      .all<{ id: string; role: string; body: string; adapter_id: string; model: string; attachment_name: string | null; created_at: string; status: string }>(
+        `SELECT id, role, body, adapter_id, model, attachment_name, created_at, status
          FROM task_messages WHERE task_id = ? ORDER BY created_at, rowid`,
         taskId,
       )
@@ -87,6 +93,7 @@ export class ConversationsRepository {
         model: String(row.model),
         attachmentName: strOrNull(row.attachment_name),
         createdAt: String(row.created_at),
+        status: row.status === 'cancelled' ? 'cancelled' : 'done',
       }));
   }
 

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, 
 import { chatTaskTitle, type ChatMode, type ChatToolStatus } from '@agent-studio/contracts';
 import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
-import { clearChat, failTurn, hydrateChat, rememberChatTask, setChatTitle, startTurn, useChatConversation, type AssistantChatItem, type ChatPart, type UserChatItem } from '../chat-store';
+import { clearChat, failTurn, hydrateChat, rememberChatTask, setChatTitle, startTurn, useChatConversation, type AssistantChatItem, type ChatItem, type ChatPart, type UserChatItem } from '../chat-store';
 import { Markdown } from '../components/Markdown';
 import { useAsync } from '../hooks';
 import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
@@ -150,22 +150,28 @@ export function ChatPage() {
   return (
     <div className="chat-page">
       {conversation.title ? (
-        <PageHeader
-          title={conversation.title}
-          actions={
-            <button type="button" className="chat-new" disabled={running} onClick={() => projectId && clearChat(projectId)}>
-              <PlusIcon />
-              Nova conversa
-            </button>
-          }
-        />
+        <div className="chat-frame">
+          <PageHeader
+            title={conversation.title}
+            actions={
+              <button type="button" className="chat-new" disabled={running} onClick={() => projectId && clearChat(projectId)}>
+                <PlusIcon />
+                Nova conversa
+              </button>
+            }
+          />
+        </div>
       ) : null}
-      <div className="chat-column">
-        <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
+      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
+        <div className="chat-frame">
           <div className="chat-thread">
-            {items.map((item) => (item.role === 'user' ? <UserMessage key={item.id} item={item} /> : <AssistantMessage key={item.id} item={item} />))}
+            {items.map((item, index) =>
+              item.role === 'user' ? <UserMessage key={item.id} item={item} pending={isFadedUser(items, index)} /> : <AssistantMessage key={item.id} item={item} />,
+            )}
           </div>
         </div>
+      </div>
+      <div className="chat-frame">
         <div className="chat-dock">
         <form className="chat-composer" onSubmit={onSubmit}>
           <textarea
@@ -225,9 +231,14 @@ export function ChatPage() {
   );
 }
 
-function UserMessage({ item }: { item: UserChatItem }) {
+function isFadedUser(items: readonly ChatItem[], index: number): boolean {
+  const next = items[index + 1];
+  return next?.role === 'assistant' && next.status === 'cancelled';
+}
+
+function UserMessage({ item, pending }: { item: UserChatItem; pending: boolean }) {
   return (
-    <div className="chat-user">
+    <div className={`chat-user${pending ? ' is-pending' : ''}`}>
       {item.attachmentName ? (
         <span className="chat-user-file">
           <PaperclipIcon />

@@ -86,7 +86,7 @@ export function App() {
   useEffect(() => {
     const settings = call('settings.get', {}).then(
       (s) => {
-        applyTheme(s.theme);
+        applyTheme(s.theme, s.color);
         if (!s.introCompleted) setIntroOpen(true);
       },
       () => undefined,

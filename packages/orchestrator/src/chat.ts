@@ -40,6 +40,7 @@ export class ChatService {
     private readonly runtime: RuntimeService,
     private readonly onEvent: (payload: ChatEventPayload) => void,
     private readonly baseEnv?: NodeJS.ProcessEnv,
+    private readonly onDesktopNotice?: (notice: { title: string; body: string }) => void,
   ) {}
 
   send(input: ChatSendInput): { turnId: string; taskId: string; title: string } {
@@ -110,6 +111,8 @@ export class ChatService {
     const adapter = getAdapter(data.adapterId);
     if (!adapter) return;
     let release: (() => void) | null = null;
+    let userStored = false;
+    let assistantStored = false;
     try {
       const previous = this.db.conversations.list(taskId);
       this.db.conversations.addMessage(taskId, {
@@ -119,6 +122,7 @@ export class ChatService {
         model: data.model,
         attachmentName: data.attachment?.name ?? null,
       });
+      userStored = true;
       const stored = this.db.conversations.session(taskId);
       const sameAssistant = stored?.adapterId === data.adapterId && Boolean(stored.cliSessionId);
       let resumeSessionId = sameAssistant && adapter.capabilities.resume ? stored?.cliSessionId ?? null : null;
@@ -143,12 +147,24 @@ export class ChatService {
         resumeSessionId = null;
         outcome = await once(null);
       }
-      if (outcome.ok && outcome.text.trim()) {
-        this.db.conversations.addMessage(taskId, { role: 'assistant', text: outcome.text.trim(), adapterId: data.adapterId, model: data.model });
+      if (outcome.cancelled || (outcome.ok && outcome.text.trim())) {
+        this.db.conversations.addMessage(taskId, {
+          role: 'assistant',
+          text: outcome.text.trim(),
+          adapterId: data.adapterId,
+          model: data.model,
+          status: outcome.cancelled ? 'cancelled' : 'done',
+        });
+        assistantStored = true;
       }
+      this.notifyTurn(taskId, outcome.ok, outcome.cancelled, outcome.error);
       emit({ type: 'done', ok: outcome.ok, cancelled: outcome.cancelled, error: outcome.ok || outcome.cancelled ? null : outcome.error, durationMs: Date.now() - started });
     } catch (err) {
       const cancelled = controller.signal.aborted;
+      if (cancelled && userStored && !assistantStored) {
+        this.db.conversations.addMessage(taskId, { role: 'assistant', text: '', adapterId: data.adapterId, model: data.model, status: 'cancelled' });
+      }
+      this.notifyTurn(taskId, false, cancelled, cancelled ? null : err instanceof Error ? err.message : String(err));
       emit({
         type: 'done',
         ok: false,
@@ -196,6 +212,7 @@ export class ChatService {
         baseEnv: this.baseEnv,
         onEvent: (e) => {
           if (e.kind === 'session' && e.sessionId.trim()) this.db.conversations.setSession(taskId, data.adapterId, e.sessionId.trim());
+          if (e.kind === 'approval_requested' || e.kind === 'input_requested') this.desktopNotice('O agente precisa de atenção', e.message);
           if (e.kind === 'log' && e.stream === 'stderr' && e.text.trim()) {
             stderr.push(e.text.trim());
             if (stderr.length > 6) stderr.shift();
@@ -220,6 +237,20 @@ export class ChatService {
     }
     const text = joined.trim() || lastMessage;
     return { ok, cancelled, error, text };
+  }
+
+  /** Avisa pelo sistema quando o chat termina ou espera o usuário. Cancelamento manual não avisa. */
+  private notifyTurn(taskId: string, ok: boolean, cancelled: boolean, error: string | null): void {
+    if (cancelled) return;
+    const title = this.db.tasks.find(taskId)?.title?.trim() || 'Chat';
+    this.desktopNotice(ok ? 'O agente finalizou' : 'O agente precisa de atenção', ok ? title : error || title);
+  }
+
+  private desktopNotice(title: string, body: string): void {
+    if (!this.onDesktopNotice || !this.db.settings.getGlobal().chatNotifications) return;
+    const text = body.replace(/\s+/g, ' ').trim().slice(0, 180);
+    if (!text) return;
+    this.onDesktopNotice({ title, body: text });
   }
 }
 

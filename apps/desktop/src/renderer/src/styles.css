@@ -1,54 +1,5 @@
-:root,
-[data-theme='dark'] {
-  color-scheme: dark;
-  --bg: #0e1116;
-  --bg-elev: #151a21;
-  --bg-elev-2: #1b222b;
-  --bg-hover: #212a35;
-  --border: #2a3441;
-  --text: #e6edf3;
-  --muted: #8b98a8;
-  --accent: #5b8cff;
-  --accent-strong: #3f74f5;
-  --accent-soft: rgba(91, 140, 255, 0.14);
-  --success: #3fb97a;
-  --warn: #e3a33b;
-  --danger: #ef5d5d;
-  --info: #4fb3e8;
-  --menu-bg: #2a313b;
-  --menu-hover: #353e4b;
-  --menu-border: #3d4754;
-  --menu-muted: #8b98a8;
-  --menu-disabled: #5a5a5a;
-  --bg-page: #131922;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --mono: 'Cascadia Code', 'Consolas', 'SFMono-Regular', ui-monospace, monospace;
-  --capsule-ink: #8a8a8a;
-  --capsule-ink-hover: color-mix(in srgb, #8a8a8a 80%, transparent);
-}
-
-[data-theme='light'] {
-  color-scheme: light;
-  --bg: #f5f7fa;
-  --bg-elev: #ffffff;
-  --bg-elev-2: #f0f3f7;
-  --bg-hover: #e7ecf2;
-  --border: #d5dce5;
-  --text: #1b2430;
-  --muted: #5f6c7b;
-  --accent: #2f66e8;
-  --accent-strong: #1f52cc;
-  --accent-soft: rgba(47, 102, 232, 0.1);
-  --bg-page: #fbfcfe;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-  --menu-bg: #ffffff;
-  --menu-hover: #e7ecf2;
-  --menu-border: #d5dce5;
-  --menu-muted: #5f6c7b;
-  --menu-disabled: #c4c4c0;
-  --capsule-ink: #6e6e6a;
-  --capsule-ink-hover: color-mix(in srgb, #6e6e6a 80%, transparent);
-}
+@import './colors/gray.css';
+@import './colors/brown.css';
 
 * {
   box-sizing: border-box;
@@ -509,14 +460,21 @@ nav.theme-segment.theme-segment-icons {
   height: 100%;
   justify-content: flex-end;
   min-height: 0;
-  padding: 20px 24px;
+  padding: 20px 0;
 }
-.chat-page > .page-header {
+.chat-page .page-header {
   align-items: center;
   flex: none;
 }
-.chat-page > .page-header h1 {
+.chat-page .page-header h1 {
   overflow-wrap: anywhere;
+}
+.chat-frame {
+  margin: 0 auto;
+  width: min(880px, calc(100% - 48px));
+}
+.chat-page > .chat-frame {
+  flex: none;
 }
 .chat-new {
   align-items: center;
@@ -538,21 +496,12 @@ nav.theme-segment.theme-segment-icons {
   cursor: default;
   opacity: 0.5;
 }
-.chat-column {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  margin: 0 auto;
-  min-height: 0;
-  min-width: 0;
-  width: min(880px, 100%);
-}
 .chat-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   scrollbar-color: color-mix(in srgb, var(--muted) 6%, transparent) transparent;
-  scrollbar-gutter: stable;
+  width: 100%;
 }
 .chat-scroll::-webkit-scrollbar,
 .chat-dock::-webkit-scrollbar {
@@ -579,7 +528,7 @@ nav.theme-segment.theme-segment-icons {
   display: flex;
   flex-direction: column;
   gap: 22px;
-  padding: 12px 12px 24px 0;
+  padding: 12px 0 24px;
   width: 100%;
 }
 .chat-user {
@@ -587,6 +536,9 @@ nav.theme-segment.theme-segment-icons {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.chat-user.is-pending {
+  opacity: 0.45;
 }
 .chat-user-bubble {
   background: var(--bg-elev-2);
@@ -833,9 +785,7 @@ details[open] > summary .chat-chevron {
   box-sizing: border-box;
   overflow-x: hidden;
   overflow-y: auto;
-  padding-right: 12px;
   scrollbar-color: transparent transparent;
-  scrollbar-gutter: stable;
   width: 100%;
 }
 .chat-composer {
@@ -929,9 +879,9 @@ details[open] > summary .chat-chevron {
   white-space: nowrap;
 }
 .chat-send {
-  background: #d5d5d2;
+  background: #eceae6;
   border-radius: 50%;
-  color: #6e6e6a;
+  color: #c8c6c1;
   cursor: default;
   height: 32px;
   width: 32px;
@@ -1879,7 +1829,7 @@ nav {
   position: relative;
 }
 .board-card {
-  background: var(--bg-elev-2);
+  background: var(--bg-page);
   border: 1px solid var(--border);
   border-radius: 6px;
   cursor: grab;
@@ -2423,8 +2373,13 @@ a.board-card-key:hover {
 .settings-row > input[type='number'] {
   width: 72px;
 }
+.settings-row-copy {
+  flex: 1;
+  min-width: 0;
+}
 .settings-row-label {
   font-weight: 650;
+  line-height: 1.35;
 }
 .about-group .settings-row-label {
   color: #3f3f3f;
@@ -4612,7 +4567,7 @@ a.board-card-key:hover {
   padding: 12px 14px;
 }
 [data-theme='light'] .cm-card {
-  background: #f5f7fa;
+  background: var(--bg);
 }
 .cm-card .stack {
   gap: 12px;

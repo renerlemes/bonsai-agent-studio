@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { AppInfo, GlobalSettings, PermissionMode, UpdateStatus } from '@agent-studio/contracts';
+import type { AppInfo, GlobalSettings, UpdateStatus } from '@agent-studio/contracts';
 import { call, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
@@ -8,7 +8,7 @@ import { AssistantsPage } from './AssistantsPage';
 import { SkillsPage } from './SkillsPage';
 import { McpPage } from './McpPage';
 import { AppIntegrationsSection } from './IntegrationsPage';
-import { ErrorBanner, ExportIcon, ImportIcon, Loading, MenuSelect, PageHeader, confirmAction } from '../ui';
+import { ErrorBanner, ExportIcon, ImportIcon, Loading, PageHeader, confirmAction } from '../ui';
 
 const lines = (s: string): string[] =>
   s
@@ -18,10 +18,11 @@ const lines = (s: string): string[] =>
 
 let stopWatchingSystemTheme = (): void => {};
 
-/** Aplica o tema na janela. `system` acompanha `prefers-color-scheme` e reage quando o sistema muda. */
-export const applyTheme = (theme: GlobalSettings['theme']): void => {
+/** Aplica o tema e a cor na janela. `system` acompanha `prefers-color-scheme` e reage quando o sistema muda. */
+export const applyTheme = (theme: GlobalSettings['theme'], color: GlobalSettings['color'] = 'gray'): void => {
   stopWatchingSystemTheme();
   stopWatchingSystemTheme = () => {};
+  document.documentElement.dataset.color = color;
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   const paint = (): void => {
     document.documentElement.dataset.theme = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
@@ -32,9 +33,9 @@ export const applyTheme = (theme: GlobalSettings['theme']): void => {
   stopWatchingSystemTheme = () => media.removeEventListener('change', paint);
 };
 
-type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'integrations' | 'agents' | 'skills' | 'mcp';
+type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'integrations' | 'agents' | 'skills' | 'mcp' | 'chat';
 
-const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'integrations', 'agents', 'skills', 'mcp'];
+const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'integrations', 'agents', 'skills', 'mcp', 'chat'];
 
 function settingsSection(id: string | undefined): SettingsSection {
   return SETTINGS_SECTIONS.find((section) => section === id) ?? 'appearance';
@@ -42,6 +43,7 @@ function settingsSection(id: string | undefined): SettingsSection {
 
 const SYSTEM_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'appearance', label: 'Geral', icon: <GeneralIcon /> },
+  { id: 'chat', label: 'Chat', icon: <ChatIcon /> },
   { id: 'assistants', label: 'Assistentes', icon: <TerminalIcon /> },
   { id: 'database', label: 'Armazenamento', icon: <DatabaseIcon /> },
   { id: 'security', label: 'Segurança', icon: <ShieldIcon /> },
@@ -93,7 +95,7 @@ export function SettingsPage() {
       const result = await call('settings.save', next);
       setDraft(result);
       setBaseline(result);
-      applyTheme(result.theme);
+      applyTheme(result.theme, result.color);
     });
   };
 
@@ -104,7 +106,35 @@ export function SettingsPage() {
       theme,
       security: { ...draft.security, allowedExecutables: lines(execs), sensitiveCommandPatterns: lines(patterns) },
     });
-    applyTheme(theme);
+    applyTheme(theme, draft.color);
+  };
+
+  const chooseColor = (color: GlobalSettings['color']) => {
+    if (!draft || action.busy || draft.color === color) return;
+    persistSettings({
+      ...draft,
+      color,
+      security: { ...draft.security, allowedExecutables: lines(execs), sensitiveCommandPatterns: lines(patterns) },
+    });
+    applyTheme(draft.theme, color);
+  };
+
+  const chooseChatNotifications = (enabled: boolean) => {
+    if (!draft || action.busy || draft.chatNotifications === enabled) return;
+    persistSettings({
+      ...draft,
+      chatNotifications: enabled,
+      security: { ...draft.security, allowedExecutables: lines(execs), sensitiveCommandPatterns: lines(patterns) },
+    });
+  };
+
+  const chooseCloseAction = (closeAction: GlobalSettings['closeAction']) => {
+    if (!draft || action.busy || draft.closeAction === closeAction) return;
+    persistSettings({
+      ...draft,
+      closeAction,
+      security: { ...draft.security, allowedExecutables: lines(execs), sensitiveCommandPatterns: lines(patterns) },
+    });
   };
 
   return (
@@ -149,7 +179,8 @@ export function SettingsPage() {
           />
           <ErrorBanner message={action.error} onClose={action.clear} />
           <div className="settings-sections" data-testid="settings-panel" data-section={section}>
-            {section === 'appearance' ? draft ? <GeneralSection draft={draft} onChoose={chooseTheme} /> : settings.error ? <ErrorBanner message={settings.error} /> : <Loading /> : null}
+            {section === 'appearance' ? draft ? <GeneralSection draft={draft} onChoose={chooseTheme} onChooseColor={chooseColor} onChooseClose={chooseCloseAction} /> : settings.error ? <ErrorBanner message={settings.error} /> : <Loading /> : null}
+            {section === 'chat' ? draft ? <ChatSection enabled={draft.chatNotifications} onChoose={chooseChatNotifications} /> : settings.error ? <ErrorBanner message={settings.error} /> : <Loading /> : null}
             {section === 'security' ? (
               draft ? (
                 <SecuritySection
@@ -182,7 +213,7 @@ export function SettingsPage() {
               <DatabaseSection
                 onImported={(savedSettings) => {
                   settings.setData(savedSettings);
-                  applyTheme(savedSettings.theme);
+                  applyTheme(savedSettings.theme, savedSettings.color);
                 }}
               />
             ) : null}
@@ -231,7 +262,17 @@ function SettingsGroup({
   );
 }
 
-function GeneralSection({ draft, onChoose }: { draft: GlobalSettings; onChoose: (theme: GlobalSettings['theme']) => void }) {
+function GeneralSection({
+  draft,
+  onChoose,
+  onChooseColor,
+  onChooseClose,
+}: {
+  draft: GlobalSettings;
+  onChoose: (theme: GlobalSettings['theme']) => void;
+  onChooseColor: (color: GlobalSettings['color']) => void;
+  onChooseClose: (action: GlobalSettings['closeAction']) => void;
+}) {
   return (
     <section className="settings-sheet">
       <div className="settings-row">
@@ -248,6 +289,48 @@ function GeneralSection({ draft, onChoose }: { draft: GlobalSettings; onChoose: 
           <button type="button" role="radio" aria-checked={draft.theme === 'dark'} className={draft.theme === 'dark' ? 'on' : ''} onClick={() => onChoose('dark')}>
             <MoonIcon />
             Escuro
+          </button>
+        </div>
+      </div>
+      <div className="settings-row">
+        <span className="settings-row-label">Cor</span>
+        <div className="theme-segment" role="radiogroup" aria-label="Cor">
+          <button type="button" role="radio" aria-checked={draft.color === 'gray'} className={draft.color === 'gray' ? 'on' : ''} onClick={() => onChooseColor('gray')}>
+            Cinza
+          </button>
+          <button type="button" role="radio" aria-checked={draft.color === 'brown'} className={draft.color === 'brown' ? 'on' : ''} onClick={() => onChooseColor('brown')}>
+            Marrom
+          </button>
+        </div>
+      </div>
+      <div className="settings-row">
+        <span className="settings-row-label">Ao fechar o aplicativo</span>
+        <div className="theme-segment" role="radiogroup" aria-label="Ao fechar o aplicativo">
+          <button type="button" role="radio" aria-checked={draft.closeAction === 'quit'} className={draft.closeAction === 'quit' ? 'on' : ''} onClick={() => onChooseClose('quit')}>
+            Fechar
+          </button>
+          <button type="button" role="radio" aria-checked={draft.closeAction === 'minimize'} className={draft.closeAction === 'minimize' ? 'on' : ''} onClick={() => onChooseClose('minimize')}>
+            Minimizar
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ChatSection({ enabled, onChoose }: { enabled: boolean; onChoose: (enabled: boolean) => void }) {
+  return (
+    <section className="settings-sheet">
+      <div className="settings-row">
+        <div className="settings-row-copy">
+          <span className="settings-row-label">Enviar notificação quando o agente finalizar ou precisar de atenção</span>
+        </div>
+        <div className="theme-segment" role="radiogroup" aria-label="Enviar notificação quando o agente finalizar ou precisar de atenção">
+          <button type="button" role="radio" aria-checked={enabled} className={enabled ? 'on' : ''} onClick={() => onChoose(true)}>
+            Sim
+          </button>
+          <button type="button" role="radio" aria-checked={!enabled} className={enabled ? '' : 'on'} onClick={() => onChoose(false)}>
+            Não
           </button>
         </div>
       </div>
@@ -290,16 +373,17 @@ function SecuritySection({
               <span className="settings-row-label">Permissão máxima de agentes</span>
               <p className="about-note">Projetos só podem tornar esta política mais restritiva</p>
             </div>
-            <MenuSelect
-              label="Permissão máxima de agentes"
-              value={sec.maxAgentPermission}
-              options={[
-                { id: 'read_only', label: 'Somente leitura' },
-                { id: 'workspace_write', label: 'Leitura e escrita' },
-                { id: 'full_access', label: 'Acesso total (sem sandbox)' },
-              ]}
-              onChange={(mode) => onCommit({ maxAgentPermission: mode as PermissionMode })}
-            />
+            <div className="theme-segment" role="radiogroup" aria-label="Permissão máxima de agentes">
+              <button type="button" role="radio" aria-checked={sec.maxAgentPermission === 'read_only'} className={sec.maxAgentPermission === 'read_only' ? 'on' : ''} onClick={() => onCommit({ maxAgentPermission: 'read_only' })}>
+                Somente leitura
+              </button>
+              <button type="button" role="radio" aria-checked={sec.maxAgentPermission === 'workspace_write'} className={sec.maxAgentPermission === 'workspace_write' ? 'on' : ''} onClick={() => onCommit({ maxAgentPermission: 'workspace_write' })}>
+                Leitura e escrita
+              </button>
+              <button type="button" role="radio" aria-checked={sec.maxAgentPermission === 'full_access'} className={sec.maxAgentPermission === 'full_access' ? 'on' : ''} onClick={() => onCommit({ maxAgentPermission: 'full_access' })}>
+                Acesso total
+              </button>
+            </div>
           </div>
           <div className="settings-row">
             <div>
@@ -600,6 +684,14 @@ function DatabaseIcon() {
       <ellipse cx="8" cy="3.6" rx="4.6" ry="1.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
       <path d="M3.4 3.6v8.8c0 .94 2.06 1.7 4.6 1.7s4.6-.76 4.6-1.7V3.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
       <path d="M3.4 8c0 .94 2.06 1.7 4.6 1.7s4.6-.76 4.6-1.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+function ChatIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.4 3.4h11.2a.8.8 0 0 1 .8.8v6.2a.8.8 0 0 1-.8.8H7.1L4.2 13.2V11.2H2.4a.8.8 0 0 1-.8-.8V4.2a.8.8 0 0 1 .8-.8z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
     </svg>
   );
 }

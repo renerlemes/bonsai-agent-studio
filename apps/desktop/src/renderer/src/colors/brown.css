@@ -1,0 +1,62 @@
+/* Superfícies do tom marrom. Destaque, link e foco continuam em gray.css. */
+[data-color='brown'][data-theme='dark'] {
+  --bg: #161412;
+  --bg-elev: #1e1b18;
+  --bg-elev-2: #26221e;
+  --bg-hover: #312c27;
+  --border: #3d372f;
+  --text: #f4efe8;
+  --muted: #a89f94;
+  --menu-bg: #2a261f;
+  --menu-hover: #3a342c;
+  --menu-border: #4a433a;
+  --menu-muted: #a89f94;
+  --bg-page: #1a1714;
+}
+
+[data-color='brown'][data-theme='light'] {
+  --bg: #f3f2ee;
+  --bg-elev: #ffffff;
+  --bg-elev-2: #f3f1ec;
+  --bg-hover: #e7e4dc;
+  --border: #e3e0d8;
+  --text: #1c1c1c;
+  --muted: #6d6d6d;
+  --bg-page: #f7f6f3;
+  --menu-bg: #ffffff;
+  --menu-hover: #e7e4dc;
+  --menu-border: #e3e0d8;
+  --menu-muted: #6d6d6d;
+}
+
+[data-color='brown'][data-theme='light'] .btn-primary {
+  background: #1c1c1c;
+  border-color: #1c1c1c;
+  color: #fff;
+}
+[data-color='brown'][data-theme='light'] .btn-primary:hover:not(:disabled) {
+  background: #2a2a2a;
+  border-color: #2a2a2a;
+}
+[data-color='brown'][data-theme='dark'] .btn-primary {
+  background: #f4efe8;
+  border-color: #f4efe8;
+  color: #1c1c1c;
+}
+[data-color='brown'][data-theme='dark'] .btn-primary:hover:not(:disabled) {
+  background: #e6dfd4;
+  border-color: #e6dfd4;
+}
+
+[data-color='brown'][data-theme='light'] .switch.on {
+  background: #1c1c1c;
+}
+[data-color='brown'][data-theme='dark'] .switch:not(.on) {
+  background: #3d372f;
+}
+[data-color='brown'][data-theme='dark'] .switch.on {
+  background: #f4efe8;
+}
+[data-color='brown'][data-theme='dark'] .switch.on span {
+  background: #1c1c1c;
+}
