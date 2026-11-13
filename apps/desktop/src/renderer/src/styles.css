@@ -560,7 +560,7 @@ nav.theme-segment.theme-segment-icons {
 .chat-user-bubble {
   background: var(--bg-elev-2);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 8px;
   line-height: 1.5;
   max-width: 85%;
   overflow-wrap: anywhere;
@@ -799,7 +799,7 @@ details[open] > summary .chat-chevron {
 .chat-composer {
   background: var(--bg-elev);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 8px;
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
@@ -1685,7 +1685,7 @@ nav {
 .board-col {
   background: var(--bg-elev);
   border: 1px solid var(--border);
-  border-radius: 0 0 6px 6px;
+  border-radius: 6px;
   border-top: 2px solid var(--muted);
   display: flex;
   flex: 1 1 0;
@@ -1709,6 +1709,7 @@ nav {
   font-weight: 650;
   gap: 8px;
   padding: 10px 12px;
+  user-select: none;
 }
 .board-col-title {
   flex: 1;
@@ -1745,27 +1746,85 @@ nav {
   height: 14px;
   width: 14px;
 }
-.board-col-edit {
-  align-items: center;
+.theme-segment.theme-segment-icons.board-search {
+  gap: 0;
+}
+.board-search-field {
+  flex: 0 0 0px;
+  max-width: 0;
+  min-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  position: relative;
+  width: 0;
+  transition:
+    flex-basis 200ms ease,
+    max-width 200ms ease,
+    opacity 200ms ease,
+    width 200ms ease;
+}
+.board-search.is-open .board-search-field {
+  flex-basis: 280px;
+  max-width: 280px;
+  opacity: 1;
+  width: 280px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-search-field {
+    transition: none;
+  }
+}
+.theme-segment.board-search.is-open button:not(.board-search-clear),
+.theme-segment.board-search.is-open button:not(.board-search-clear):hover,
+.theme-segment.board-search.is-open button:not(.board-search-clear):hover:not(:disabled),
+.theme-segment.board-search.is-open button:not(.board-search-clear):hover:not(:disabled) svg,
+[data-theme='dark'] .theme-segment.board-search.is-open button:not(.board-search-clear):hover:not(:disabled),
+[data-theme='dark'] .theme-segment.board-search.is-open button:not(.board-search-clear):hover:not(:disabled) svg {
+  background: transparent;
+  color: var(--capsule-ink);
+}
+.theme-segment.board-search .board-search-clear {
   background: transparent;
   border: 0;
   border-radius: 4px;
   color: var(--muted);
   cursor: pointer;
-  display: inline-flex;
   flex: none;
-  height: 28px;
-  justify-content: center;
+  height: 22px;
+  margin: 0;
   padding: 0;
-  width: 28px;
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
 }
-.board-col-edit svg {
-  height: 14px;
-  width: 14px;
-}
-.board-col-edit:hover {
-  background: var(--bg-hover);
+.theme-segment.board-search .board-search-clear:hover,
+.theme-segment.board-search .board-search-clear:hover svg {
+  background: transparent;
   color: var(--text);
+}
+.theme-segment.board-search.has-text input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']) {
+  padding-right: 26px;
+}
+.theme-segment.board-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']),
+.theme-segment.board-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus,
+.theme-segment.board-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus-visible,
+[data-theme='light'] .theme-segment.board-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']),
+[data-theme='light'] .theme-segment.board-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus,
+[data-theme='dark'] .theme-segment.board-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']),
+[data-theme='dark'] .theme-segment.board-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  flex: none;
+  height: 26px;
+  max-width: none;
+  min-width: 0;
+  outline: none;
+  padding: 0 8px 0 2px;
+  width: 280px;
 }
 .board-col-body {
   display: flex;

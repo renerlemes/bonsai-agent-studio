@@ -162,6 +162,7 @@ export function TaskToolbar({
   add = null,
   leading = null,
   showColumnFilter = true,
+  showSearch = true,
 }: {
   search: string;
   columnId: string;
@@ -171,10 +172,11 @@ export function TaskToolbar({
   add?: ReactNode;
   leading?: ReactNode;
   showColumnFilter?: boolean;
+  showSearch?: boolean;
 }) {
   return (
     <div className="toolbar task-toolbar">
-      <input placeholder="Buscar por título, descrição ou id" value={search} onChange={(event) => onSearch(event.target.value)} />
+      {showSearch ? <input placeholder="Buscar por título, descrição ou id" value={search} onChange={(event) => onSearch(event.target.value)} /> : null}
       {showColumnFilter ? (
         <MenuSelect
           label="Coluna"

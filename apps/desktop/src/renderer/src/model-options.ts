@@ -8,7 +8,7 @@ const SETUP_LABEL = 'Necessário configuração';
 /** Mesma lista do chat: assistente e modelo, no formato `adapterId:modelId`. */
 export function modelChoices(statuses: readonly AdapterStatus[] | undefined): MenuSelectOption[] {
   return listedAssistants(statuses).flatMap((assistant) => {
-    const models = ASSISTANT_MODELS[assistant.adapterId] ?? [];
+    const models = assistant.models.length > 0 ? assistant.models : (ASSISTANT_MODELS[assistant.adapterId] ?? []);
     if (!assistantConfigured(assistant) || models.length === 0) {
       return [{ id: `${assistant.adapterId}:setup`, label: SETUP_LABEL, group: assistant.displayName, disabled: true }];
     }

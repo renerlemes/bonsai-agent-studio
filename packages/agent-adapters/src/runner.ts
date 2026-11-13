@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildChildEnv, findExecutable, type ProcessResult, type ProcessSupervisor } from '@agent-studio/agent-runtime';
 import type { AdapterStatus, AuthState } from '@agent-studio/contracts';
+import { listedCodexModels } from './codex';
 import type { AgentAdapter, AgentEvent, AgentInvocationRequest, ResultInterpretation } from './types';
 
 export interface AgentRunOptions {
@@ -121,11 +122,15 @@ async function capture(
   timeoutMs: number,
   cwd: string,
   baseEnv: NodeJS.ProcessEnv,
+  options: { maxOutputBytes?: number; stdoutOnly?: boolean } = {},
 ): Promise<{ exitCode: number | null; output: string; state: string; error: string | null }> {
   const lines: string[] = [];
   const r = await supervisor.run(
-    { executable, args, cwd, env: buildChildEnv(baseEnv), timeoutMs, maxOutputBytes: 256 * 1024, label: `${executable} ${args.join(' ')}` },
-    { onLine: (_s, l) => lines.push(l) },
+    { executable, args, cwd, env: buildChildEnv(baseEnv), timeoutMs, maxOutputBytes: options.maxOutputBytes ?? 256 * 1024, label: `${executable} ${args.join(' ')}` },
+    { onLine: (stream, line) => {
+      if (options.stdoutOnly && stream !== 'stdout') return;
+      lines.push(line);
+    } },
   );
   return { exitCode: r.exitCode, output: lines.join('\n'), state: r.state, error: r.error };
 }
@@ -153,6 +158,7 @@ export async function detectAdapter(
     docsUrl: adapter.docsUrl,
     manageable: adapter.npmPackage !== null || adapter.nativeInstall !== null,
     canLogin: (adapter.loginArgs?.length ?? 0) > 0,
+    models: [],
     checkedAt: new Date().toISOString(),
   };
   const found = findExecutable(exe, env);
@@ -163,20 +169,27 @@ export async function detectAdapter(
   if (!adapter.verifiedWithRealCli) {
     status.problems.push('Implementado a partir da documentação oficial; ainda não validado com esta versão instalada.');
   }
-  const version = await capture(supervisor, exe, adapter.versionArgs, 15_000, cwd, env);
+  const catalog = adapter.id === 'codex-cli'
+    ? capture(supervisor, exe, ['debug', 'models'], 30_000, cwd, env, { maxOutputBytes: 2_000_000, stdoutOnly: true })
+    : null;
+  const [version, auth, models] = await Promise.all([
+    capture(supervisor, exe, adapter.versionArgs, 15_000, cwd, env),
+    adapter.authCheck ? capture(supervisor, exe, adapter.authCheck.args, 20_000, cwd, env) : Promise.resolve(null),
+    catalog,
+  ]);
   if (version.state === 'exited' && version.exitCode === 0) {
     status.version = version.output.split('\n').find((l) => l.trim())?.trim() ?? null;
   } else {
     status.problems.push(`Não foi possível obter a versão (${version.error ?? `estado ${version.state}, código ${version.exitCode}`}).`);
   }
-  if (adapter.authCheck) {
-    const auth = await capture(supervisor, exe, adapter.authCheck.args, 20_000, cwd, env);
+  if (adapter.authCheck && auth) {
     const state: AuthState = auth.state === 'exited' ? adapter.authCheck.interpret(auth.exitCode, auth.output) : 'unknown';
     status.auth = state;
     if (state !== 'authenticated') status.guidance.push(...adapter.authGuidance);
-  } else {
+  } else if (!adapter.authCheck) {
     status.guidance.push(...adapter.authGuidance);
   }
+  if (models?.state === 'exited' && models.exitCode === 0) status.models = listedCodexModels(models.output);
   return status;
 }
 

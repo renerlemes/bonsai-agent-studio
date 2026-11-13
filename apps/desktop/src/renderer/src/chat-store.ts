@@ -122,6 +122,7 @@ export function setChatTitle(projectId: string, title: string | null): void {
 
 /** Abre a conversa desta tarefa. Outra conversa do projeto sai da tela. */
 export function openChatForTask(projectId: string, taskId: string, title: string): void {
+  fresh.delete(projectId);
   const current = conversations.get(projectId);
   conversations.set(projectId, current?.taskId === taskId ? { ...current, title } : { items: EMPTY, taskId, title });
   notify();

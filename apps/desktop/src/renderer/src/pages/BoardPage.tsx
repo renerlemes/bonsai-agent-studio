@@ -9,7 +9,7 @@ import { useApp, type BoardView } from '../app-context';
 import { openChatForTask } from '../chat-store';
 import { useAction, useAsync } from '../hooks';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity, type TaskActivity } from '../running-tasks';
-import { AzureDevOpsIcon, Empty, ErrorBanner, HouseIcon, PageHeader, PencilIcon, TaskActivityMark, TrashIcon, confirmAction } from '../ui';
+import { AzureDevOpsIcon, CloseIcon, Empty, ErrorBanner, HouseIcon, PageHeader, PencilIcon, TaskActivityMark, TrashIcon, confirmAction } from '../ui';
 import { TaskSession } from '../components/TaskSession';
 import { AddTaskMenu, TaskEditor, TaskToolbar, TasksPage } from './TasksPage';
 
@@ -466,7 +466,13 @@ export function BoardPage() {
         columns={savedColumns}
         onSearch={setTaskSearch}
         onColumnId={setTaskColumnId}
-        leading={viewSwitch}
+        leading={
+          <>
+            <BoardSearch value={taskSearch} onChange={setTaskSearch} />
+            {viewSwitch}
+          </>
+        }
+        showSearch={false}
         add={
           <AddTaskMenu
             projectId={project.id}
@@ -491,7 +497,13 @@ export function BoardPage() {
               className={`board-col ${over === column.id && !draggingId ? 'drop-target' : ''} ${draggingId === column.id ? 'is-dragging' : ''}`}
               style={{ borderTopColor: column.color, ['--col-tint' as string]: column.color, order: visualIds.indexOf(column.id) }}
             >
-              <header className="board-col-head">
+              <header
+                className="board-col-head"
+                onDoubleClick={(event) => {
+                  if (event.target instanceof Element && event.target.closest('button')) return;
+                  setManagingId(column.id);
+                }}
+              >
                 {backlog ? null : (
                   <button
                     type="button"
@@ -524,15 +536,6 @@ export function BoardPage() {
                   {column.name}
                 </span>
                 <span className="tree-count">{cards.filter((slot) => slot.role !== 'source').length}</span>
-                <button
-                  type="button"
-                  className="board-col-edit"
-                  aria-label={`Editar coluna ${column.name}`}
-                  title="Editar coluna"
-                  onClick={() => setManagingId(column.id)}
-                >
-                  <PencilIcon />
-                </button>
               </header>
               <div className="board-col-body">
                 {cards.map(({ task, role }) => (
@@ -812,6 +815,71 @@ function TaskIdentity({ task }: { task: Task }) {
       {icon}
       {key}
     </span>
+  );
+}
+
+function BoardSearch({ value, onChange }: { value: string; onChange(value: string): void }) {
+  const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+  return (
+    <div className={`theme-segment theme-segment-icons board-search${open ? ' is-open' : ''}${value ? ' has-text' : ''}`}>
+      <button
+        type="button"
+        className={!open && value.trim() ? 'on' : ''}
+        aria-label="Pesquisar"
+        aria-expanded={open}
+        title="Pesquisar"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <SearchIcon />
+      </button>
+      <div className="board-search-field">
+        <input
+          ref={inputRef}
+          value={value}
+          placeholder="Buscar por título, descrição ou id"
+          aria-label="Pesquisar tarefas"
+          tabIndex={open ? 0 : -1}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={(event) => {
+            const next = event.relatedTarget;
+            if (next instanceof Node && event.currentTarget.closest('.board-search')?.contains(next)) return;
+            if (!value.trim()) setOpen(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setOpen(false);
+          }}
+        />
+        {value ? (
+          <button
+            type="button"
+            className="board-search-clear"
+            aria-label="Limpar"
+            title="Limpar"
+            tabIndex={open ? 0 : -1}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              onChange('');
+              inputRef.current?.focus();
+            }}
+          >
+            <CloseIcon />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M10.2 10.2 13.2 13.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
   );
 }
 

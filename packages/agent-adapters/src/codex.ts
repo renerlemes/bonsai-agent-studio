@@ -10,7 +10,8 @@ import { defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEven
  * - sem `--skip-git-repo-check`, `codex exec` sai com código 1 se não achar `.git` a partir do diretório de trabalho
  * - `-c key=value` cobre `mcp_servers` só nesta execução: https://developers.openai.com/codex/config-reference
  * - `codex login status`: exit 0 quando autenticado
- * - `codex exec resume [SESSION_ID]` continua a sessão não interativa: https://developers.openai.com/codex/cli/reference
+ * - `codex exec resume` não aceita `--color`, `--sandbox` nem `--cd` (`codex exec resume --help`). A sandbox vai em `-c sandbox_mode=...` e o diretório é o cwd do processo.
+ * - `codex debug models` lista só os modelos visíveis para a conta autenticada. Um modelo do catálogo embutido pode ser recusado com conta ChatGPT.
  */
 /** Frase fixa do `codex exec` quando `get_git_repo_root` não acha um `.git`. */
 export const CODEX_UNTRUSTED_DIRECTORY = 'Not inside a trusted directory and --skip-git-repo-check was not specified.';
@@ -55,8 +56,11 @@ export const codexAdapter: AgentAdapter = {
   buildInvocation(req) {
     const mcp = codexMcpOverrides(req.mcpServers ?? []);
     const args = ['exec'];
-    if (req.resumeSessionId) args.push('resume', req.resumeSessionId);
-    args.push('--json', '--color', 'never', '--sandbox', SANDBOX[req.permission], '--cd', req.cwd);
+    if (req.resumeSessionId) {
+      args.push('resume', req.resumeSessionId, '--json', '-c', `sandbox_mode=${tomlString(SANDBOX[req.permission])}`);
+    } else {
+      args.push('--json', '--color', 'never', '--sandbox', SANDBOX[req.permission], '--cd', req.cwd);
+    }
     if (req.model) args.push('--model', req.model);
     if (req.skipGitRepoCheck || !req.isGitRepo) args.push('--skip-git-repo-check');
     for (const override of mcp.args) args.push('-c', override);
@@ -67,7 +71,7 @@ export const codexAdapter: AgentAdapter = {
   createParser() {
     return {
       parseLine(stream, line): AgentEvent[] {
-        if (stream === 'stderr') return [{ kind: 'log', stream, text: line }];
+        if (stream === 'stderr') return codexModelSwitchNotice(line) ? [] : [{ kind: 'log', stream, text: line }];
         const ev = safeJson(line);
         if (!ev) return line.trim() ? [{ kind: 'log', stream, text: line }] : [];
         const type = str(ev.type);
@@ -80,8 +84,11 @@ export const codexAdapter: AgentAdapter = {
             return [{ kind: 'usage', usage: obj(ev.usage) }];
           case 'turn.failed':
             return [{ kind: 'error', message: str(obj(ev.error).message) || 'Turno falhou', fatal: true }];
-          case 'error':
-            return [{ kind: 'error', message: str(ev.message) || 'Erro', fatal: true }];
+          case 'error': {
+            const message = str(ev.message) || 'Erro';
+            if (codexModelSwitchNotice(message)) return [];
+            return [{ kind: 'error', message, fatal: true }];
+          }
           case 'item.started':
           case 'item.updated':
           case 'item.completed':
@@ -132,8 +139,13 @@ function codexItem(type: string, item: Record<string, unknown>): AgentEvent[] {
       if (completed) return [{ kind: 'tool_completed', tool, callId: id, ok: item.status === 'failed' ? false : null, detail: item }];
       return [];
     }
-    case 'error':
-      return completed ? [{ kind: 'error', message: str(item.message), fatal: false }] : [];
+    case 'error': {
+      if (!completed) return [];
+      const message = str(item.message);
+      // A CLI manda isto como item de erro ao retomar com outro modelo. Não interrompe o turno.
+      if (codexModelSwitchNotice(message)) return [];
+      return [{ kind: 'error', message, fatal: false }];
+    }
     default:
       return completed ? [{ kind: 'log', stream: 'stdout', text: `[${itemType}] ${truncate(JSON.stringify(item), 500)}` }] : [];
   }
@@ -208,6 +220,36 @@ function tomlArray(values: string[]): string {
 
 function tomlInlineTable(entries: Record<string, string>): string {
   return `{ ${Object.entries(entries).map(([key, value]) => `${tomlString(key)} = ${tomlString(value)}`).join(', ')} }`;
+}
+
+/** Modelos com `visibility: list` na saída de `codex debug models`. */
+export function listedCodexModels(output: string): { id: string; label: string; description?: string }[] {
+  const start = output.indexOf('{');
+  if (start < 0) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output.slice(start));
+  } catch {
+    return [];
+  }
+  const models = parsed && typeof parsed === 'object' && 'models' in parsed ? parsed.models : null;
+  if (!Array.isArray(models)) return [];
+  const listed: { id: string; label: string; description?: string }[] = [];
+  for (const item of models) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    if (row.visibility !== 'list') continue;
+    const id = typeof row.slug === 'string' ? row.slug.trim() : '';
+    if (!id) continue;
+    const label = typeof row.display_name === 'string' && row.display_name.trim() ? row.display_name.trim() : id;
+    const description = typeof row.description === 'string' ? row.description.trim().slice(0, 300) : '';
+    listed.push(description ? { id, label, description } : { id, label });
+  }
+  return listed;
+}
+
+function codexModelSwitchNotice(message: string): boolean {
+  return /this session was recorded with model/i.test(message) && /resuming with/i.test(message);
 }
 
 function truncate(s: string, max = 4000): string {

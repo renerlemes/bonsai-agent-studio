@@ -37,6 +37,12 @@ export const AdapterStatusSchema = z.object({
   manageable: z.boolean(),
   /** O aplicativo pode iniciar o login desta CLI. */
   canLogin: z.boolean(),
+  /** Modelos visíveis para a conta nesta CLI. Vazio usa a lista embutida do aplicativo. */
+  models: z.array(z.object({
+    id: z.string().min(1).max(80),
+    label: z.string().min(1).max(120),
+    description: z.string().max(300).optional(),
+  })).default([]),
   checkedAt: IsoDateSchema,
 });
 export type AdapterStatus = z.infer<typeof AdapterStatusSchema>;
