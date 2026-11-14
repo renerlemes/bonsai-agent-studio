@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { TrashIcon } from '../ui';
-import { NODE_META, type StudioNode } from './graph';
+import { NODE_META, type StudioNode } from './Graph';
 
 export const DeleteNodeContext = createContext<{ editing: boolean; deleteNode(id: string): void }>({
   editing: false,

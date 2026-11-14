@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { UsageAmount, formatAxisMoney, formatTokens } from './usage-format';
+import { UsageAmount, formatAxisMoney, formatTokens } from './UsageFormat';
 
 export type UsageDay = { date: Date; usd: number; tokens: number };
 type TrendMode = 'cost' | 'tokens';

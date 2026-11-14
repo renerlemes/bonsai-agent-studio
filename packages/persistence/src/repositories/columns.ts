@@ -338,13 +338,12 @@ export class ColumnsRepository {
       } else {
         this.sql.run('UPDATE tasks SET column_id = ?, updated_at = ? WHERE column_id = ?', fallback.id, now, id);
       }
-      const binding = this.sql.get('SELECT column_states_json FROM project_integration_bindings WHERE project_id = ?', column.projectId);
-      if (binding) {
+      const bindings = this.sql.all<{ connection_id: string; column_states_json: string }>('SELECT connection_id, column_states_json FROM project_integration_bindings WHERE project_id = ?', column.projectId);
+      for (const binding of bindings) {
         const states = parseColumnStates(binding.column_states_json);
-        if (Object.prototype.hasOwnProperty.call(states, id)) {
-          delete states[id];
-          this.sql.run('UPDATE project_integration_bindings SET column_states_json = ? WHERE project_id = ?', JSON.stringify(states), column.projectId);
-        }
+        if (!Object.prototype.hasOwnProperty.call(states, id)) continue;
+        delete states[id];
+        this.sql.run('UPDATE project_integration_bindings SET column_states_json = ? WHERE project_id = ? AND connection_id = ?', JSON.stringify(states), column.projectId, binding.connection_id);
       }
       return this.sql.run('DELETE FROM board_columns WHERE id = ?', id).changes > 0;
     });

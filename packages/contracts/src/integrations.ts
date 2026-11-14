@@ -77,6 +77,8 @@ export const SaveConnectionInputSchema = z.object({
   config: z.record(z.string(), z.string().max(2000)).default({}),
   /** Se informado, é cifrado pelo armazenamento seguro do SO e nunca persistido em texto simples. */
   secret: z.string().max(10_000).optional(),
+  /** Preenchido na edição do projeto. Recusa gravar numa conexão global. */
+  projectId: IdSchema.optional(),
 });
 export type SaveConnectionInput = z.input<typeof SaveConnectionInputSchema>;
 
@@ -145,6 +147,12 @@ export const AzureIterationSchema = z.object({
 });
 export type AzureIteration = z.infer<typeof AzureIterationSchema>;
 
+export const LinearViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+export type LinearView = z.infer<typeof LinearViewSchema>;
+
 export const ProjectIntegrationBindingSchema = z.object({
   projectId: IdSchema,
   connectionId: IdSchema,
@@ -178,14 +186,16 @@ export type SaveProjectIntegrationBinding = z.output<typeof SaveProjectIntegrati
 export const ListWorkItemsInputSchema = z.object({
   connectionId: IdSchema,
   externalProjectId: z.string().trim().min(1).max(200),
-  teamId: z.string().trim().min(1).max(80),
-  iterationId: z.string().trim().min(1).max(80),
+  teamId: z.string().trim().min(1).max(80).optional(),
+  iterationId: z.string().trim().min(1).max(80).optional(),
+  viewId: z.string().trim().min(1).max(80).optional(),
   limit: z.number().int().min(1).max(200).default(100),
 });
 export type ListWorkItemsInput = z.input<typeof ListWorkItemsInputSchema>;
 
 export const ImportSelectedTasksInputSchema = z.object({
   projectId: IdSchema,
+  connectionId: IdSchema,
   externalIds: z.array(z.string().trim().min(1).max(40)).min(1).max(100),
 });
 export type ImportSelectedTasksInput = z.input<typeof ImportSelectedTasksInputSchema>;

@@ -3,12 +3,13 @@ import { createPortal } from 'react-dom';
 import type { BoardColumn, Task, TaskSource } from '@agent-studio/contracts';
 import { call, subscribe } from '../api';
 import { ColumnManager } from '../components/ColumnManager';
-import { ColumnGlyph, GripIcon } from '../components/column-icons';
+import { ColumnGlyph, GripIcon } from '../components/ColumnIcons';
 import { layoutCenter, rememberEdges, shiftColumn, slide } from '../column-order';
 import { useApp, type BoardView } from '../app-context';
 import { openChatForTask } from '../chat-store';
 import { useAction, useAsync } from '../hooks';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity, type TaskActivity } from '../running-tasks';
+import { LinearIcon } from '../icons';
 import { AzureDevOpsIcon, CloseIcon, Empty, ErrorBanner, HouseIcon, PageHeader, PencilIcon, TaskActivityMark, TrashIcon, confirmAction } from '../ui';
 import { TaskSession } from '../components/TaskSession';
 import { AddTaskMenu, TaskEditor, TaskToolbar, TasksPage } from './TasksPage';
@@ -649,7 +650,7 @@ function CardFace({
   return (
     <>
       <div className="board-card-top">
-        <TaskIdentity task={task} />
+        <TaskIdentity task={task} onEdit={task.source === 'local' ? onEdit : undefined} />
         {onDetails && onEdit && onDelete ? <CardMenu title={task.title} onDetails={onDetails} onEdit={onEdit} onDelete={onDelete} /> : null}
       </div>
       <strong className="board-card-title">{task.title}</strong>
@@ -786,13 +787,13 @@ function DotsIcon() {
   );
 }
 
-function TaskIdentity({ task }: { task: Task }) {
+function TaskIdentity({ task, onEdit }: { task: Task; onEdit?: () => void }) {
   const raw = task.source === 'local' ? (task.localNumber == null ? null : String(task.localNumber)) : task.externalKey;
   if (!raw) return null;
   const number = raw.startsWith('#') ? raw : `#${raw}`;
   const label = task.source === 'local' ? 'Local' : SOURCE_LABEL[task.source];
   const href = task.source !== 'local' && task.url?.startsWith('https://') ? task.url : null;
-  const icon = task.source === 'local' ? <HouseIcon /> : task.source === 'azure_devops' ? <AzureDevOpsIcon className="source-azure" /> : null;
+  const icon = task.source === 'local' ? <HouseIcon /> : task.source === 'azure_devops' ? <AzureDevOpsIcon className="source-azure" /> : task.source === 'linear' ? <LinearIcon /> : null;
   const key = href ? (
     <a
       className="board-card-key mono"
@@ -807,6 +808,17 @@ function TaskIdentity({ task }: { task: Task }) {
     >
       {number}
     </a>
+  ) : onEdit ? (
+    <button
+      type="button"
+      className="board-card-key mono"
+      title="Editar"
+      aria-label={`Editar ${number}`}
+      onMouseDown={(event) => event.stopPropagation()}
+      onClick={onEdit}
+    >
+      {number}
+    </button>
   ) : (
     <span className="board-card-key mono">{number}</span>
   );

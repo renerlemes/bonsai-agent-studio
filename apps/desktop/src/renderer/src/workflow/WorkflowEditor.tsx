@@ -21,7 +21,7 @@ import { useAction, useAsync } from '../hooks';
 import { Badge, Button, ErrorBanner, Field, InfoBanner, MenuSelect, confirmAction } from '../ui';
 import { NodeProperties } from './NodeProperties';
 import { DeleteNodeContext, StudioNodeView } from './StudioNodeView';
-import { NODE_META, NODE_TYPES_ORDER, connectionProblem, createNode, edgeIdFor, fromFlow, toFlow, toFlowEdge, type StudioEdge, type StudioNode } from './graph';
+import { NODE_META, NODE_TYPES_ORDER, connectionProblem, createNode, edgeIdFor, fromFlow, toFlow, toFlowEdge, type StudioEdge, type StudioNode } from './Graph';
 
 const nodeTypes: NodeTypes = { studio: StudioNodeView };
 const ACTIVE_NODE_STATUSES = new Set(['STARTING', 'RUNNING', 'WAITING_INPUT', 'WAITING_APPROVAL']);

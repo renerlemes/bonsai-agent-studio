@@ -44,6 +44,7 @@ import {
   ListWorkItemsInputSchema,
   AzureIteration,
   AzureTeam,
+  LinearView,
   NormalizedExternalTask,
   ProjectIntegrationBinding,
   SaveConnectionInputSchema,
@@ -191,9 +192,11 @@ export const ipcContract = {
   'integrations.save': SaveConnectionInputSchema,
   'integrations.delete': ById,
   'integrations.link': z.object({ projectId: IdSchema, connectionId: IdSchema }),
+  'integrations.renameProject': z.object({ projectId: IdSchema, connectionId: IdSchema, name: z.string().trim().min(1).max(120) }),
   'integrations.unlink': z.object({ projectId: IdSchema, connectionId: IdSchema }),
   'integrations.projectList': z.object({ projectId: IdSchema }),
-  'integrations.test': ById,
+  'integrations.test': z.object({ id: IdSchema, token: z.string().uuid() }),
+  'integrations.testCancel': z.object({ id: IdSchema, token: z.string().uuid() }),
   'integrations.projects': ById,
   'integrations.import': ImportTasksInputSchema,
   'integrations.binding': z.object({ projectId: IdSchema }),
@@ -202,6 +205,7 @@ export const ipcContract = {
   'integrations.states': z.object({ connectionId: IdSchema, externalProjectId: z.string().trim().min(1).max(200) }),
   'integrations.teams': z.object({ connectionId: IdSchema, externalProjectId: z.string().trim().min(1).max(200) }),
   'integrations.sprints': z.object({ connectionId: IdSchema, externalProjectId: z.string().trim().min(1).max(200), teamId: z.string().trim().min(1).max(80) }),
+  'integrations.views': z.object({ connectionId: IdSchema, externalProjectId: z.string().trim().min(1).max(200) }),
   'integrations.importSelected': ImportSelectedTasksInputSchema,
 
   'templates.list': Empty,
@@ -310,18 +314,21 @@ export interface IpcOutputs {
   'integrations.list': IntegrationConnection[];
   'integrations.save': IntegrationConnection;
   'integrations.delete': { deleted: boolean };
-  'integrations.link': { linked: true };
+  'integrations.link': { connection: IntegrationConnection };
+  'integrations.renameProject': IntegrationConnection;
   'integrations.unlink': { removed: boolean };
   'integrations.projectList': IntegrationConnection[];
   'integrations.test': ConnectionTestResult;
+  'integrations.testCancel': { cancelled: boolean };
   'integrations.projects': ExternalProject[];
   'integrations.import': ImportTasksResult;
-  'integrations.binding': ProjectIntegrationBinding | null;
+  'integrations.binding': ProjectIntegrationBinding[];
   'integrations.bindingSave': ProjectIntegrationBinding;
   'integrations.workItems': NormalizedExternalTask[];
   'integrations.states': string[];
   'integrations.teams': AzureTeam[];
   'integrations.sprints': AzureIteration[];
+  'integrations.views': LinearView[];
   'integrations.importSelected': ImportTasksResult;
   'templates.list': TemplateInfo[];
   'templates.install': { id: string };

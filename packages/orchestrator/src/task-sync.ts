@@ -16,12 +16,16 @@ import {
   type SaveConnectionInput,
   type SaveProjectIntegrationBinding,
 } from '@agent-studio/contracts';
-import { TASK_PROVIDERS, azureProjectName, azureSprintBacklog, azureTeamSprints, azureTeams, azureUpdateWorkItemState, azureWorkItemStates, azureWorkItemsByIds, type FetchLike, type ProviderContext } from '@agent-studio/integrations';
+import { TASK_PROVIDERS, azureProjectName, azureSprintBacklog, azureTeamSprints, azureTeams, azureUpdateWorkItemState, azureWorkItemStates, azureWorkItemsByIds, linearIssueViews, linearIssuesByIds, linearUpdateIssueState, linearViewIssues, linearWorkflowStates, type FetchLike, type ProviderContext } from '@agent-studio/integrations';
 import type { AgentStudioDatabase } from '@agent-studio/persistence';
 import type { SecretRedactor } from '@agent-studio/agent-runtime';
 
 /** Sincronização (somente leitura) com plataformas de tarefas. Segredos ficam no SecretStore cifrado. */
 export class TaskSyncService {
+  private readonly connectionTests = new Map<string, { token: string; controller: AbortController }>();
+  /** Tokens cancelados antes do teste correspondente começar. */
+  private readonly cancelledTests = new Set<string>();
+
   constructor(
     private readonly db: AgentStudioDatabase,
     private readonly redactor: SecretRedactor,
@@ -47,24 +51,56 @@ export class TaskSyncService {
     return deleted;
   }
 
-  private async context(connectionId: string): Promise<{ ctx: ProviderContext; connection: IntegrationConnection }> {
+  private async context(connectionId: string, signal?: AbortSignal): Promise<{ ctx: ProviderContext; connection: IntegrationConnection }> {
     const connection = this.db.integrations.get(connectionId);
     const ref = this.db.integrations.secretRef(connectionId);
     if (!ref) throw new Error('Esta conexão não possui credencial salva.');
     const secret = await this.db.secrets.get(ref);
     if (!secret) throw new Error('Credencial não encontrada no armazenamento seguro.');
     this.redactor.addSecret(secret);
-    return { ctx: { config: connection.config, secret, fetch: this.fetchImpl, signal: AbortSignal.timeout(30_000) }, connection };
+    return { ctx: { config: connection.config, secret, fetch: this.fetchImpl, signal: signal ?? AbortSignal.timeout(30_000) }, connection };
   }
 
-  async test(connectionId: string): Promise<ConnectionTestResult> {
+  cancelTest(connectionId: string, token: string): boolean {
+    this.cancelledTests.add(token);
+    const current = this.connectionTests.get(connectionId);
+    if (current?.token !== token) return false;
+    current.controller.abort();
+    return true;
+  }
+
+  async test(connectionId: string, token: string): Promise<ConnectionTestResult> {
+    const cancelled = (): ConnectionTestResult => {
+      this.cancelledTests.delete(token);
+      return { ok: false, message: '', details: { cancelled: true } };
+    };
+    if (this.cancelledTests.has(token)) return cancelled();
+    const previous = this.connectionTests.get(connectionId);
+    if (previous) {
+      this.cancelledTests.add(previous.token);
+      previous.controller.abort();
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    this.connectionTests.set(connectionId, { token, controller });
+    if (this.cancelledTests.has(token)) {
+      clearTimeout(timer);
+      if (this.connectionTests.get(connectionId)?.token === token) this.connectionTests.delete(connectionId);
+      return cancelled();
+    }
     let result: ConnectionTestResult;
     try {
-      const { ctx, connection } = await this.context(connectionId);
+      const { ctx, connection } = await this.context(connectionId, controller.signal);
+      if (this.cancelledTests.has(token)) return cancelled();
       result = await TASK_PROVIDERS[connection.provider].testConnection(ctx);
     } catch (err) {
+      if (this.cancelledTests.has(token)) return cancelled();
       result = { ok: false, message: err instanceof Error ? err.message : String(err), details: {} };
+    } finally {
+      clearTimeout(timer);
+      if (this.connectionTests.get(connectionId)?.token === token) this.connectionTests.delete(connectionId);
     }
+    if (this.cancelledTests.has(token)) return cancelled();
     result = { ...result, message: this.redactor.redact(result.message) };
     this.db.integrations.setTestResult(connectionId, result.ok, result.message);
     this.db.integrations.addSyncEvent(connectionId, 'test_connection', result.ok ? 'ok' : 'error', { message: result.message });
@@ -103,14 +139,14 @@ export class TaskSyncService {
     return result;
   }
 
-  binding(projectId: string): ProjectIntegrationBinding | null {
-    return this.db.integrations.binding(projectId);
+  bindings(projectId: string): ProjectIntegrationBinding[] {
+    return this.db.integrations.bindings(projectId);
   }
 
   async saveBinding(input: SaveProjectIntegrationBinding): Promise<ProjectIntegrationBinding> {
     const data = SaveProjectIntegrationBindingSchema.parse(input);
     const connection = this.db.integrations.get(data.connectionId);
-    if (connection.provider !== 'azure_devops') throw new Error('Esta conexão não é do Azure DevOps.');
+    if (connection.provider !== 'azure_devops' && connection.provider !== 'linear') throw new Error('Esta conexão não pode ser configurada neste projeto.');
     const columns = new Set(this.db.columns.list(data.projectId).map((column) => column.id));
     const columnStates: Record<string, string> = {};
     for (const [columnId, state] of Object.entries(data.columnStates)) {
@@ -123,7 +159,14 @@ export class TaskSyncService {
   async workItems(input: ListWorkItemsInput): Promise<NormalizedExternalTask[]> {
     const data = ListWorkItemsInputSchema.parse(input);
     const { ctx, connection } = await this.context(data.connectionId);
+    if (connection.provider === 'linear') {
+      const tasks = data.viewId
+        ? await linearViewIssues(ctx, data.viewId, data.externalProjectId, data.limit ?? 100)
+        : await TASK_PROVIDERS.linear.listTasks(ctx, { projectExternalId: data.externalProjectId, limit: data.limit ?? 100 });
+      return tasks.map((item) => item.task);
+    }
     if (connection.provider !== 'azure_devops') throw new Error('A listagem para importar está disponível no Azure DevOps.');
+    if (!data.teamId || !data.iterationId) throw new Error('Escolha o time e a sprint.');
     const projectName = await azureProjectName(ctx, data.externalProjectId);
     const tasks = await azureSprintBacklog(ctx, data.externalProjectId, projectName, data.teamId, data.iterationId, data.limit ?? 100);
     return tasks.map((item) => item.task);
@@ -131,6 +174,7 @@ export class TaskSyncService {
 
   async states(connectionId: string, externalProjectId: string): Promise<string[]> {
     const { ctx, connection } = await this.context(connectionId);
+    if (connection.provider === 'linear') return linearWorkflowStates(ctx, externalProjectId);
     if (connection.provider !== 'azure_devops') return [];
     const name = await azureProjectName(ctx, externalProjectId);
     return azureWorkItemStates(ctx, name);
@@ -142,6 +186,12 @@ export class TaskSyncService {
     return azureTeams(ctx, externalProjectId);
   }
 
+  async views(connectionId: string, externalProjectId: string) {
+    const { ctx, connection } = await this.context(connectionId);
+    if (connection.provider !== 'linear') return [];
+    return linearIssueViews(ctx, externalProjectId);
+  }
+
   async sprints(connectionId: string, externalProjectId: string, teamId: string) {
     const { ctx, connection } = await this.context(connectionId);
     if (connection.provider !== 'azure_devops') return [];
@@ -150,18 +200,20 @@ export class TaskSyncService {
 
   async importSelected(input: ImportSelectedTasksInput): Promise<ImportTasksResult> {
     const data = ImportSelectedTasksInputSchema.parse(input);
-    const binding = this.db.integrations.binding(data.projectId);
-    if (!binding?.externalProjectId) throw new Error('Escolha o projeto do Azure DevOps nas configurações do projeto.');
+    const binding = this.db.integrations.binding(data.projectId, data.connectionId);
+    if (!binding?.externalProjectId) throw new Error('Escolha o projeto da integração nas configurações do projeto.');
     const { ctx, connection } = await this.context(binding.connectionId);
-    if (connection.provider !== 'azure_devops') throw new Error('A importação seletiva está disponível no Azure DevOps.');
+    if (connection.provider !== 'azure_devops' && connection.provider !== 'linear') throw new Error('A importação seletiva está disponível no Azure DevOps e na Linear.');
     const result: ImportTasksResult = { imported: 0, updated: 0, errors: [] };
     try {
-      const projectName = await azureProjectName(ctx, binding.externalProjectId);
       const columns = this.db.columns.list(data.projectId);
-      const items = await azureWorkItemsByIds(ctx, data.externalIds, projectName);
+      const items =
+        connection.provider === 'linear'
+          ? await linearIssuesByIds(ctx, data.externalIds)
+          : await azureWorkItemsByIds(ctx, data.externalIds, await azureProjectName(ctx, binding.externalProjectId));
       const found = new Set(items.map((item) => item.task.externalId));
       for (const id of data.externalIds) {
-        if (!found.has(id)) result.errors.push(`${id}: work item não encontrado neste projeto`);
+        if (!found.has(id)) result.errors.push(`${id}: tarefa não encontrada neste projeto`);
       }
       for (const { task, raw } of items) {
         try {
@@ -186,25 +238,27 @@ export class TaskSyncService {
     return result;
   }
 
-  /** Envia o estado do Azure quando o cartão entra numa coluna mapeada e a escrita está ligada. */
+  /** Envia o estado quando o cartão entra numa coluna mapeada e a escrita está ligada. */
   async pushStateForColumn(taskId: string, columnId: string): Promise<void> {
     const task = this.db.tasks.find(taskId);
-    if (!task?.projectId || task.source !== 'azure_devops' || !task.externalTaskId) return;
-    const binding = this.db.integrations.binding(task.projectId);
+    if (!task?.projectId || (task.source !== 'azure_devops' && task.source !== 'linear') || !task.externalTaskId) return;
+    const connectionId = this.db.tasks.externalConnectionId(task.externalTaskId);
+    if (!connectionId) return;
+    const binding = this.db.integrations.binding(task.projectId, connectionId);
     if (!binding?.pushState || !binding.externalProjectId) return;
     const state = binding.columnStates[columnId]?.trim();
     if (!state || (task.externalState ?? '').toLowerCase() === state.toLowerCase()) return;
-    const workItemId = this.db.tasks.externalWorkItemId(task.externalTaskId);
-    if (!workItemId) return;
+    const externalId = this.db.tasks.externalWorkItemId(task.externalTaskId);
+    if (!externalId) return;
     try {
       const { ctx } = await this.context(binding.connectionId);
-      const projectName = await azureProjectName(ctx, binding.externalProjectId);
-      await azureUpdateWorkItemState(ctx, projectName, workItemId, state);
+      if (task.source === 'linear') await linearUpdateIssueState(ctx, binding.externalProjectId, externalId, state);
+      else await azureUpdateWorkItemState(ctx, await azureProjectName(ctx, binding.externalProjectId), externalId, state);
       this.db.tasks.setExternalState(task.id, state);
-      this.db.integrations.addSyncEvent(binding.connectionId, 'update_state', 'ok', { workItemId, state, columnId }, 'export', task.externalTaskId);
+      this.db.integrations.addSyncEvent(binding.connectionId, 'update_state', 'ok', { externalId, state, columnId }, 'export', task.externalTaskId);
     } catch (err) {
       const message = this.redactor.redact(err instanceof Error ? err.message : String(err));
-      this.db.integrations.addSyncEvent(binding.connectionId, 'update_state', 'error', { workItemId, state, message }, 'export', task.externalTaskId);
+      this.db.integrations.addSyncEvent(binding.connectionId, 'update_state', 'error', { externalId, state, message }, 'export', task.externalTaskId);
     }
   }
 }

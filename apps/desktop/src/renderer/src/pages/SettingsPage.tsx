@@ -60,8 +60,7 @@ const LIBRARY_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[
   { id: 'integrations', label: 'Integrações', icon: <IntegrationsIcon /> },
 ];
 
-const SUBTITLE: Record<'appearance' | 'security' | 'about' | 'database', string> = {
-  appearance: 'Aparência',
+const SUBTITLE: Record<'security' | 'about' | 'database', string> = {
   security: 'Política global de permissão, comandos e concorrência',
   about: 'Versão, atualizações, licença e ajuda',
   database: 'Cópia, restauração e limpeza do banco neste computador',
@@ -183,7 +182,7 @@ export function SettingsPage() {
           onSubmit={(event) => event.preventDefault()}>
           <PageHeader
             title={sectionLabel}
-            subtitle={section === 'appearance' || section === 'security' || section === 'about' || section === 'database' ? SUBTITLE[section] : undefined}
+            subtitle={section === 'security' || section === 'about' || section === 'database' ? SUBTITLE[section] : undefined}
           />
           <ErrorBanner message={action.error} onClose={action.clear} />
           <div className="settings-sections" data-testid="settings-panel" data-section={section}>
@@ -282,67 +281,83 @@ function GeneralSection({
   onChooseClose: (action: GlobalSettings['closeAction']) => void;
 }) {
   return (
-    <section className="settings-sheet">
-      <div className="settings-row">
-        <span className="settings-row-label">Tema</span>
-        <div className="theme-segment" role="radiogroup" aria-label="Tema">
-          <button type="button" role="radio" aria-checked={draft.theme === 'system'} className={draft.theme === 'system' ? 'on' : ''} onClick={() => onChoose('system')}>
-            <MonitorIcon />
-            Sistema
-          </button>
-          <button type="button" role="radio" aria-checked={draft.theme === 'light'} className={draft.theme === 'light' ? 'on' : ''} onClick={() => onChoose('light')}>
-            <SunIcon />
-            Claro
-          </button>
-          <button type="button" role="radio" aria-checked={draft.theme === 'dark'} className={draft.theme === 'dark' ? 'on' : ''} onClick={() => onChoose('dark')}>
-            <MoonIcon />
-            Escuro
-          </button>
+    <div className="about-groups">
+      <section className="about-group">
+        <h2>Aparência</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <span className="settings-row-label">Tema</span>
+            <div className="theme-segment" role="radiogroup" aria-label="Tema">
+              <button type="button" role="radio" aria-checked={draft.theme === 'system'} className={draft.theme === 'system' ? 'on' : ''} onClick={() => onChoose('system')}>
+                <MonitorIcon />
+                Sistema
+              </button>
+              <button type="button" role="radio" aria-checked={draft.theme === 'light'} className={draft.theme === 'light' ? 'on' : ''} onClick={() => onChoose('light')}>
+                <SunIcon />
+                Claro
+              </button>
+              <button type="button" role="radio" aria-checked={draft.theme === 'dark'} className={draft.theme === 'dark' ? 'on' : ''} onClick={() => onChoose('dark')}>
+                <MoonIcon />
+                Escuro
+              </button>
+            </div>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-label">Cor</span>
+            <div className="theme-segment" role="radiogroup" aria-label="Cor">
+              <button type="button" role="radio" aria-checked={draft.color === 'gray'} className={draft.color === 'gray' ? 'on' : ''} onClick={() => onChooseColor('gray')}>
+                Cinza
+              </button>
+              <button type="button" role="radio" aria-checked={draft.color === 'brown'} className={draft.color === 'brown' ? 'on' : ''} onClick={() => onChooseColor('brown')}>
+                Marrom
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div className="settings-row">
-        <span className="settings-row-label">Cor</span>
-        <div className="theme-segment" role="radiogroup" aria-label="Cor">
-          <button type="button" role="radio" aria-checked={draft.color === 'gray'} className={draft.color === 'gray' ? 'on' : ''} onClick={() => onChooseColor('gray')}>
-            Cinza
-          </button>
-          <button type="button" role="radio" aria-checked={draft.color === 'brown'} className={draft.color === 'brown' ? 'on' : ''} onClick={() => onChooseColor('brown')}>
-            Marrom
-          </button>
+      </section>
+      <section className="about-group">
+        <h2>Aplicativo</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <span className="settings-row-label">Ao fechar</span>
+            <div className="theme-segment" role="radiogroup" aria-label="Ao fechar o aplicativo">
+              <button type="button" role="radio" aria-checked={draft.closeAction === 'quit'} className={draft.closeAction === 'quit' ? 'on' : ''} onClick={() => onChooseClose('quit')}>
+                Fechar
+              </button>
+              <button type="button" role="radio" aria-checked={draft.closeAction === 'minimize'} className={draft.closeAction === 'minimize' ? 'on' : ''} onClick={() => onChooseClose('minimize')}>
+                Minimizar
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div className="settings-row">
-        <span className="settings-row-label">Ao fechar o aplicativo</span>
-        <div className="theme-segment" role="radiogroup" aria-label="Ao fechar o aplicativo">
-          <button type="button" role="radio" aria-checked={draft.closeAction === 'quit'} className={draft.closeAction === 'quit' ? 'on' : ''} onClick={() => onChooseClose('quit')}>
-            Fechar
-          </button>
-          <button type="button" role="radio" aria-checked={draft.closeAction === 'minimize'} className={draft.closeAction === 'minimize' ? 'on' : ''} onClick={() => onChooseClose('minimize')}>
-            Minimizar
-          </button>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 
 function ChatSection({ enabled, onChoose }: { enabled: boolean; onChoose: (enabled: boolean) => void }) {
   return (
-    <section className="settings-sheet">
-      <div className="settings-row">
-        <div className="settings-row-copy">
-          <span className="settings-row-label">Enviar notificação quando o agente finalizar ou precisar de atenção</span>
+    <div className="about-groups">
+      <section className="about-group">
+        <h2>Notificações</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <div>
+              <span className="settings-row-label">Agente</span>
+              <p className="about-note">Enviar notificação quando o agente finalizar ou precisar de atenção</p>
+            </div>
+            <div className="theme-segment" role="radiogroup" aria-label="Enviar notificação quando o agente finalizar ou precisar de atenção">
+              <button type="button" role="radio" aria-checked={enabled} className={enabled ? 'on' : ''} onClick={() => onChoose(true)}>
+                Sim
+              </button>
+              <button type="button" role="radio" aria-checked={!enabled} className={enabled ? '' : 'on'} onClick={() => onChoose(false)}>
+                Não
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="theme-segment" role="radiogroup" aria-label="Enviar notificação quando o agente finalizar ou precisar de atenção">
-          <button type="button" role="radio" aria-checked={enabled} className={enabled ? 'on' : ''} onClick={() => onChoose(true)}>
-            Sim
-          </button>
-          <button type="button" role="radio" aria-checked={!enabled} className={enabled ? '' : 'on'} onClick={() => onChoose(false)}>
-            Não
-          </button>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 

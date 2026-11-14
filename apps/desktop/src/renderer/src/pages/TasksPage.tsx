@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AgentDefinition, BoardColumn, NormalizedExternalTask, SaveTaskInput, Task, TaskExecutionKind, TaskSource, WorkflowDefinition } from '@agent-studio/contracts';
+import type { AgentDefinition, BoardColumn, IntegrationConnection, NormalizedExternalTask, ProjectIntegrationBinding, SaveTaskInput, Task, TaskExecutionKind, TaskProviderInfo, TaskSource, WorkflowDefinition } from '@agent-studio/contracts';
 import { call, errorMessage, subscribe } from '../api';
+import { JiraIcon, LinearIcon } from '../icons';
 import { useApp } from '../app-context';
 import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
 import { useAction, useAsync } from '../hooks';
@@ -21,6 +22,7 @@ import {
   InfoBanner,
   Loading,
   MenuSelect,
+  MenuOptionList,
   PageHeader,
   PencilIcon,
   PlusIcon,
@@ -83,28 +85,36 @@ function taskDisplayId(task: Task): string | null {
   return raw.startsWith('#') ? raw : `#${raw}`;
 }
 
+function TaskId({ task, onEdit }: { task: Task; onEdit(): void }) {
+  const number = taskDisplayId(task);
+  const label = sourceLabel(task.source);
+  const href = number && task.source !== 'local' && task.url?.startsWith('https://') ? task.url : null;
+  const id = !number ? (
+    <span className="task-id mono">—</span>
+  ) : href ? (
+    <a className="task-id mono" href={href} target="_blank" rel="noreferrer" title={`Abrir no ${label}`} aria-label={`Abrir ${number} no ${label}`}>
+      {number}
+    </a>
+  ) : task.source === 'local' ? (
+    <button type="button" className="task-id mono" title="Editar" aria-label={`Editar ${number}`} onClick={onEdit}>
+      {number}
+    </button>
+  ) : (
+    <span className="task-id mono">{number}</span>
+  );
+  return (
+    <span className="task-origin" title={label}>
+      <SourceIcon source={task.source} />
+      {id}
+    </span>
+  );
+}
+
 function SourceIcon({ source }: { source: TaskSource }) {
   if (source === 'local') return <HouseIcon />;
   if (source === 'azure_devops') return <AzureDevOpsIcon className="source-azure" />;
   if (source === 'linear') return <LinearIcon />;
   return <JiraIcon />;
-}
-
-function LinearIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M4.3 11.1 11.1 4.3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function JiraIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M8 2.1 13.4 8 8 13.9 2.6 8 8 2.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-    </svg>
-  );
 }
 
 function DetailsIcon() {
@@ -346,7 +356,6 @@ export function TasksPage({
           <div className="task-table">
             <div className="task-table-head">
               <span>Id</span>
-              <span className="task-origin">Origem</span>
               <span>Título</span>
               <span>Tipo de execução</span>
               <span>Status</span>
@@ -356,13 +365,15 @@ export function TasksPage({
             </div>
             {visibleTasks.map((task) => {
               const mark = activity.tasks.get(task.id) ?? null;
-              const origin = sourceLabel(task.source);
               return (
                 <div key={task.id} className="task-row">
-                  <span className="task-id mono">{taskDisplayId(task) ?? '—'}</span>
-                  <span className="task-origin" title={origin} aria-label={origin}>
-                    <SourceIcon source={task.source} />
-                  </span>
+                  <TaskId
+                    task={task}
+                    onEdit={() => {
+                      setEditing(task);
+                      setCreating(false);
+                    }}
+                  />
                   <div className="task-main">
                     <span className="task-title ellipsis">{task.title}</span>
                     {task.description ? <div className="task-desc">{task.description}</div> : null}
@@ -384,7 +395,6 @@ export function TasksPage({
                       className="task-icon"
                       aria-label={`Editar ${task.title}`}
                       title="Editar"
-                      disabled={task.source !== 'local'}
                       onClick={() => {
                         setEditing(task);
                         setCreating(false);
@@ -608,16 +618,34 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
   );
 }
 
+function integrationConfigured(
+  connection: IntegrationConnection,
+  binding: ProjectIntegrationBinding | null,
+  provider: TaskProviderInfo | undefined,
+  columns: readonly { id: string }[],
+): binding is ProjectIntegrationBinding & { externalProjectId: string } {
+  if (!provider || !connection.hasSecret) return false;
+  if (provider.configFields.some((field) => field.required && !connection.config[field.key]?.trim())) return false;
+  if (!binding?.externalProjectId || !binding.importColumnId || !columns.some((column) => column.id === binding.importColumnId)) return false;
+  if (connection.provider === 'azure_devops') return Boolean(binding.teamId);
+  return connection.provider === 'linear';
+}
+
 export function AddTaskMenu({ projectId, onAdd, onImported }: { projectId: string; onAdd(): void; onImported(): void }) {
-  const connections = useAsync(() => call('integrations.list', {}), []);
-  const binding = useAsync(() => call('integrations.binding', { projectId }), [projectId]);
+  const connections = useAsync(() => call('integrations.projectList', { projectId }), [projectId]);
+  const bindings = useAsync(() => call('integrations.binding', { projectId }), [projectId]);
+  const providers = useAsync(() => call('integrations.providers', {}), []);
+  const columns = useAsync(() => call('columns.list', { projectId }), [projectId]);
   const [open, setOpen] = useState(false);
-  const [azureId, setAzureId] = useState<string | null>(null);
+  const [importing, setImporting] = useState<IntegrationConnection | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const azure = (connections.data ?? []).filter((connection) => connection.provider === 'azure_devops');
-  const bound = binding.data && azure.some((connection) => connection.id === binding.data?.connectionId) ? binding.data : null;
-  const connection = bound?.externalProjectId && bound.teamId ? azure.find((item) => item.id === bound.connectionId) : undefined;
-  const integrationsReady = !connections.loading && !binding.loading;
+  const items = (connections.data ?? [])
+    .filter((connection) => connection.provider === 'azure_devops' || connection.provider === 'linear')
+    .sort((a, b) => sourceLabel(a.provider).localeCompare(sourceLabel(b.provider), 'pt') || a.name.localeCompare(b.name, 'pt'));
+  const bindingOf = (id: string) => bindings.data?.find((item) => item.connectionId === id) ?? null;
+  const providerOf = (id: IntegrationConnection['provider']) => providers.data?.find((item) => item.id === id);
+  const configured = (connection: IntegrationConnection) => integrationConfigured(connection, bindingOf(connection.id), providerOf(connection.provider), columns.data ?? []);
+  const integrationsReady = !connections.loading && !bindings.loading && !providers.loading && !columns.loading;
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent) => {
@@ -641,57 +669,64 @@ export function AddTaskMenu({ projectId, onAdd, onImported }: { projectId: strin
         Adicionar
       </CapsuleButton>
       {open ? (
-        <ul className="workspace-corner-menu" role="menu" aria-label="Adicionar">
-          <li className="workspace-corner-label" role="presentation">
-            Local
-          </li>
-          <li>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
+        <ul className="workspace-corner-menu menu-select-menu" role="menu" aria-label="Adicionar">
+          <MenuOptionList
+            optionRole="menuitem"
+            options={[
+              { id: 'local', label: 'Tarefa', group: 'Local', icon: <HouseIcon /> },
+              ...items.map((connection) => {
+                const ready = configured(connection);
+                return {
+                  id: connection.id,
+                  label: sourceLabel(connection.provider),
+                  description: connection.name,
+                  group: 'Integrações',
+                  icon: connection.provider === 'azure_devops' ? <AzureDevOpsIcon /> : <LinearIcon />,
+                  disabled: !ready,
+                  title: ready ? undefined : 'Configure esta integração no projeto',
+                };
+              }),
+            ]}
+            onPick={(id) => {
+              setOpen(false);
+              if (id === 'local') {
                 onAdd();
-              }}
-            >
-              <HouseIcon />
-              <span>Tarefa</span>
-            </button>
-          </li>
-          <li className="workspace-corner-label" role="presentation">
-            Integrações
-          </li>
-          {connection && bound?.externalProjectId && bound.teamId ? (
-            <li>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  setAzureId(connection.id);
-                }}
-              >
-                <AzureDevOpsIcon />
-                <span className="task-add-copy">
-                  <span>Azure DevOps</span>
-                  <span className="task-add-desc">{connection.name}</span>
-                </span>
-              </button>
-            </li>
-          ) : integrationsReady ? (
-            <li className="task-add-desc task-add-empty" role="presentation">
-              Nenhuma integração nesse projeto
-            </li>
+                return;
+              }
+              const connection = items.find((item) => item.id === id);
+              if (connection && configured(connection)) setImporting(connection);
+            }}
+          />
+          {items.length === 0 && integrationsReady ? (
+            <>
+              <li className="workspace-corner-label" role="presentation">
+                Integrações
+              </li>
+              <li className="task-add-desc task-add-empty" role="presentation">
+                Nenhuma integração nesse projeto
+              </li>
+            </>
           ) : null}
         </ul>
       ) : null}
-      {azureId && connection && bound?.externalProjectId && bound.teamId ? (
+      {importing && configured(importing) && importing.provider === 'azure_devops' && bindingOf(importing.id)?.teamId ? (
         <AzureImportDialog
           projectId={projectId}
-          connectionId={connection.id}
-          externalProjectId={bound.externalProjectId}
-          teamId={bound.teamId}
-          onClose={() => setAzureId(null)}
+          connectionId={importing.id}
+          connectionName={importing.name}
+          externalProjectId={bindingOf(importing.id)!.externalProjectId!}
+          teamId={bindingOf(importing.id)!.teamId!}
+          onClose={() => setImporting(null)}
+          onImported={onImported}
+        />
+      ) : null}
+      {importing && configured(importing) && importing.provider === 'linear' ? (
+        <LinearImportDialog
+          projectId={projectId}
+          connectionId={importing.id}
+          connectionName={importing.name}
+          externalProjectId={bindingOf(importing.id)!.externalProjectId!}
+          onClose={() => setImporting(null)}
           onImported={onImported}
         />
       ) : null}
@@ -699,9 +734,222 @@ export function AddTaskMenu({ projectId, onAdd, onImported }: { projectId: strin
   );
 }
 
+function LinearImportDialog({
+  projectId,
+  connectionId,
+  connectionName,
+  externalProjectId,
+  onClose,
+  onImported,
+}: {
+  projectId: string;
+  connectionId: string;
+  connectionName: string;
+  externalProjectId: string;
+  onClose(): void;
+  onImported(): void;
+}) {
+  const action = useAction();
+  const [views, setViews] = useState<{ id: string; name: string }[]>([]);
+  const [viewsLoading, setViewsLoading] = useState(false);
+  const [viewId, setViewId] = useState('');
+  const [items, setItems] = useState<NormalizedExternalTask[]>([]);
+  const [itemsLoading, setItemsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [assignee, setAssignee] = useState('');
+  const [status, setStatus] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [detail, setDetail] = useState<NormalizedExternalTask | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const itemsFor = useRef('');
+  const viewsLoaded = useRef(false);
+  const loadViews = () => {
+    if (viewsLoaded.current || viewsLoading) return;
+    viewsLoaded.current = true;
+    setViewsLoading(true);
+    void call('integrations.views', { connectionId, externalProjectId })
+      .then((next) => setViews(next))
+      .catch((err: unknown) => {
+        viewsLoaded.current = false;
+        setLoadError(errorMessage(err));
+      })
+      .finally(() => setViewsLoading(false));
+  };
+  const loadItems = (nextViewId: string) => {
+    itemsFor.current = nextViewId;
+    setViewId(nextViewId);
+    setSelected([]);
+    setAssignee('');
+    setStatus([]);
+    setDetail(null);
+    setItemsLoading(true);
+    setLoadError(null);
+    void call('integrations.workItems', { connectionId, externalProjectId, viewId: nextViewId || undefined, limit: 100 })
+      .then((next) => {
+        if (itemsFor.current !== nextViewId) return;
+        setItems(next);
+      })
+      .catch((err: unknown) => {
+        if (itemsFor.current !== nextViewId) return;
+        setItems([]);
+        setLoadError(errorMessage(err));
+      })
+      .finally(() => {
+        if (itemsFor.current === nextViewId) setItemsLoading(false);
+      });
+  };
+  useEffect(() => {
+    loadItems('');
+  }, [connectionId, externalProjectId]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (detail) {
+        setDetail(null);
+        return;
+      }
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [detail, onClose]);
+  const people = [...new Set(items.map((item) => item.assignee?.trim()).filter((name): name is string => Boolean(name)))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const statuses = [...new Set(items.map((item) => item.state?.trim()).filter((state): state is string => Boolean(state)))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const visible = items.filter((item) => matchesStatus(item, status) && matchesAssignee(item, assignee) && matchesTitle(item, query));
+  const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  const importSelected = () =>
+    action.run(async () => {
+      const result = await call('integrations.importSelected', { projectId, connectionId, externalIds: selected });
+      onImported();
+      if (result.errors.length === 0) {
+        onClose();
+        return;
+      }
+      setNotice(`Importadas ${result.imported}, atualizadas ${result.updated}. ${result.errors.slice(0, 3).join(' ')}`);
+    });
+  return (
+    <>
+    <div className="confirm-backdrop" onMouseDown={onClose}>
+      <div className="form-dialog import-dialog azure-import" role="dialog" aria-modal="true" aria-labelledby="linear-import-title" aria-busy={viewsLoading || itemsLoading} onMouseDown={(event) => event.stopPropagation()}>
+        <div className="form-dialog-head">
+          <div className="form-dialog-title">
+            <h2 id="linear-import-title">{sourceLabel('linear')}</h2>
+            <p>{connectionName}</p>
+          </div>
+          <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </div>
+        <div className="form-dialog-body stack">
+          <div className="import-filters">
+            <Field label="View">
+              <MenuSelect
+                searchable
+                label="View"
+                value={viewId}
+                loading={viewsLoading}
+                options={views.map((view) => ({ id: view.id, label: view.name }))}
+                onOpen={loadViews}
+                onChange={(next) => loadItems(next)}
+              />
+            </Field>
+            <Field label="Título">
+              <input value={query} aria-label="Título" onChange={(event) => setQuery(event.target.value)} />
+            </Field>
+            <Field label="Usuário">
+              <MenuSelect
+                searchable
+                label="Usuário"
+                value={assignee}
+                disabled={itemsLoading}
+                loading={itemsLoading}
+                options={people.map((name) => ({ id: name, label: name }))}
+                onChange={setAssignee}
+              />
+            </Field>
+            <Field label="Status">
+              <MenuSelect
+                multiple
+                label="Status"
+                placeholder="Todos"
+                value={status}
+                disabled={itemsLoading}
+                options={statuses.map((state) => ({ id: state, label: state }))}
+                onChange={setStatus}
+              />
+            </Field>
+          </div>
+          <div className="import-work-items">
+            <table className="table import-table">
+              <thead>
+                <tr>
+                  <th className="col-tools" />
+                  <th className="col-id">ID</th>
+                  <th>Título</th>
+                  <th className="col-user">Usuário</th>
+                  <th className="col-status">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {itemsLoading ? (
+                  <tr>
+                    <td className="muted import-loading" colSpan={5}>
+                      Carregando tarefas…
+                    </td>
+                  </tr>
+                ) : visible.length === 0 ? (
+                  <tr>
+                    <td className="muted table-empty" colSpan={5}>
+                      Nenhuma tarefa encontrada
+                    </td>
+                  </tr>
+                ) : (
+                  visible.map((item) => (
+                    <tr key={item.externalId}>
+                      <td className="col-tools">
+                        <input type="checkbox" aria-label={`Selecionar ${item.title}`} checked={selected.includes(item.externalId)} onChange={() => toggle(item.externalId)} />
+                      </td>
+                      <td className="col-id">
+                        <ImportWorkItemId item={item} label={item.key ?? item.externalId} place="Linear" />
+                      </td>
+                      <td>
+                        <button type="button" className="import-title" onClick={() => setDetail(item)}>
+                          {item.title}
+                        </button>
+                      </td>
+                      <td className="col-user">{item.assignee ?? ''}</td>
+                      <td>{item.state}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          {notice ? <InfoBanner>{notice}</InfoBanner> : null}
+          <ErrorBanner message={loadError ?? action.error} onClose={action.clear} />
+        </div>
+        <div className="form-dialog-actions">
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancelar
+          </Button>
+          {!itemsLoading ? (
+            <Button variant="primary" disabled={action.busy || selected.length === 0} onClick={() => void importSelected()}>
+              Importar
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+    {detail ? <ImportDetailDialog item={detail} place="Linear" idLabel={detail.key ?? detail.externalId} onClose={() => setDetail(null)} /> : null}
+    </>
+  );
+}
+
 function AzureImportDialog({
   projectId,
   connectionId,
+  connectionName,
   externalProjectId,
   teamId,
   onClose,
@@ -709,6 +957,7 @@ function AzureImportDialog({
 }: {
   projectId: string;
   connectionId: string;
+  connectionName: string;
   externalProjectId: string;
   teamId: string;
   onClose(): void;
@@ -729,23 +978,21 @@ function AzureImportDialog({
   const [detail, setDetail] = useState<NormalizedExternalTask | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const itemsFor = useRef('');
-  useEffect(() => {
-    let active = true;
+  const sprintsLoaded = useRef(false);
+  const loadSprints = () => {
+    if (sprintsLoaded.current) return;
+    sprintsLoaded.current = true;
     setSprintsLoading(true);
-    setLoadError(null);
     void call('integrations.sprints', { connectionId, externalProjectId, teamId })
-      .then((next) => {
-        if (active) setSprints(next);
-      })
+      .then((next) => setSprints(next))
       .catch((err: unknown) => {
-        if (active) setLoadError(errorMessage(err));
+        sprintsLoaded.current = false;
+        setLoadError(errorMessage(err));
       })
-      .finally(() => {
-        if (active) setSprintsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+      .finally(() => setSprintsLoading(false));
+  };
+  useEffect(() => {
+    loadSprints();
   }, [connectionId, externalProjectId, teamId]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -796,7 +1043,7 @@ function AzureImportDialog({
   );
   const importSelected = () =>
     action.run(async () => {
-      const result = await call('integrations.importSelected', { projectId, externalIds: selected });
+      const result = await call('integrations.importSelected', { projectId, connectionId, externalIds: selected });
       onImported();
       if (result.errors.length === 0) {
         onClose();
@@ -816,71 +1063,65 @@ function AzureImportDialog({
           data-testid="azure-import-dialog"
           onMouseDown={(event) => event.stopPropagation()}>
           <div className="form-dialog-head">
-            <h2 id="azure-import-title">Azure DevOps</h2>
+            <div className="form-dialog-title">
+              <h2 id="azure-import-title">{sourceLabel('azure_devops')}</h2>
+              <p>{connectionName}</p>
+            </div>
             <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
               <CloseIcon />
             </button>
           </div>
           <div className="form-dialog-body stack">
-            {sprintsLoading ? (
-              <p className="muted" role="status">
-                Carregando sprints…
-              </p>
-            ) : (
-              <Field label="Sprint">
+            <Field label="Sprint">
+              <MenuSelect
+                searchable
+                label="Sprint"
+                value={iterationId}
+                loading={sprintsLoading}
+                options={sprints.map((sprint) => ({ id: sprint.id, label: sprint.name }))}
+                onOpen={loadSprints}
+                onChange={(next) => {
+                  if (!next) {
+                    itemsFor.current = '';
+                    setIterationId('');
+                    setItems([]);
+                    setItemsLoading(false);
+                    setExpanded([]);
+                    setAssignee('');
+                    setStatus([]);
+                    return;
+                  }
+                  void loadItems(next);
+                }}
+              />
+            </Field>
+            <div className="import-filters">
+              <Field label="Título">
+                <input value={query} aria-label="Título" onChange={(event) => setQuery(event.target.value)} />
+              </Field>
+              <Field label="Usuário">
                 <MenuSelect
                   searchable
-                  label="Sprint"
-                  value={iterationId}
-                  options={sprints.map((sprint) => ({ id: sprint.id, label: sprint.name }))}
-                  onChange={(next) => {
-                    if (!next) {
-                      itemsFor.current = '';
-                      setIterationId('');
-                      setItems([]);
-                      setItemsLoading(false);
-                      setExpanded([]);
-                      setAssignee('');
-                      setStatus([]);
-                      return;
-                    }
-                    void loadItems(next);
-                  }}
+                  label="Usuário"
+                  value={assignee}
+                  disabled={!iterationId || itemsLoading}
+                  loading={itemsLoading}
+                  options={people.map((name) => ({ id: name, label: name }))}
+                  onChange={setAssignee}
                 />
               </Field>
-            )}
-            {!sprintsLoading ? (
-              <fieldset className="group-panel">
-                <legend>Filtros</legend>
-                <div className="import-filters">
-                  <Field label="Título">
-                    <input value={query} aria-label="Título" onChange={(event) => setQuery(event.target.value)} />
-                  </Field>
-                  <Field label="Usuário">
-                    <MenuSelect
-                      searchable
-                      label="Usuário"
-                      value={assignee}
-                      disabled={!iterationId || itemsLoading}
-                      loading={itemsLoading}
-                      options={people.map((name) => ({ id: name, label: name }))}
-                      onChange={setAssignee}
-                    />
-                  </Field>
-                  <Field label="Status">
-                    <MenuSelect
-                      multiple
-                      label="Status"
-                      placeholder="Todos"
-                      value={status}
-                      disabled={!iterationId || itemsLoading}
-                      options={statuses.map((state) => ({ id: state, label: state }))}
-                      onChange={setStatus}
-                    />
-                  </Field>
-                </div>
-              </fieldset>
-            ) : null}
+              <Field label="Status">
+                <MenuSelect
+                  multiple
+                  label="Status"
+                  placeholder="Todos"
+                  value={status}
+                  disabled={!iterationId || itemsLoading}
+                  options={statuses.map((state) => ({ id: state, label: state }))}
+                  onChange={setStatus}
+                />
+              </Field>
+            </div>
             {iterationId ? (
               <div className="import-work-items">
                 <table className="table import-table">
@@ -953,35 +1194,40 @@ function AzureImportDialog({
           </div>
         </div>
       </div>
-      {detail ? (
-        <div className="confirm-backdrop" onMouseDown={() => setDetail(null)}>
-          <div className="form-dialog import-detail" role="dialog" aria-modal="true" aria-labelledby="import-detail-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="form-dialog-head">
-              <div className="import-detail-title">
-                <div className="import-detail-heading">
-                  <h2 id="import-detail-title">{detail.title}</h2>
-                  {detail.url?.startsWith('https://') ? (
-                    <a className="import-detail-link" href={detail.url} target="_blank" rel="noreferrer" title="Abrir no Azure DevOps" aria-label="Abrir no Azure DevOps">
-                      <ExternalLinkIcon />
-                    </a>
-                  ) : null}
-                </div>
-                <p>#{detail.externalId}</p>
-              </div>
-              <button type="button" className="confirm-close" aria-label="Fechar" onClick={() => setDetail(null)}>
-                <CloseIcon />
-              </button>
-            </div>
-            <div className="form-dialog-body">
-              <p className="import-detail-text">{detail.description.trim()}</p>
-            </div>
-            <div className="form-dialog-actions">
-              <Button onClick={() => setDetail(null)}>Fechar</Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {detail ? <ImportDetailDialog item={detail} place="Azure DevOps" idLabel={`#${detail.externalId}`} onClose={() => setDetail(null)} /> : null}
     </>
+  );
+}
+
+function ImportDetailDialog({ item, place, idLabel, onClose }: { item: NormalizedExternalTask; place: string; idLabel: string; onClose(): void }) {
+  const href = item.url?.startsWith('https://') ? item.url : null;
+  return (
+    <div className="confirm-backdrop" onMouseDown={onClose}>
+      <div className="form-dialog import-detail" role="dialog" aria-modal="true" aria-labelledby="import-detail-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="form-dialog-head">
+          <div className="import-detail-title">
+            <div className="import-detail-heading">
+              <h2 id="import-detail-title">{item.title}</h2>
+              {href ? (
+                <a className="import-detail-link" href={href} target="_blank" rel="noreferrer" title={`Abrir no ${place}`} aria-label={`Abrir no ${place}`}>
+                  <ExternalLinkIcon />
+                </a>
+              ) : null}
+            </div>
+            <p>{idLabel}</p>
+          </div>
+          <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </div>
+        <div className="form-dialog-body">
+          <p className="import-detail-text">{item.description.trim()}</p>
+        </div>
+        <div className="form-dialog-actions">
+          <Button onClick={onClose}>Fechar</Button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1062,12 +1308,12 @@ function ImportStoryRows({
   );
 }
 
-function ImportWorkItemId({ item }: { item: NormalizedExternalTask }) {
+function ImportWorkItemId({ item, label = item.externalId, place = 'Azure DevOps' }: { item: NormalizedExternalTask; label?: string; place?: string }) {
   const href = item.url?.startsWith('https://') ? item.url : null;
-  if (!href) return item.externalId;
+  if (!href) return label;
   return (
-    <a className="import-id" href={href} target="_blank" rel="noreferrer" title="Abrir no Azure DevOps" aria-label={`Abrir ${item.externalId} no Azure DevOps`}>
-      {item.externalId}
+    <a className="import-id" href={href} target="_blank" rel="noreferrer" title={`Abrir no ${place}`} aria-label={`Abrir ${label} no ${place}`}>
+      {label}
     </a>
   );
 }

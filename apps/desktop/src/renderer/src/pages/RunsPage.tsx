@@ -4,7 +4,7 @@ import { call, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { Badge, Button, CapsuleButton, Empty, ErrorBanner, EyeIcon, Field, InfoBanner, Loading, MenuSelect, PageHeader, StatusBadge, TableEmpty, Tabs, TrashIcon, confirmAction, formatDate, formatDuration, formatRelative, statusLabel } from '../ui';
-import { processCommandLine } from '../components/task-session';
+import { processCommandLine } from '../components/TaskSessionData';
 import { ChangesReview } from './ProjectsPage';
 
 export function RunsPage({ embedded = false }: { embedded?: boolean } = {}) {

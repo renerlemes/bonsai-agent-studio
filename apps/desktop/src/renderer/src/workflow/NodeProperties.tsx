@@ -1,6 +1,6 @@
 import type { AgentDefinition, ConditionOperator } from '@agent-studio/contracts';
 import { Field, InfoBanner, MenuSelect } from '../ui';
-import { NODE_META, type StudioNode } from './graph';
+import { NODE_META, type StudioNode } from './Graph';
 
 const OPERATORS: { id: ConditionOperator; label: string }[] = [
   { id: 'eq', label: 'igual a' },

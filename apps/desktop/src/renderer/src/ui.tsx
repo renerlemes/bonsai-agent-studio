@@ -1,7 +1,10 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { NodeStatus, RunStatus } from '@agent-studio/contracts';
 import type { TaskActivity } from './running-tasks';
+import { ApprovalIcon, ChevronIcon, CloseIcon, ErrorIcon, EyeClosedIcon, EyeOpenIcon, ImportIcon, PlusIcon, RunningIcon, SuccessIcon } from './icons';
+
+export { AzureDevOpsIcon, ChevronIcon, CloseIcon, ExportIcon, EyeIcon, HouseIcon, ImportIcon, PencilIcon, PlusIcon, TrashIcon } from './icons';
 
 const EMPTY_OPTION = '';
 const LOADING_OPTION = 'Carregando…';
@@ -17,6 +20,7 @@ export type MenuSelectOption = {
   disabled?: boolean;
   icon?: ReactNode;
   separatorBefore?: boolean;
+  title?: string;
 };
 
 type MenuSelectBase = {
@@ -46,6 +50,56 @@ type MenuSelectMany = MenuSelectBase & {
   onChange(ids: string[]): void;
 };
 
+export function MenuOptionList({
+  options,
+  optionRole = 'option',
+  selected,
+  onPick,
+  onItemMouseDown,
+}: {
+  options: readonly MenuSelectOption[];
+  optionRole?: 'option' | 'menuitem';
+  selected?(id: string): boolean;
+  onPick(id: string): void;
+  onItemMouseDown?(event: MouseEvent<HTMLButtonElement>): void;
+}) {
+  return options.map((option, index) => (
+    <Fragment key={option.id}>
+      {option.separatorBefore ? <li className="menu-select-sep" role="separator" /> : null}
+      {option.group && options.findIndex((item) => item.group === option.group) === index ? (
+        <li className="workspace-corner-label" role="presentation">
+          {option.group}
+        </li>
+      ) : null}
+      <li>
+        <button
+          type="button"
+          role={optionRole}
+          className={option.group ? 'is-grouped' : undefined}
+          aria-selected={optionRole === 'option' ? Boolean(selected?.(option.id)) : undefined}
+          disabled={option.disabled}
+          title={option.title}
+          onMouseDown={onItemMouseDown}
+          onClick={() => {
+            if (option.disabled) return;
+            onPick(option.id);
+          }}
+        >
+          {option.icon ? <span className="menu-select-mark">{option.icon}</span> : null}
+          {option.description ? (
+            <span className="menu-select-copy">
+              <span>{option.label}</span>
+              <span className="menu-select-desc">{option.description}</span>
+            </span>
+          ) : (
+            <span>{option.label}</span>
+          )}
+        </button>
+      </li>
+    </Fragment>
+  ));
+}
+
 /** Lista no visual do menu de configurações. Busca, vários valores e ícone ficam nas telas que já usam isso. */
 export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
   const { label, options, disabled = false, loading = false, className, testId, searchable = false, clearable = true, onOpen } = props;
@@ -58,6 +112,8 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
   const [box, setBox] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const openedWhileLoading = useRef(false);
   const ignoreOpen = useRef(false);
   const singleValue = multiple ? '' : props.value;
   const manyValue = multiple ? props.value : [];
@@ -70,9 +126,24 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
     setQuery(selected?.label ?? '');
   }, [editing, searchable, selected?.label]);
 
+  useEffect(() => {
+    if (!searchable || multiple) return;
+    if (loading) {
+      openedWhileLoading.current = open;
+      return;
+    }
+    if (!openedWhileLoading.current) return;
+    openedWhileLoading.current = false;
+    if (!open) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !rootRef.current?.contains(active)) return;
+    inputRef.current?.focus();
+  }, [loading, open, searchable, multiple]);
+
   const place = () => {
-    const rect = rootRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    const anchor = rootRef.current?.querySelector<HTMLElement>('input, .menu-select-button, .status-multi-control') ?? rootRef.current;
+    const rect = anchor?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
     const gap = 4;
     const margin = 8;
     const spaceBelow = window.innerHeight - rect.bottom - gap - margin;
@@ -137,6 +208,7 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
     setQuery(options.find((option) => option.id === id)?.label ?? '');
     setEditing(false);
     setOpen(false);
+    inputRef.current?.blur();
   };
   const toggleMany = (id: string) => {
     if (!props.multiple) return;
@@ -193,7 +265,7 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
             role="listbox"
             aria-label={label}
             aria-multiselectable={multiple || undefined}
-            style={{ top: box.top, left: box.left, width: Math.max(box.width, options.some((option) => option.description) ? 280 : 180), maxHeight: box.maxHeight }}
+            style={{ top: box.top, left: box.left, width: box.width, minWidth: box.width, maxWidth: box.width, maxHeight: box.maxHeight }}
             onMouseDown={(event) => event.stopPropagation()}
           >
             {visible.length === 0 ? (
@@ -203,42 +275,17 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
                 </button>
               </li>
             ) : (
-              visible.map((option, index) => (
-                <Fragment key={option.id}>
-                  {option.separatorBefore ? <li className="menu-select-sep" role="separator" /> : null}
-                  {option.group && visible.findIndex((item) => item.group === option.group) === index ? (
-                    <li className="workspace-corner-label" role="presentation">
-                      {option.group}
-                    </li>
-                  ) : null}
-                  <li>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={multiple ? manyValue.includes(option.id) : option.id === singleValue}
-                    disabled={option.disabled}
-                    onMouseDown={(event) => {
-                      if (searchable) event.preventDefault();
-                    }}
-                    onClick={() => {
-                      if (option.disabled) return;
-                      if (multiple) toggleMany(option.id);
-                      else chooseOne(option.id);
-                    }}
-                  >
-                    {option.icon ? <span className="menu-select-mark">{option.icon}</span> : null}
-                    {option.description ? (
-                      <span className="menu-select-copy">
-                        <span>{option.label}</span>
-                        <span className="menu-select-desc">{option.description}</span>
-                      </span>
-                    ) : (
-                      <span>{option.label}</span>
-                    )}
-                  </button>
-                  </li>
-                </Fragment>
-              ))
+              <MenuOptionList
+                options={visible}
+                selected={(id) => (multiple ? manyValue.includes(id) : id === singleValue)}
+                onItemMouseDown={(event) => {
+                  if (searchable) event.preventDefault();
+                }}
+                onPick={(id) => {
+                  if (multiple) toggleMany(id);
+                  else chooseOne(id);
+                }}
+              />
             )}
           </ul>,
           document.body,
@@ -249,6 +296,7 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
     return (
       <div className={`menu-select menu-select-search${className ? ` ${className}` : ''}`} ref={rootRef}>
         <input
+          ref={inputRef}
           role="combobox"
           aria-label={label}
           aria-expanded={open}
@@ -310,6 +358,11 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
           </button>
         ) : null}
         {loadingMark}
+        {loading || (!blocked && (singleValue || query.trim())) ? null : (
+          <span className="menu-select-chevron" aria-hidden="true">
+            <ChevronIcon />
+          </span>
+        )}
         {menu}
       </div>
     );
@@ -407,93 +460,6 @@ export function CapsuleButton({
   );
 }
 
-export function PlusIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M8 3.25v9.5M3.25 8h9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-export function HouseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.4 7.1 8 2.6l5.6 4.5V13a.8.8 0 0 1-.8.8H3.2a.8.8 0 0 1-.8-.8V7.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M6.4 13.8V9.2h3.2v4.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function AzureDevOpsIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M0 8.88 2.25 5.91l8.4-3.42V.02l7.37 5.4-15.06 2.92v8.23L0 15.71V8.88zm24-4.45v14.65l-5.75 4.9-9.3-3.06v3.06l-5.98-7.42 15.06-1.8V5.39L24 4.43z" />
-    </svg>
-  );
-}
-
-/** Entrada de um arquivo no app. O mesmo desenho em todo Importar. */
-export function ImportIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M8 9.4V2.6M5.2 5.2 8 2.4l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.2v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/** Saída de um arquivo do app. O mesmo desenho em todo Exportar. */
-export function ExportIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M8 2.4v7.1M5.1 6.7 8 9.6l2.9-2.9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3.2 11.4v1.1a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9v-1.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function PencilIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M9.2 3.3 12.7 6.8 6.1 13.4 2.4 13.6 2.6 9.9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M8.2 4.3 11.7 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
-export function TrashIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function EyeIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M1.4 8S3.8 4.2 8 4.2 14.6 8 14.6 8 12.2 11.8 8 11.8 1.4 8 1.4 8z" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <circle cx="8" cy="8" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
-export function CloseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M5 5 11 11M11 5 5 11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-export function ChevronIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M4.2 6.2 8 10l3.8-3.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export function PageHeader({ title, subtitle, actions, count }: { title: string; subtitle?: ReactNode; actions?: ReactNode; count?: number }) {
   return (
     <header className="page-header">
@@ -525,7 +491,7 @@ export function AddCapsule({
   disabled?: boolean;
   onClick(): void;
   label?: string;
-  importItems?: { id: string; label: string; title?: string; group?: string }[];
+  importItems?: MenuSelectOption[];
   importLabel?: string;
   onImport?(id: string): void;
 }) {
@@ -564,40 +530,22 @@ export function AddCapsule({
             <ImportIcon />
           </CapsuleButton>
           {open ? (
-            <ul className="workspace-corner-menu" role="menu" aria-label={importLabel}>
+            <ul className="workspace-corner-menu menu-select-menu" role="menu" aria-label={importLabel}>
               {importItems.length === 0 ? (
                 <li>
                   <button type="button" disabled>
-                    <span />
+                    <span>{EMPTY_OPTION}</span>
                   </button>
                 </li>
               ) : (
-                importItems.map((item, index) => {
-                  const group = item.group && item.group !== importItems[index - 1]?.group ? item.group : null;
-                  return (
-                    <Fragment key={item.id}>
-                      {group ? (
-                        <li className="workspace-corner-label" role="presentation">
-                          {group}
-                        </li>
-                      ) : null}
-                      <li>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className={item.group ? 'is-grouped' : undefined}
-                          title={item.title}
-                          onClick={() => {
-                            setOpen(false);
-                            onImport?.(item.id);
-                          }}
-                        >
-                          <span>{item.label}</span>
-                        </button>
-                      </li>
-                    </Fragment>
-                  );
-                })
+                <MenuOptionList
+                  options={importItems}
+                  optionRole="menuitem"
+                  onPick={(id) => {
+                    setOpen(false);
+                    onImport?.(id);
+                  }}
+                />
               )}
             </ul>
           ) : null}
@@ -607,6 +555,18 @@ export function AddCapsule({
         <PlusIcon />
       </CapsuleButton>
     </>
+  );
+}
+
+export function PasswordInput({ disabled, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="password-field">
+      <input {...props} type={visible ? 'text' : 'password'} disabled={disabled} spellCheck={props.spellCheck ?? false} />
+      <button type="button" className="password-toggle" aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'} aria-pressed={visible} disabled={disabled} onClick={() => setVisible((current) => !current)}>
+        {visible ? <EyeOpenIcon /> : <EyeClosedIcon />}
+      </button>
+    </div>
   );
 }
 
@@ -684,43 +644,6 @@ export function TaskActivityMark({ activity, className }: { activity: TaskActivi
     <span className={`activity-mark is-${activity}${className ? ` ${className}` : ''}`} title={label} aria-label={label}>
       {activity === 'running' ? <RunningIcon /> : activity === 'approval' ? <ApprovalIcon /> : activity === 'error' ? <ErrorIcon /> : <SuccessIcon />}
     </span>
-  );
-}
-
-function RunningIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.7" opacity="0.28" />
-      <path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function ApprovalIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M8 1.8 14.6 13.4H1.4L8 1.8z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-      <path d="M8 6.1v3.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      <circle cx="8" cy="11.2" r="0.7" fill="currentColor" />
-    </svg>
-  );
-}
-
-function ErrorIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M8 4.7v3.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <circle cx="8" cy="11.2" r="0.75" fill="currentColor" />
-    </svg>
-  );
-}
-
-function SuccessIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.1 8.3 6.4 11.5 12.9 4.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 
@@ -947,17 +870,46 @@ export function downloadJson(filename: string, data: unknown): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Abre um seletor de arquivo e devolve o texto do arquivo escolhido. */
+/** Abre um seletor de arquivo e devolve o texto do arquivo escolhido. Cancelar devolve null. */
 export function pickTextFile(accept = '.json,application/json'): Promise<string | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) return resolve(null);
-      file.text().then(resolve, () => resolve(null));
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    let settled = false;
+    let blurred = false;
+    const finish = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      input.remove();
+      resolve(value);
     };
+    const onBlur = () => {
+      blurred = true;
+    };
+    const onFocus = () => {
+      if (!blurred) return;
+      window.setTimeout(() => {
+        if (!input.files?.length) finish(null);
+      }, 400);
+    };
+    input.addEventListener('cancel', () => finish(null));
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (!file) return finish(null);
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      input.remove();
+      void file.text().then(resolve, () => resolve(null));
+    });
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
     input.click();
   });
 }

@@ -3,7 +3,7 @@ import { MCP_OAUTH_REDIRECT_URI, SaveMcpInputSchema, type McpAuth, type McpServe
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
-import { Button, Empty, ErrorBanner, ExportIcon, Field, ImportIcon, Loading, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile, projectNames } from '../ui';
+import { Button, Empty, ErrorBanner, ExportIcon, Field, ImportIcon, Loading, PageHeader, PasswordInput, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile, projectNames } from '../ui';
 
 const INVALID_MCP_JSON = 'O JSON não é válido.';
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -199,14 +199,15 @@ export function McpPage({ globalOnly = false, embedded = false }: { globalOnly?:
   const scope = (): Pick<SaveMcpInput, 'scope' | 'projectId'> =>
     globalOnly ? { scope: 'global', projectId: null } : { scope: 'project', projectId: currentProject?.id ?? null };
 
-  const importFile = () =>
-    action.run(async () => {
-      const text = await pickTextFile('.json,application/json');
-      if (!text) return;
+  const importFile = async () => {
+    const text = await pickTextFile('.json,application/json');
+    if (!text) return;
+    await action.run(async () => {
       const found = serversInFile(text);
       for (const server of found) await call('mcps.save', { ...server, id: undefined, ...scope() });
       servers.reload();
     });
+  };
 
   const projectsUsing = (server: McpServer): string[] => {
     const ids = new Set<string>();
@@ -506,7 +507,7 @@ function McpEditor({
               </div>
               {form.auth === 'bearer' ? (
                 <Field label="Token" required hint="Enviado como Authorization: Bearer. O valor é cifrado pelo sistema operacional e substitui um cabeçalho Authorization">
-                  <input type="password" autoComplete="off" value={form.bearerToken} onChange={(e) => setForm({ ...form, bearerToken: e.target.value })} maxLength={16000} spellCheck={false} />
+                  <PasswordInput autoComplete="off" value={form.bearerToken} onChange={(e) => setForm({ ...form, bearerToken: e.target.value })} maxLength={16000} />
                 </Field>
               ) : null}
               {form.auth === 'oauth' ? (

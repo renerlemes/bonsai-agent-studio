@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { UsageAmount, formatAxisMoney, formatTokens } from './usage-format';
+import { UsageAmount, formatAxisMoney, formatTokens } from './UsageFormat';
 
 export type UsageModelShare = { id: string; label: string; usd: number; tokens: number };
 

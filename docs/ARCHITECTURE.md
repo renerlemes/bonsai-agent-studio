@@ -42,6 +42,8 @@ O banco é SQLite pelo `node:sqlite` do Node 24, já incluso no Electron 45. Nã
 
 Segredos só entram no banco cifrados, pelo cofre do sistema (`safeStorage` no Electron). O CLI não tem esse cofre.
 
+Uma integração importada para um projeto vira uma cópia dessa conexão, com o próprio segredo cifrado. Editar a cópia não altera a integração global.
+
 A conversa de uma tarefa de chat fica nesse banco: as mensagens, o assistente, o modelo e o id da sessão da CLI. Workflow e agente não recebem conversa. O mesmo assistente retoma a sessão da CLI; trocar de assistente continua a partir do histórico gravado.
 
 ## Segurança

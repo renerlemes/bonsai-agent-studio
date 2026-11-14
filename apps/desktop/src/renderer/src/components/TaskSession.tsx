@@ -17,7 +17,7 @@ import {
   summarizeUsage,
   taskVisibleId,
   terminalLines,
-} from './task-session';
+} from './TaskSessionData';
 
 const ADAPTER_LABEL: Record<string, string> = {
   'codex-cli': 'Codex',

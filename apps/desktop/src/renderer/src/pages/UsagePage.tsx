@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { call } from '../api';
 import { assistantConfigured } from '../assistant-models';
-import { UsageAmount, formatTokens } from '../components/usage-format';
+import { UsageAmount, formatTokens } from '../components/UsageFormat';
 import { UsageByModel } from '../components/UsageByModel';
 import { UsageBySource } from '../components/UsageBySource';
 import { UsageHours } from '../components/UsageHours';

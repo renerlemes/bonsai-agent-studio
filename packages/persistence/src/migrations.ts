@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { forkExistingProjectLinks } from './repositories/integrations';
 
 export interface Migration {
   version: number;
@@ -697,6 +698,54 @@ CREATE TABLE usage_events (
 );
 
 CREATE INDEX idx_usage_events_adapter_time ON usage_events(adapter_id, occurred_at);
+`,
+  },
+  {
+    version: 35,
+    name: 'project_integration_name',
+    sql: `
+ALTER TABLE project_integration_links ADD COLUMN name TEXT;
+UPDATE project_integration_links
+SET name = (SELECT name FROM integration_connections WHERE integration_connections.id = project_integration_links.connection_id)
+WHERE name IS NULL;
+`,
+  },
+  {
+    version: 36,
+    name: 'integration_connection_project',
+    sql: `ALTER TABLE integration_connections ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE CASCADE;`,
+  },
+  {
+    version: 37,
+    name: 'fork_project_integrations',
+    sql: '',
+    apply: (db) => {
+      forkExistingProjectLinks(db);
+    },
+  },
+  {
+    version: 38,
+    name: 'integration_binding_per_connection',
+    foreignKeys: false,
+    sql: `
+CREATE TABLE project_integration_bindings_next (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  connection_id TEXT NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+  external_project_id TEXT,
+  external_project_name TEXT,
+  team_id TEXT,
+  team_name TEXT,
+  iteration_id TEXT,
+  column_states_json TEXT NOT NULL DEFAULT '{}',
+  import_column_id TEXT,
+  push_state INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (project_id, connection_id)
+);
+INSERT INTO project_integration_bindings_next (project_id, connection_id, external_project_id, external_project_name, team_id, team_name, iteration_id, column_states_json, import_column_id, push_state)
+SELECT project_id, connection_id, external_project_id, external_project_name, team_id, team_name, iteration_id, column_states_json, import_column_id, push_state
+FROM project_integration_bindings;
+DROP TABLE project_integration_bindings;
+ALTER TABLE project_integration_bindings_next RENAME TO project_integration_bindings;
 `,
   },
 ];

@@ -20,7 +20,7 @@ import { call } from '../api';
 import { layoutCenter, mergeColumnDrafts, rememberEdges, shiftColumn, shiftNeighbor, slide } from '../column-order';
 import { useAction } from '../hooks';
 import { Button, ErrorBanner, Field, MenuSelect, PencilIcon, TrashIcon, confirmAction } from '../ui';
-import { COLUMN_ICON_LABEL, ColumnGlyph, GripIcon } from './column-icons';
+import { COLUMN_ICON_LABEL, ColumnGlyph, GripIcon } from './ColumnIcons';
 
 const AUTOMATION_STATUS_LABEL: Record<ColumnAutomationStatus, string> = {
   success: 'Sucesso',
@@ -589,7 +589,7 @@ function ColumnOverview({
           <span className="cm-ov-group cm-ov-split" role="columnheader">
             Status
           </span>
-          <span className="cm-ov-group cm-ov-split" role="columnheader">
+          <span className="cm-ov-group cm-ov-split cm-ov-auto" role="columnheader">
             Automações
           </span>
         </div>
@@ -984,14 +984,14 @@ function MoveColumnDialog({
                 <p>O que inicia a automação.</p>
               </div>
             </header>
-            <div className="cm-trigger-bar" role="radiogroup" aria-label="Trigger">
+            <div className="theme-segment" role="radiogroup" aria-label="Trigger">
               {AUTOMATION_TRIGGERS.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   role="radio"
                   aria-checked={trigger === item.id}
-                  className={trigger === item.id ? 'selected' : ''}
+                  className={trigger === item.id ? 'on' : ''}
                   data-testid={`automation-trigger-${item.id}`}
                   onClick={() => setTrigger(item.id)}>
                   {item.label}

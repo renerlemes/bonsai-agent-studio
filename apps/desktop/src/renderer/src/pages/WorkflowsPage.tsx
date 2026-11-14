@@ -4,7 +4,7 @@ import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { AddCapsule, ErrorBanner, ExportIcon, Loading, PageHeader, PencilIcon, TableEmpty, TrashIcon, confirmAction, downloadJson, exportFileName, formatDate, formatRelative } from '../ui';
-import { starterGraph } from '../workflow/graph';
+import { starterGraph } from '../workflow/Graph';
 import { WorkflowEditor } from '../workflow/WorkflowEditor';
 
 const NEW_ID = '__new__';

@@ -1,3 +1,3 @@
 # TODO
 
--
+- Nas configurações do aplicativo, na tela de assistentes, a parte de autenticar não pode ser em forma de botão. Depois de instalado um assistente, deve ter abaixo uma tabela com as contas desse assistente. Assim é possível utilizar mais de uma conta. A tabela deve ter as colunas Nome e os ícones de Autenticado, Editar e Excluir. O autenticado deve seguir o esquema de verde/vermelho e quando clicar verificar se está autenticado. Na aplicativo aonde possível o select de Assistente, deve usar o esquema de grupos, onde o grupo é o Assistente e abaixo do grupo as contas que ele possível. As contas não autenticadas devem ficar desabilitadas. Quando eu selecionar uma opção e fechar o select, deve mostrar ASSISTENTE - NOME_DA_CONTA

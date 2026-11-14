@@ -1,4 +1,4 @@
-import { formatAxisMoney } from './usage-format';
+import { formatAxisMoney } from './UsageFormat';
 
 export type UsageProjectShare = { id: string; name: string; usd: number; tokens: number };
 

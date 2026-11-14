@@ -31,6 +31,12 @@ function parseSkillFile(text: string, fileFallbackName: string): Omit<SaveSkillI
   };
 }
 
+const SKILLS_CHANGED = 'agent-studio:skills-changed';
+
+export function notifySkillsChanged(): void {
+  window.dispatchEvent(new Event(SKILLS_CHANGED));
+}
+
 function exportSkill(skill: SkillDefinition) {
   const { id: _id, projectId: _p, createdAt: _c, updatedAt: _u, ...data } = skill;
   downloadJson(exportFileName('Skill', skill.name), { kind: 'agent-studio/skill', schemaVersion: 1, skill: data });
@@ -47,10 +53,16 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
   const scope = (): Pick<SaveSkillInput, 'scope' | 'projectId'> =>
     globalOnly ? { scope: 'global', projectId: null } : { scope: 'project', projectId: currentProject?.id ?? null };
 
-  const importFile = () =>
-    action.run(async () => {
-      const text = await pickTextFile('.md,.markdown,.txt,.json');
-      if (!text) return;
+  useEffect(() => {
+    const reload = () => skills.reload();
+    window.addEventListener(SKILLS_CHANGED, reload);
+    return () => window.removeEventListener(SKILLS_CHANGED, reload);
+  }, [skills.reload]);
+
+  const importFile = async () => {
+    const text = await pickTextFile('.md,.markdown,.txt,.json');
+    if (!text) return;
+    await action.run(async () => {
       let input: SaveSkillInput;
       const trimmed = text.trimStart();
       if (trimmed.startsWith('{')) {
@@ -61,6 +73,7 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
       await call('skills.save', input);
       skills.reload();
     });
+  };
 
   const projectsUsing = async (skill: SkillDefinition): Promise<string[]> => {
     const ids = new Set<string>();

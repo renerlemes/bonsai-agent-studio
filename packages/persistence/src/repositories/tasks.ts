@@ -160,7 +160,7 @@ export class TasksRepository {
     });
   }
 
-  /** Salva tarefas locais. Tarefas importadas só podem ter projeto/workflow/estado local alterados. */
+  /** Grava a cópia local. A origem externa (provedor, chave e URL) permanece. */
   save(input: SaveTaskInput): Task {
     const data = SaveTaskInputSchema.parse(input);
     const now = nowIso();
@@ -175,24 +175,6 @@ export class TasksRepository {
     const agentId = input.agentId === undefined && current ? current.agentId : data.agentId;
     const adapterId = input.adapterId === undefined && current ? current.adapterId : (data.adapterId ?? '');
     const model = input.model === undefined && current ? current.model : (data.model ?? '');
-    if (current && current.source !== 'local') {
-      this.sql.run(
-        'UPDATE tasks SET status = ?, column_id = ?, project_id = ?, workflow_id = ?, execution_kind = ?, agent_id = ?, updated_at = ? WHERE id = ?',
-        placement.status,
-        placement.columnId,
-        projectId,
-        workflowId,
-        executionKind,
-        agentId,
-        now,
-        current.id,
-      );
-      this.settle(current.id, placement.columnId, data.boardIndex, columnChanged);
-      this.clearStatusOnEntry(projectId, placement.columnId, current.id, columnChanged);
-      const saved = this.get(current.id);
-      this.emitColumnChange(current.columnId, saved);
-      return saved;
-    }
     if (current) {
       this.sql.run(
         `UPDATE tasks SET title = ?, description = ?, status = ?, column_id = ?, labels_json = ?, acceptance_criteria = ?, project_id = ?, workflow_id = ?, execution_kind = ?, agent_id = ?, adapter_id = ?, model = ?, updated_at = ? WHERE id = ?`,
@@ -251,7 +233,7 @@ export class TasksRepository {
   /** Grava o assistente e o modelo escolhidos no chat, sem mexer no restante da tarefa. */
   setChatModel(id: string, adapterId: string, model: string): Task {
     const current = this.get(id);
-    if (current.source !== 'local' || current.executionKind === 'workflow' || current.executionKind === 'agent') {
+    if (current.executionKind === 'workflow' || current.executionKind === 'agent') {
       throw new Error('Só uma tarefa de chat guarda o modelo.');
     }
     this.sql.run('UPDATE tasks SET adapter_id = ?, model = ?, updated_at = ? WHERE id = ?', adapterId, model, nowIso(), id);
@@ -356,6 +338,10 @@ export class TasksRepository {
   /** Id do work item na plataforma, a partir da linha local de external_tasks. */
   externalWorkItemId(externalTaskRowId: string): string | null {
     return strOrNull(this.sql.get('SELECT external_id FROM external_tasks WHERE id = ?', externalTaskRowId)?.external_id);
+  }
+
+  externalConnectionId(externalTaskRowId: string): string | null {
+    return strOrNull(this.sql.get('SELECT connection_id FROM external_tasks WHERE id = ?', externalTaskRowId)?.connection_id);
   }
 
   setExternalState(id: string, state: string): void {

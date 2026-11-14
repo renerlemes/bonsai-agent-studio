@@ -15,6 +15,7 @@ import { SettingsPage, applyTheme } from './pages/SettingsPage';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { greetingDate, greetingForHour } from './dashboard-greeting';
 import { clearChat } from './chat-store';
+import { FolderIcon } from './icons';
 
 const NAV: { id: PageId; label: string; description: string }[] = [
   { id: 'board', label: 'Tarefas', description: 'Board e lista das tarefas deste projeto' },
@@ -284,7 +285,10 @@ export function App() {
       <ConfirmDialogHost />
       {introOpen ? (
         <WelcomeScreen
-          onClose={finishIntro}
+          onClose={() => {
+            finishIntro();
+            openDashboard();
+          }}
           onSkip={() => {
             finishIntro();
             setCurrentId(null);
@@ -311,7 +315,18 @@ export function App() {
                   {projectTitle}
                 </span>
                 <span className="topbar-path" title={current.path}>
-                  {current.path}
+                  <button
+                    type="button"
+                    className="topbar-path-open"
+                    aria-label="Abrir pasta"
+                    title="Abrir pasta"
+                    onClick={() => {
+                      void call('projects.openFolder', { id: current.id }).catch((err) => setError(errorMessage(err)));
+                    }}
+                  >
+                    <FolderIcon />
+                  </button>
+                  <span className="topbar-path-text">{current.path}</span>
                 </span>
               </div>
             ) : (

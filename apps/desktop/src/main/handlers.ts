@@ -346,21 +346,25 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     'integrations.list': () => db.integrations.list(),
     'integrations.save': (input) => sync.save(input),
     'integrations.delete': ({ id }) => ({ deleted: sync.delete(id) }),
-    'integrations.link': ({ projectId, connectionId }) => {
-      db.integrations.link(projectId, connectionId);
-      return { linked: true as const };
+    'integrations.link': ({ projectId, connectionId }) => ({ connection: db.integrations.link(projectId, connectionId) }),
+    'integrations.renameProject': ({ projectId, connectionId, name }) => db.integrations.renameForProject(projectId, connectionId, name),
+    'integrations.unlink': ({ projectId, connectionId }) => {
+      const result = db.integrations.unlink(projectId, connectionId);
+      if (result.secretRef) db.secrets.delete(result.secretRef);
+      return { removed: result.removed };
     },
-    'integrations.unlink': ({ projectId, connectionId }) => ({ removed: db.integrations.unlink(projectId, connectionId) }),
     'integrations.projectList': ({ projectId }) => db.integrations.listForProject(projectId),
-    'integrations.test': ({ id }) => sync.test(id),
+    'integrations.test': ({ id, token }) => sync.test(id, token),
+    'integrations.testCancel': ({ id, token }) => ({ cancelled: sync.cancelTest(id, token) }),
     'integrations.projects': ({ id }) => sync.projects(id),
     'integrations.import': (input) => sync.importTasks(input),
-    'integrations.binding': ({ projectId }) => sync.binding(projectId),
+    'integrations.binding': ({ projectId }) => sync.bindings(projectId),
     'integrations.bindingSave': (input) => sync.saveBinding(input),
     'integrations.workItems': (input) => sync.workItems(input),
     'integrations.states': ({ connectionId, externalProjectId }) => sync.states(connectionId, externalProjectId),
     'integrations.teams': ({ connectionId, externalProjectId }) => sync.teams(connectionId, externalProjectId),
     'integrations.sprints': ({ connectionId, externalProjectId, teamId }) => sync.sprints(connectionId, externalProjectId, teamId),
+    'integrations.views': ({ connectionId, externalProjectId }) => sync.views(connectionId, externalProjectId),
     'integrations.importSelected': (input) => sync.importSelected(input),
 
     'templates.list': () => listTemplates(),

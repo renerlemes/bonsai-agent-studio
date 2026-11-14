@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SaveConnectionInputSchema, type BoardColumn, type IntegrationConnection, type ProjectIntegrationBinding, type TaskProviderInfo } from '@agent-studio/contracts';
-import { call } from '../api';
+import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
+import { AzureDevOpsIcon, LinearIcon } from '../icons';
 import {
   Badge,
   Button,
@@ -12,6 +13,7 @@ import {
   InfoBanner,
   Loading,
   MenuSelect,
+  PasswordInput,
   PageHeader,
   PencilIcon,
   TableEmpty,
@@ -28,26 +30,23 @@ const INTEGRATION_CATEGORIES = [{ id: 'tasks', label: 'Tarefas', typeLabel: 'Tar
 type ConnectionDraft = { provider: TaskProviderInfo; connection: IntegrationConnection | null };
 
 function integrationImportItems(globals: IntegrationConnection[], saved: IntegrationConnection[], providers: TaskProviderInfo[]) {
-  const available = globals.filter((connection) => !saved.some((item) => item.id === connection.id));
-  const known = new Set<string>(INTEGRATION_CATEGORIES.flatMap((category) => [...category.providers]));
-  const grouped = INTEGRATION_CATEGORIES.flatMap((category) =>
-    available
-      .filter((connection) => (category.providers as readonly string[]).includes(connection.provider))
-      .map((connection) => ({
-        id: connection.id,
-        label: connection.name,
-        title: providers.find((item) => item.id === connection.provider)?.displayName,
-        group: category.label,
-      })),
-  );
-  const rest = available
-    .filter((connection) => !known.has(connection.provider))
+  const typeOf = (providerId: string) => providers.find((item) => item.id === providerId)?.displayName ?? providerId;
+  const iconOf = (providerId: string) => {
+    if (providerId === 'azure_devops') return <AzureDevOpsIcon />;
+    if (providerId === 'linear') return <LinearIcon />;
+    return undefined;
+  };
+  const typeGroup = (providerId: string) => INTEGRATION_CATEGORIES.find((category) => (category.providers as readonly string[]).includes(providerId))?.label ?? 'Integração';
+  return globals
+    .filter((connection) => (connection.provider === 'azure_devops' || connection.provider === 'linear') && !saved.some((item) => item.id === connection.id))
+    .sort((a, b) => typeGroup(a.provider).localeCompare(typeGroup(b.provider), 'pt') || typeOf(a.provider).localeCompare(typeOf(b.provider), 'pt') || a.name.localeCompare(b.name, 'pt'))
     .map((connection) => ({
       id: connection.id,
-      label: connection.name,
-      title: providers.find((item) => item.id === connection.provider)?.displayName,
+      label: typeOf(connection.provider),
+      description: connection.name,
+      group: typeGroup(connection.provider),
+      icon: iconOf(connection.provider),
     }));
-  return [...grouped, ...rest];
 }
 
 function groupedConnections(connections: IntegrationConnection[]) {
@@ -55,6 +54,12 @@ function groupedConnections(connections: IntegrationConnection[]) {
     ...category,
     items: connections.filter((connection) => (category.providers as readonly string[]).includes(connection.provider)),
   })).filter((category) => category.items.length > 0);
+}
+
+function bindingConfigured(providerId: string, binding: ProjectIntegrationBinding | null, columns: { id: string }[]): boolean {
+  if (!binding?.externalProjectId || !columns.some((column) => column.id === binding.importColumnId)) return false;
+  if (providerId === 'azure_devops') return Boolean(binding.teamId);
+  return providerId === 'linear';
 }
 
 function integrationKind(provider: TaskProviderInfo): string {
@@ -83,7 +88,11 @@ function withSavedOption(options: { id: string; label: string }[], id: string, n
 
 function choicesFor(categoryId: string | null, providers: TaskProviderInfo[]) {
   if (categoryId !== 'tasks') return [];
-  return providers.filter((provider) => provider.id === 'azure_devops');
+  const offered = ['azure_devops', 'linear'] as const;
+  return offered.flatMap((id) => {
+    const provider = providers.find((item) => item.id === id);
+    return provider ? [provider] : [];
+  });
 }
 
 function useIntegrationSetup(onSaved: (created?: IntegrationConnection) => void) {
@@ -145,20 +154,18 @@ export function AppIntegrationsSection() {
   const info = useAsync(() => call('app.info', {}), []);
   const action = useAction();
   const saved = connections.data ?? [];
-  const [testingId, setTestingId] = useState<string | null>(null);
-  const setup = useIntegrationSetup((created) => {
+  const setup = useIntegrationSetup(() => {
     connections.reload();
-    if (created) setTestingId(created.id);
   });
   const groups = groupedConnections(saved);
-  const importFile = () =>
-    action.run(async () => {
-      const text = await pickTextFile();
-      if (!text) return;
+  const importFile = async () => {
+    const text = await pickTextFile();
+    if (!text) return;
+    await action.run(async () => {
       const created = await call('integrations.save', parseIntegrationFile(text));
-      setTestingId(created.id);
-      connections.reload();
+      if (created) connections.reload();
     });
+  };
 
   return (
     <div className="settings-embed stack">
@@ -191,8 +198,6 @@ export function AppIntegrationsSection() {
               })}
               onEdit={(provider, connection) => setup.edit(provider, connection)}
               onChanged={connections.reload}
-              testingId={testingId}
-              onTestDone={() => setTestingId(null)}
             />
           ))
         : null}
@@ -208,14 +213,8 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
   const columns = useAsync(() => call('columns.list', { projectId }), [projectId]);
   const info = useAsync(() => call('app.info', {}), []);
   const saved = connections.data ?? [];
-  const [testingId, setTestingId] = useState<string | null>(null);
-  const setup = useIntegrationSetup((created) => {
-    if (!created) {
-      connections.reload();
-      return;
-    }
-    void call('integrations.link', { projectId, connectionId: created.id }).finally(() => connections.reload());
-    setTestingId(created.id);
+  const setup = useIntegrationSetup(() => {
+    connections.reload();
   });
   const [editingId, setEditingId] = useState<string | null>(null);
   const waiting =
@@ -238,9 +237,9 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
             importItems={integrationImportItems(globals.data ?? [], saved, providers.data ?? [])}
             importLabel="Importar Integração global"
             onImport={(id) => {
-              void call('integrations.link', { projectId, connectionId: id }).finally(() => {
+              void call('integrations.link', { projectId, connectionId: id }).then((result) => {
                 connections.reload();
-                setEditingId(id);
+                setEditingId(result.connection.id);
               });
             }}
           />
@@ -248,7 +247,7 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
       />
       {info.data && !info.data.secureStorageAvailable ? <InfoBanner tone="warn">Armazenamento seguro do sistema indisponível: não é possível salvar credenciais.</InfoBanner> : null}
       <ErrorBanner message={providers.error ?? connections.error ?? binding.error ?? columns.error} />
-      <IntegrationDialogs providers={providers.data} providersLoading={providers.loading} setup={setup} />
+      <IntegrationDialogs providers={providers.data} providersLoading={providers.loading} setup={setup} projectId={projectId} />
       {waiting ? <Loading /> : null}
       {!waiting && connections.data && saved.length === 0 ? <TableEmpty>Nenhuma integração neste projeto</TableEmpty> : null}
       {!waiting && columns.data
@@ -256,34 +255,41 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
             <div key={group.id}>
               <IntegrationTable
                 label={group.label}
-                rows={group.items.flatMap((connection) => {
-                  const provider = providers.data?.find((item) => item.id === connection.provider);
-                  return provider ? [{ connection, provider }] : [];
-                })}
-                onEdit={(_provider, connection) => setEditingId(connection.id)}
+                rows={group.items
+                  .flatMap((connection) => {
+                    const provider = providers.data?.find((item) => item.id === connection.provider);
+                    const bound = binding.data?.find((item) => item.connectionId === connection.id) ?? null;
+                    return provider ? [{ connection, provider, configured: bindingConfigured(provider.id, bound, columns.data ?? []) }] : [];
+                  })
+                  .sort((a, b) => {
+                    const type = a.provider.displayName.localeCompare(b.provider.displayName, 'pt', { sensitivity: 'base' });
+                    if (type !== 0) return type;
+                    return a.connection.name.localeCompare(b.connection.name, 'pt', { sensitivity: 'base' });
+                  })}
+                onEdit={(provider, connection) => setup.edit(provider, connection)}
+                onConfigure={(_provider, connection) => setEditingId(connection.id)}
                 onChanged={() => {
                   connections.reload();
                   binding.reload();
                 }}
                 projectId={projectId}
-                testingId={testingId}
-                onTestDone={() => setTestingId(null)}
               />
               {group.items.map((connection) => {
                 const provider = providers.data?.find((item) => item.id === connection.provider);
                 if (!provider || editingId !== connection.id) return null;
-                const bound = binding.data?.connectionId === connection.id;
+                const bound = binding.data?.find((item) => item.connectionId === connection.id) ?? null;
                 return (
                   <ProjectSettingsDialog
                     key={connection.id}
                     connection={connection}
                     provider={provider}
                     projectId={projectId}
-                    initial={bound ? (binding.data ?? null) : null}
+                    initial={bound}
                     columns={columns.data ?? []}
                     blocked={Boolean(binding.error)}
                     onClose={() => setEditingId(null)}
                     onSaved={() => {
+                      connections.reload();
                       binding.reload();
                       setEditingId(null);
                     }}
@@ -294,6 +300,36 @@ export function ProjectIntegrationsSection({ projectId }: { projectId: string })
           ))
         : null}
     </div>
+  );
+}
+
+const SAVED_SECRET_MASK = '••••••••••••';
+
+function configReady(provider: TaskProviderInfo, config: Record<string, string>): boolean {
+  return !provider.configFields.some((field) => field.required && !config[field.key]?.trim());
+}
+
+async function persistProjectConfig(projectId: string, connection: IntegrationConnection, config: Record<string, string>): Promise<void> {
+  if (JSON.stringify(config) === JSON.stringify(connection.config)) return;
+  await call('integrations.save', {
+    id: connection.id,
+    provider: connection.provider,
+    name: connection.name,
+    config,
+    projectId,
+  });
+}
+
+function ProjectConfigFields({ provider, config, setConfig }: { provider: TaskProviderInfo; config: Record<string, string>; setConfig(value: Record<string, string>): void }) {
+  if (provider.configFields.length === 0) return null;
+  return (
+    <>
+      {provider.configFields.map((field) => (
+        <Field key={field.key} label={field.label} required={field.required}>
+          <input value={config[field.key] ?? ''} placeholder={field.placeholder} onChange={(event) => setConfig({ ...config, [field.key]: event.target.value })} />
+        </Field>
+      ))}
+    </>
   );
 }
 
@@ -316,21 +352,88 @@ function ProjectSettingsDialog({
   onClose(): void;
   onSaved(): void;
 }) {
-  if (provider.id !== 'azure_devops' || blocked) {
+  if (blocked) {
     return (
       <Dialog title={connection.name} description={integrationKind(provider)} testId="project-integration-settings" onClose={onClose} actions={<Button onClick={onClose}>Cancelar</Button>}>
-        <p className="muted small">A configuração neste projeto está disponível para o Azure DevOps.</p>
+        <p className="muted small">Não foi possível carregar a configuração desta integração.</p>
       </Dialog>
     );
   }
-  return <ProjectBindingForm title={connection.name} description={integrationKind(provider)} projectId={projectId} connectionId={connection.id} initial={initial} columns={columns} onClose={onClose} onSaved={onSaved} />;
+  if (provider.id === 'linear') {
+    return <LinearBindingForm title={connection.name} description={integrationKind(provider)} projectId={projectId} connection={connection} initial={initial} columns={columns} onClose={onClose} onSaved={onSaved} />;
+  }
+  if (provider.id !== 'azure_devops') {
+    return (
+      <ProjectNameForm title={connection.name} description={integrationKind(provider)} projectId={projectId} connection={connection} provider={provider} note="A configuração neste projeto está disponível para o Azure DevOps e a Linear." onClose={onClose} onSaved={onSaved} />
+    );
+  }
+  return <ProjectBindingForm title={connection.name} description={integrationKind(provider)} projectId={projectId} connection={connection} initial={initial} columns={columns} onClose={onClose} onSaved={onSaved} />;
 }
 
-function ProjectBindingForm({
+function ProjectNameForm({
   title,
   description,
   projectId,
-  connectionId,
+  connection,
+  provider,
+  note,
+  onClose,
+  onSaved,
+}: {
+  title: string;
+  description: string;
+  projectId: string;
+  connection: IntegrationConnection;
+  provider: TaskProviderInfo;
+  note?: string;
+  onClose(): void;
+  onSaved(): void;
+}) {
+  const action = useAction();
+  const [config, setConfig] = useState<Record<string, string>>({ ...connection.config });
+  const ready = configReady(provider, config);
+  const save = () =>
+    action.run(async () => {
+      await persistProjectConfig(projectId, connection, config);
+      onSaved();
+    });
+  return (
+    <Dialog
+      title={title}
+      description={description}
+      testId="project-integration-settings"
+      onClose={onClose}
+      actions={
+        <>
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancelar
+          </Button>
+          <Button variant="primary" type="submit" form="project-name-fields" disabled={action.busy || !ready}>
+            Salvar
+          </Button>
+        </>
+      }>
+      <form
+        id="project-name-fields"
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (action.busy || !ready) return;
+          void save();
+        }}>
+        <ProjectConfigFields provider={provider} config={config} setConfig={setConfig} />
+        {note ? <p className="muted small">{note}</p> : null}
+        <ErrorBanner message={action.error} onClose={action.clear} />
+      </form>
+    </Dialog>
+  );
+}
+
+function LinearBindingForm({
+  title,
+  description,
+  projectId,
+  connection,
   initial,
   columns,
   onClose,
@@ -339,12 +442,251 @@ function ProjectBindingForm({
   title: string;
   description: string;
   projectId: string;
-  connectionId: string;
+  connection: IntegrationConnection;
   initial: ProjectIntegrationBinding | null;
   columns: BoardColumn[];
   onClose(): void;
   onSaved(): void;
 }) {
+  const connectionId = connection.id;
+  const action = useAction();
+  const [externalProjectId, setExternalProjectId] = useState(initial?.externalProjectId ?? '');
+  const [projectName, setProjectName] = useState(initial?.externalProjectName ?? '');
+  const [importColumnId, setImportColumnId] = useState(initial?.importColumnId ?? '');
+  const [pushState, setPushState] = useState(initial?.pushState ?? false);
+  const [columnStates, setColumnStates] = useState<Record<string, string>>(initial?.columnStates ?? {});
+  const [draftColumnId, setDraftColumnId] = useState('');
+  const [draftAction, setDraftAction] = useState('');
+  const [projects, setProjects] = useState<{ externalId: string; name: string }[] | null>(null);
+  const [projectsLoading, setProjectsLoading] = useState(Boolean(initial?.externalProjectId && !initial.externalProjectName));
+  const [states, setStates] = useState<string[]>([]);
+  const [statesProjectId, setStatesProjectId] = useState('');
+  const [statesLoading, setStatesLoading] = useState(false);
+  const projectsFor = useRef('');
+
+  const loadProjects = () => {
+    projectsFor.current = connectionId;
+    setProjectsLoading(true);
+    return action.run(async () => {
+      try {
+        const list = await call('integrations.projects', { id: connectionId });
+        if (projectsFor.current !== connectionId) return;
+        setProjects(list);
+        setProjectName((current) => list.find((project) => project.externalId === externalProjectId)?.name ?? current);
+      } catch (err) {
+        if (projectsFor.current === connectionId) projectsFor.current = '';
+        throw err;
+      } finally {
+        setProjectsLoading(false);
+      }
+    });
+  };
+
+  const ensureStates = () => {
+    if (!externalProjectId || statesLoading || statesProjectId === externalProjectId) return;
+    const project = externalProjectId;
+    setStatesLoading(true);
+    void loadStatesOnce(connectionId, project)
+      .then(
+        (nextStates) => {
+          setStates(nextStates);
+          setStatesProjectId(project);
+        },
+        () => undefined,
+      )
+      .finally(() => setStatesLoading(false));
+  };
+
+  useEffect(() => {
+    if (externalProjectId && !projectName) void loadProjects();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const columnReady = columns.some((column) => column.id === importColumnId);
+  const ready = Boolean(externalProjectId) && columnReady;
+  const knownStates = statesProjectId === externalProjectId ? states : [];
+  const mappings = [
+    ...columns.filter((column) => (columnStates[column.id] ?? '').trim()).map((column) => ({ id: column.id, column: column.name, action: columnStates[column.id]!.trim() })),
+    ...Object.entries(columnStates)
+      .filter(([id, state]) => state.trim() && !columns.some((column) => column.id === id))
+      .map(([id, state]) => ({ id, column: id, action: state.trim() })),
+  ];
+  const addMapping = () => {
+    if (!draftColumnId || !draftAction.trim()) return;
+    setColumnStates((current) => ({ ...current, [draftColumnId]: draftAction.trim() }));
+    setDraftColumnId('');
+    setDraftAction('');
+  };
+  const removeMapping = (id: string) => {
+    setColumnStates((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  };
+  const save = () =>
+    action.run(async () => {
+      const columnStatesToSave = Object.fromEntries(Object.entries(columnStates).filter(([, state]) => state.trim()));
+      await call('integrations.bindingSave', {
+        projectId,
+        connectionId,
+        externalProjectId: externalProjectId || null,
+        externalProjectName: projectName || null,
+        teamId: null,
+        teamName: null,
+        iterationId: null,
+        columnStates: columnStatesToSave,
+        importColumnId: importColumnId || null,
+        pushState,
+      });
+      onSaved();
+    });
+
+  return (
+    <Dialog
+      title={title}
+      description={description}
+      testId="project-integration-settings"
+      onClose={onClose}
+      actions={
+        <>
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancelar
+          </Button>
+          <Button variant="primary" type="submit" form="linear-integration-fields" disabled={action.busy || !ready}>
+            Salvar
+          </Button>
+        </>
+      }>
+      <form
+        id="linear-integration-fields"
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (action.busy || !ready) return;
+          void save();
+        }}>
+        <Field label="Projeto" required>
+          <MenuSelect
+            searchable
+            label="Projeto"
+            value={externalProjectId}
+            loading={projectsLoading}
+            options={withSavedOption(
+              (projects ?? []).map((project) => ({ id: project.externalId, label: project.name })),
+              externalProjectId,
+              projectName,
+            )}
+            onOpen={() => {
+              if (!projects && projectsFor.current !== connectionId) void loadProjects();
+            }}
+            onChange={(next) => {
+              const picked = projects?.find((project) => project.externalId === next);
+              setExternalProjectId(next);
+              setProjectName(picked?.name ?? '');
+              setStates([]);
+              setStatesProjectId('');
+              setColumnStates({});
+              setDraftColumnId('');
+              setDraftAction('');
+            }}
+          />
+        </Field>
+        <Field label="Coluna inicial" required>
+          <MenuSelect
+            label="Coluna inicial"
+            value={columnReady ? importColumnId : ''}
+            options={columns.map((column) => ({ id: column.id, label: column.name }))}
+            onChange={setImportColumnId}
+          />
+        </Field>
+        <Field label="Atualizar o estado no Linear">
+          <div className="theme-segment" role="radiogroup" aria-label="Atualizar o estado no Linear">
+            <button type="button" role="radio" aria-checked={pushState} className={pushState ? 'on' : ''} onClick={() => setPushState(true)}>
+              Sim
+            </button>
+            <button type="button" role="radio" aria-checked={!pushState} className={pushState ? '' : 'on'} onClick={() => setPushState(false)}>
+              Não
+            </button>
+          </div>
+        </Field>
+        <div className="integration-map-add">
+          <Field label="Coluna">
+            <MenuSelect label="Coluna" value={draftColumnId} placeholder="" options={columns.map((column) => ({ id: column.id, label: column.name }))} onChange={setDraftColumnId} />
+          </Field>
+          <Field label="Ação">
+            <MenuSelect
+              searchable
+              label="Ação"
+              value={draftAction}
+              placeholder=""
+              disabled={!externalProjectId}
+              loading={statesLoading}
+              options={knownStates.map((state) => ({ id: state, label: state }))}
+              onOpen={ensureStates}
+              onChange={setDraftAction}
+            />
+          </Field>
+          <Button type="button" disabled={!draftColumnId || !draftAction.trim()} onClick={addMapping}>
+            Adicionar
+          </Button>
+        </div>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Coluna</th>
+              <th>Ação</th>
+              <th className="col-tools" />
+            </tr>
+          </thead>
+          <tbody>
+            {mappings.length === 0 ? (
+              <tr>
+                <td className="muted table-empty" colSpan={3}>
+                  Nenhum relacionamento
+                </td>
+              </tr>
+            ) : (
+              mappings.map((mapping) => (
+                <tr key={mapping.id}>
+                  <td>{mapping.column}</td>
+                  <td>{mapping.action}</td>
+                  <td>
+                    <button type="button" className="task-icon" aria-label={`Remover ${mapping.column}`} title="Remover" onClick={() => removeMapping(mapping.id)}>
+                      <TrashIcon />
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+        <ErrorBanner message={action.error} onClose={action.clear} />
+      </form>
+    </Dialog>
+  );
+}
+
+function ProjectBindingForm({
+  title,
+  description,
+  projectId,
+  connection,
+  initial,
+  columns,
+  onClose,
+  onSaved,
+}: {
+  title: string;
+  description: string;
+  projectId: string;
+  connection: IntegrationConnection;
+  initial: ProjectIntegrationBinding | null;
+  columns: BoardColumn[];
+  onClose(): void;
+  onSaved(): void;
+}) {
+  const connectionId = connection.id;
   const action = useAction();
   const [externalProjectId, setExternalProjectId] = useState(initial?.externalProjectId ?? '');
   const [projectName, setProjectName] = useState(initial?.externalProjectName ?? '');
@@ -552,8 +894,8 @@ function ProjectBindingForm({
             onChange={setImportColumnId}
           />
         </Field>
-        <Field label="Atualizar o estado no Azure">
-          <div className="theme-segment" role="radiogroup" aria-label="Atualizar o estado no Azure">
+        <Field label="Atualizar o estado no Azure DevOps">
+          <div className="theme-segment" role="radiogroup" aria-label="Atualizar o estado no Azure DevOps">
             <button type="button" role="radio" aria-checked={pushState} className={pushState ? 'on' : ''} onClick={() => setPushState(true)}>
               Sim
             </button>
@@ -600,7 +942,7 @@ function ProjectBindingForm({
           <tbody>
             {mappings.length === 0 ? (
               <tr>
-                <td className="muted" colSpan={3}>
+                <td className="muted table-empty" colSpan={3}>
                   Nenhum relacionamento
                 </td>
               </tr>
@@ -625,7 +967,7 @@ function ProjectBindingForm({
   );
 }
 
-function IntegrationDialogs({ providers, providersLoading, setup }: { providers: TaskProviderInfo[] | undefined; providersLoading: boolean; setup: ReturnType<typeof useIntegrationSetup> }) {
+function IntegrationDialogs({ providers, providersLoading, setup, projectId }: { providers: TaskProviderInfo[] | undefined; providersLoading: boolean; setup: ReturnType<typeof useIntegrationSetup>; projectId?: string }) {
   const [categoryId, setCategoryId] = useState('');
   const [providerId, setProviderId] = useState('');
   useEffect(() => {
@@ -678,16 +1020,13 @@ function IntegrationDialogs({ providers, providersLoading, setup }: { providers:
           {providersLoading ? <Loading /> : null}
         </Dialog>
       ) : null}
-      {setup.draft ? <ConnectionForm key={setup.draft.connection?.id ?? setup.draft.provider.id} provider={setup.draft.provider} connection={setup.draft.connection} onDone={setup.saved} /> : null}
+      {setup.draft ? <ConnectionForm key={setup.draft.connection?.id ?? setup.draft.provider.id} provider={setup.draft.provider} connection={setup.draft.connection} projectId={projectId} onDone={setup.saved} /> : null}
     </>
   );
 }
 
-const SAVED_SECRET_MASK = '••••••••••••';
-const autoTestsStarted = new Set<string>();
-
-function ConnectionForm({ provider, connection, onDone }: { provider: TaskProviderInfo; connection: IntegrationConnection | null; onDone(created?: IntegrationConnection): void }) {
-  const [name, setName] = useState(connection?.name ?? provider.displayName);
+function ConnectionForm({ provider, connection, projectId, onDone }: { provider: TaskProviderInfo; connection: IntegrationConnection | null; projectId?: string; onDone(created?: IntegrationConnection): void }) {
+  const [name, setName] = useState(connection?.name ?? '');
   const [config, setConfig] = useState<Record<string, string>>(connection?.config ?? {});
   const [secret, setSecret] = useState(connection?.hasSecret ? SAVED_SECRET_MASK : '');
   const action = useAction();
@@ -703,6 +1042,7 @@ function ConnectionForm({ provider, connection, onDone }: { provider: TaskProvid
         name,
         config,
         secret: keptSecret ? undefined : secret || undefined,
+        projectId,
       });
       setSecret('');
       onDone(saved);
@@ -743,8 +1083,7 @@ function ConnectionForm({ provider, connection, onDone }: { provider: TaskProvid
           label={provider.secretLabel}
           required={!connection?.hasSecret}
           hint={connection?.hasSecret ? 'Já existe uma credencial salva. Preencha apenas para substituí-la' : 'Será cifrada pelo sistema operacional'}>
-          <input
-            type="password"
+          <PasswordInput
             autoComplete="off"
             value={secret}
             onFocus={() => {
@@ -798,17 +1137,15 @@ function IntegrationTable({
   label,
   rows,
   onEdit,
+  onConfigure,
   onChanged,
-  testingId,
-  onTestDone,
   projectId,
 }: {
   label: string;
-  rows: { connection: IntegrationConnection; provider: TaskProviderInfo }[];
+  rows: { connection: IntegrationConnection; provider: TaskProviderInfo; configured?: boolean }[];
   onEdit(provider: TaskProviderInfo, connection: IntegrationConnection): void;
+  onConfigure?(provider: TaskProviderInfo, connection: IntegrationConnection): void;
   onChanged(): void;
-  testingId: string | null;
-  onTestDone(): void;
   projectId?: string;
 }) {
   if (rows.length === 0) return null;
@@ -829,9 +1166,9 @@ function IntegrationTable({
           <IntegrationRow
             key={row.connection.id}
             {...row}
-            autoTest={testingId === row.connection.id}
-            onAutoTestDone={onTestDone}
             onEdit={() => onEdit(row.provider, row.connection)}
+            onConfigure={onConfigure ? () => onConfigure(row.provider, row.connection) : undefined}
+            configured={row.configured}
             onChanged={onChanged}
             projectId={projectId}
           />
@@ -844,41 +1181,57 @@ function IntegrationTable({
 function IntegrationRow({
   connection,
   provider,
-  autoTest,
-  onAutoTestDone,
   onEdit,
+  onConfigure,
+  configured,
   onChanged,
   projectId,
 }: {
   connection: IntegrationConnection;
   provider: TaskProviderInfo;
-  autoTest: boolean;
-  onAutoTestDone(): void;
   onEdit(): void;
+  onConfigure?(): void;
+  configured?: boolean;
   onChanged(): void;
   projectId?: string;
 }) {
   const { projects } = useApp();
-  const testAction = useAction();
   const removeAction = useAction();
-  const connected = connection.status === 'connected';
-  const authenticated = connection.hasSecret;
-  const testing = testAction.busy || autoTest;
+  const [testing, setTesting] = useState(true);
+  const [testError, setTestError] = useState<string | null>(null);
+  const attempt = useRef(0);
   const failed = !testing && connection.status === 'error';
-  const failureTip = `Ocorreu um erro na validação: ${connection.lastTestMessage?.trim() || 'não foi possível validar a conexão'}`;
-  const test = () =>
-    testAction.run(async () => {
-      await call('integrations.test', { id: connection.id });
-      onChanged();
-    });
+  const ok = !testing && connection.status === 'connected';
+  const failureTip = connection.lastTestMessage?.trim() || 'Não foi possível validar a conexão';
+  const tokenRef = useRef<string | null>(null);
+  const test = () => {
+    const token = crypto.randomUUID();
+    const current = ++attempt.current;
+    tokenRef.current = token;
+    setTesting(true);
+    setTestError(null);
+    void call('integrations.test', { id: connection.id, token })
+      .then((result) => {
+        if (attempt.current !== current || result.details.cancelled === true) return;
+        onChanged();
+      })
+      .catch((err: unknown) => {
+        if (attempt.current !== current) return;
+        setTestError(errorMessage(err));
+      })
+      .finally(() => {
+        if (attempt.current === current) setTesting(false);
+      });
+  };
   useEffect(() => {
-    if (projectId || !autoTest || autoTestsStarted.has(connection.id)) return;
-    autoTestsStarted.add(connection.id);
-    void test().finally(() => {
-      autoTestsStarted.delete(connection.id);
-      onAutoTestDone();
-    });
-  }, [autoTest, connection.id, onAutoTestDone, projectId]);
+    test();
+    return () => {
+      const token = tokenRef.current;
+      if (token) void call('integrations.testCancel', { id: connection.id, token });
+    };
+    // A verificação começa com a linha e para quando a tela sai. Não recomeça a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connection.id]);
   const remove = () => {
     void (async () => {
       let used: string[] = [];
@@ -897,7 +1250,7 @@ function IntegrationRow({
       }
       const ok = await confirmAction(
         projectId
-          ? `A conexão “${connection.name}” será removida deste projeto. Ela continua nas configurações do aplicativo.`
+          ? `A conexão “${connection.name}” será removida deste projeto.`
           : used.length > 0
             ? `A conexão “${connection.name}” será excluída das configurações do aplicativo e também dos projetos onde ela é utilizada:`
             : `A conexão “${connection.name}” será removida das configurações do aplicativo. A credencial cifrada também será apagada. Tarefas já importadas permanecem.`,
@@ -918,30 +1271,27 @@ function IntegrationRow({
         <span className="ellipsis">{connection.name}</span>
         {projectId ? null : <span className="ellipsis">{formatDate(connection.lastTestedAt)}</span>}
         <div className="task-actions">
-          {projectId ? null : (
-            <>
-              <button
-                type="button"
-                className={`task-icon${testing ? ' is-testing' : ''}${failed ? ' warn' : ''}`}
-                title={testing ? 'Testando conexão' : failed ? failureTip : 'Testar conexão'}
-                aria-label={testing ? `Testando conexão ${connection.name}` : failed ? failureTip : `Testar conexão ${connection.name}`}
-                disabled={testing}
-                onClick={() => void test()}
-              >
-                {testing ? <TestSpinner /> : failed ? <ValidationWarnIcon /> : <TestIcon />}
-              </button>
-              <span className={`task-icon integration-state ${connected ? 'on' : 'off'}`} title={connected ? 'Conectado' : 'Desconectado'} aria-label={connected ? 'Conectado' : 'Desconectado'}>
-                <StatusIcon connected={connected} />
-              </span>
-              <span
-                className={`task-icon integration-state ${authenticated ? 'on' : 'off'}`}
-                title={authenticated ? 'Autenticado' : 'Não autenticado'}
-                aria-label={authenticated ? 'Autenticado' : 'Não autenticado'}
-              >
-                <AuthIcon />
-              </span>
-            </>
-          )}
+          <button
+            type="button"
+            className={`task-icon${testing ? ' is-testing' : ''}${ok ? ' is-ok' : ''}${failed ? ' is-error' : ''}`}
+            title={testing ? 'Testando conexão' : failed ? failureTip : 'Testar conexão'}
+            aria-label={testing ? `Testando conexão ${connection.name}` : failed ? failureTip : `Testar conexão ${connection.name}`}
+            disabled={testing}
+            onClick={() => void test()}
+          >
+            {testing ? <TestSpinner /> : <TestIcon />}
+          </button>
+          {onConfigure ? (
+            <button
+              type="button"
+              className={`task-icon${configured ? ' is-ok' : ' is-error'}`}
+              title={configured ? 'Configurada' : 'Não configurada'}
+              aria-label={configured ? `Configurações de ${connection.name}, configurada` : `Configurações de ${connection.name}, não configurada`}
+              onClick={onConfigure}
+            >
+              <ConfigureIcon />
+            </button>
+          ) : null}
           <button type="button" className="task-icon" title="Editar" aria-label={`Editar ${connection.name}`} onClick={onEdit}>
             <PencilIcon />
           </button>
@@ -950,9 +1300,9 @@ function IntegrationRow({
           </button>
         </div>
       </div>
-      {testAction.error || removeAction.error ? (
+      {testError || removeAction.error ? (
         <div className="integration-row-error">
-          <ErrorBanner message={testAction.error ?? removeAction.error} onClose={testAction.error ? testAction.clear : removeAction.clear} />
+          <ErrorBanner message={testError ?? removeAction.error} onClose={testError ? () => setTestError(null) : removeAction.clear} />
         </div>
       ) : null}
     </>
@@ -968,12 +1318,18 @@ function TestSpinner() {
   );
 }
 
-function ValidationWarnIcon() {
+function ConfigureIcon() {
   return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M8 1.8 14.6 13.4H1.4L8 1.8z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-      <path d="M8 6.1v3.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      <circle cx="8" cy="11.2" r="0.7" fill="currentColor" />
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+      />
+      <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
     </svg>
   );
 }
@@ -988,25 +1344,3 @@ function TestIcon() {
   );
 }
 
-function StatusIcon({ connected }: { connected: boolean }) {
-  return connected ? (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M5.4 8.1 7.1 9.8 10.7 6.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  ) : (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M5.6 5.6 10.4 10.4M10.4 5.6 5.6 10.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function AuthIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="5.5" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M3.6 12.8c.8-2.2 2.4-3.3 4.4-3.3s3.6 1.1 4.4 3.3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
-  );
-}

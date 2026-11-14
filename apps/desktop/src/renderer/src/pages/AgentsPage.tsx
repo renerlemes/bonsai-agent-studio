@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { SaveAgentInputSchema, type AdapterStatus, type AgentDefinition, type PermissionMode, type SaveAgentInput, type SkillDefinition } from '@agent-studio/contracts';
+import { useEffect, useMemo, useState } from 'react';
+import { SaveAgentInputSchema, type AgentDefinition, type PermissionMode, type SaveAgentInput, type SkillDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
-import { listedAssistants } from '../listed-assistants';
+import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
+import { notifySkillsChanged } from './SkillsPage';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { Badge, Button, ErrorBanner, ExportIcon, Field, ImportIcon, InfoBanner, Loading, MenuSelect, PageHeader, PencilIcon, TableEmpty, TrashIcon, AddCapsule, confirmAction, downloadJson, exportFileName, pickTextFile, projectNames } from '../ui';
@@ -23,8 +24,6 @@ const newAgent = (adapterId: string, projectId: string | null): SaveAgentInput =
   permissions: { mode: 'read_only', requireApprovalForSensitive: true },
   projectId,
 });
-
-const assistantConfigured = (status: AdapterStatus): boolean => status.installed && (!status.canLogin || status.auth === 'authenticated');
 
 const toInput = (a: AgentDefinition): SaveAgentInput => {
   const { createdAt: _c, updatedAt: _u, ...rest } = a;
@@ -127,7 +126,6 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
   const { currentProject, projects } = useApp();
   const agents = useAsync(() => call('agents.list', {}), []);
   const assistants = useAsync(() => call('adapters.status', {}), []);
-  const settings = useAsync(() => call('settings.get', {}), []);
   const action = useAction();
   const [draft, setDraft] = useState<SaveAgentInput | null>(null);
   const projectId = globalOnly ? null : (currentProject?.id ?? null);
@@ -143,11 +141,11 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
     if (!globalOnly) setDraft(null);
   }, [globalOnly, projectId]);
 
-  const importFile = () =>
-    action.run(async () => {
-      if (!globalOnly && !projectId) return;
-      const text = await pickTextFile();
-      if (!text) return;
+  const importFile = async () => {
+    if (!globalOnly && !projectId) return;
+    const text = await pickTextFile();
+    if (!text) return;
+    await action.run(async () => {
       const file = parseAgentFile(text, projectId);
       const catalog = await call('skills.list', {});
       const idsByName = new Map<string, string>();
@@ -161,6 +159,7 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
       }
       agents.reload();
     });
+  };
 
   const projectsUsing = async (agent: AgentDefinition): Promise<string[]> => {
     const ids = new Set<string>();
@@ -218,6 +217,7 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
         if (!skill) continue;
         skillIds.push(await ensureProjectSkill(skill, projectId, catalog));
       }
+      if (skillIds.length > 0) notifySkillsChanged();
       const existing = (agents.data ?? []).find((agent) => agent.projectId === projectId && agent.name === source.name);
       if (existing) {
         const reboundSkills = existing.skillIds.map((id) => {
@@ -237,7 +237,7 @@ export function AgentsPage({ globalOnly = false, embedded = false }: { globalOnl
 
   const startNew = () => {
     if (!globalOnly && !projectId) return;
-    setDraft(newAgent(settings.data?.defaultAdapterId ?? 'codex-cli', projectId));
+    setDraft(newAgent('', projectId));
   };
   const assistantName = (id: string) => assistants.data?.find((item) => item.adapterId === id)?.displayName ?? id;
 
@@ -347,13 +347,14 @@ function AgentEditor({
   const perms = { mode: 'read_only' as PermissionMode, requireApprovalForSensitive: true, ...form.permissions };
   const skillIds = form.skillIds ?? [];
   const skillChoices = (skills.data ?? []).filter((skill) => (globalOnly ? skill.scope === 'global' : skill.scope === 'project' && skill.projectId === form.projectId));
-  const visibleAssistants = listedAssistants(adapters.data);
-  const assistantOptions = [
-    ...visibleAssistants.map((item) => ({ id: item.adapterId, label: item.displayName, disabled: !assistantConfigured(item) })),
-    ...(!visibleAssistants.some((item) => item.adapterId === form.adapterId) && form.adapterId
-      ? [{ id: form.adapterId, label: adapters.data?.find((item) => item.adapterId === form.adapterId)?.displayName ?? form.adapterId, disabled: true }]
-      : []),
-  ];
+  const modelOptions = useMemo(() => {
+    const options = modelChoices(adapters.data);
+    const current = chatModelValue(form.adapterId, form.model);
+    if (!current || options.some((option) => option.id === current)) return options;
+    const assistant = adapters.data?.find((item) => item.adapterId === form.adapterId)?.displayName ?? form.adapterId;
+    return [...options, { id: current, label: form.model, closedLabel: `${assistant} - ${form.model}`, group: assistant }];
+  }, [adapters.data, form.adapterId, form.model]);
+  const assistantReady = Boolean(form.adapterId.trim() && form.model.trim());
   const maxPermission = settings.data?.security.maxAgentPermission;
   const rank: PermissionMode[] = ['read_only', 'workspace_write', 'full_access'];
   const exceedsGlobal = maxPermission ? rank.indexOf(perms.mode) > rank.indexOf(maxPermission) : false;
@@ -373,7 +374,7 @@ function AgentEditor({
   const save = () =>
     action.run(async () => {
       if (!globalOnly && !form.projectId) return;
-      const saved = await call('agents.save', { ...form, model: '', limits, permissions: perms, projectId: globalOnly ? null : form.projectId });
+      const saved = await call('agents.save', { ...form, limits, permissions: perms, projectId: globalOnly ? null : form.projectId });
       onSaved(saved);
     });
 
@@ -382,7 +383,7 @@ function AgentEditor({
       <ErrorBanner message={action.error} onClose={action.clear} />
       <div className="agent-form-columns">
       <div className="stack">
-      <div className="grid cols-2">
+      <div className="agent-form-identity">
         <Field label="Nome" required>
           <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={120} />
         </Field>
@@ -391,14 +392,17 @@ function AgentEditor({
         </Field>
         <Field label="Assistente" required>
           <MenuSelect
+            clearable={false}
             label="Assistente"
-            value={form.adapterId}
-            options={assistantOptions}
-            onChange={(adapterId) => setForm({ ...form, adapterId })}
+            loading={adapters.loading && !adapters.data}
+            value={chatModelValue(form.adapterId, form.model)}
+            options={modelOptions}
+            onChange={(next) => {
+              const parts = splitChatModel(next);
+              if (!parts) return;
+              setForm({ ...form, adapterId: parts.adapterId, model: parts.model });
+            }}
           />
-        </Field>
-        <Field label="Modelo">
-          <MenuSelect label="Modelo" value="" options={[{ id: '', label: 'Auto' }]} disabled onChange={() => undefined} />
         </Field>
       </div>
       <Field label="Instruções">
@@ -504,7 +508,7 @@ function AgentEditor({
         onMouseDown={(event) => event.stopPropagation()}
         onSubmit={(event) => {
           event.preventDefault();
-          if (action.busy || !form.name.trim() || !form.adapterId.trim()) return;
+          if (action.busy || !form.name.trim() || !assistantReady) return;
           void save();
         }}
       >
@@ -521,7 +525,7 @@ function AgentEditor({
           <Button onClick={close} disabled={action.busy}>
             Cancelar
           </Button>
-          <Button variant="primary" type="submit" disabled={action.busy || !form.name.trim() || !form.adapterId.trim()}>
+          <Button variant="primary" type="submit" disabled={action.busy || !form.name.trim() || !assistantReady}>
             Salvar
           </Button>
         </div>
