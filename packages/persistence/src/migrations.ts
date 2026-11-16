@@ -748,6 +748,11 @@ DROP TABLE project_integration_bindings;
 ALTER TABLE project_integration_bindings_next RENAME TO project_integration_bindings;
 `,
   },
+  {
+    version: 39,
+    name: 'chat_attachment_names',
+    sql: `ALTER TABLE task_messages ADD COLUMN attachment_names TEXT;`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {

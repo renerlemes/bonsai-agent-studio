@@ -7,7 +7,7 @@ export interface StoredChatMessage {
   text: string;
   adapterId: string;
   model: string;
-  attachmentName: string | null;
+  attachmentNames: string[];
   createdAt: string;
   status: 'done' | 'cancelled';
 }
@@ -46,7 +46,7 @@ export class ConversationsRepository {
 
   addMessage(
     taskId: string,
-    message: { role: 'user' | 'assistant'; text: string; adapterId: string; model: string; attachmentName?: string | null; status?: 'done' | 'cancelled' },
+    message: { role: 'user' | 'assistant'; text: string; adapterId: string; model: string; attachmentNames?: string[]; status?: 'done' | 'cancelled' },
   ): StoredChatMessage {
     this.ensure(taskId);
     const saved: StoredChatMessage = {
@@ -55,21 +55,22 @@ export class ConversationsRepository {
       text: message.text,
       adapterId: message.adapterId,
       model: message.model,
-      attachmentName: message.attachmentName ?? null,
+      attachmentNames: message.attachmentNames ?? [],
       createdAt: nowIso(),
       status: message.status ?? 'done',
     };
     this.sql.tx(() => {
       this.sql.run(
-        `INSERT INTO task_messages (id, task_id, role, body, adapter_id, model, attachment_name, created_at, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task_messages (id, task_id, role, body, adapter_id, model, attachment_name, attachment_names, created_at, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         saved.id,
         taskId,
         saved.role,
         saved.text,
         saved.adapterId,
         saved.model,
-        saved.attachmentName,
+        null,
+        encodeAttachmentNames(saved.attachmentNames),
         saved.createdAt,
         saved.status,
       );
@@ -80,8 +81,8 @@ export class ConversationsRepository {
 
   list(taskId: string): StoredChatMessage[] {
     return this.sql
-      .all<{ id: string; role: string; body: string; adapter_id: string; model: string; attachment_name: string | null; created_at: string; status: string }>(
-        `SELECT id, role, body, adapter_id, model, attachment_name, created_at, status
+      .all<{ id: string; role: string; body: string; adapter_id: string; model: string; attachment_name: string | null; attachment_names: string | null; created_at: string; status: string }>(
+        `SELECT id, role, body, adapter_id, model, attachment_name, attachment_names, created_at, status
          FROM task_messages WHERE task_id = ? ORDER BY created_at, rowid`,
         taskId,
       )
@@ -91,7 +92,7 @@ export class ConversationsRepository {
         text: String(row.body),
         adapterId: String(row.adapter_id),
         model: String(row.model),
-        attachmentName: strOrNull(row.attachment_name),
+        attachmentNames: decodeAttachmentNames(strOrNull(row.attachment_names), strOrNull(row.attachment_name)),
         createdAt: String(row.created_at),
         status: row.status === 'cancelled' ? 'cancelled' : 'done',
       }));
@@ -112,4 +113,21 @@ export class ConversationsRepository {
     if (!row) return null;
     return { taskId: String(row.task_id), title: String(row.title) };
   }
+}
+
+function encodeAttachmentNames(names: readonly string[]): string | null {
+  return names.length === 0 ? null : JSON.stringify(names);
+}
+
+/** Mensagens antigas guardam um único nome em `attachment_name`. */
+function decodeAttachmentNames(encoded: string | null, legacyName: string | null): string[] {
+  if (encoded) {
+    try {
+      const parsed = JSON.parse(encoded) as unknown;
+      if (Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')) return parsed;
+    } catch {
+      // Valor inválido: usa o nome antigo, se houver.
+    }
+  }
+  return legacyName ? [legacyName] : [];
 }

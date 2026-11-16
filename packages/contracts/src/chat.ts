@@ -24,7 +24,8 @@ export const ChatSendInputSchema = z.object({
   mode: ChatModeSchema,
   message: z.string().trim().min(1).max(100_000),
   history: z.array(ChatHistoryTurnSchema).max(40).default([]),
-  attachment: ChatAttachmentSchema.nullable().default(null),
+  /** Até 3 arquivos, cada um com no máximo 500 KB de texto. */
+  attachments: z.array(ChatAttachmentSchema).max(3).default([]),
   /** Conversa já ligada a uma tarefa. Nulo cria uma tarefa nova. */
   taskId: IdSchema.nullable().default(null),
 });
@@ -44,7 +45,7 @@ export interface ChatTranscriptMessage {
   text: string;
   adapterId: string;
   model: string;
-  attachmentName: string | null;
+  attachmentNames: string[];
   createdAt: string;
   status: ChatMessageStatus;
 }

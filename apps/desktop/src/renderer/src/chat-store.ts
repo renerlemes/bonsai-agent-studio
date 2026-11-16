@@ -14,7 +14,7 @@ export interface UserChatItem {
   role: 'user';
   id: string;
   text: string;
-  attachmentName: string | null;
+  attachmentNames: string[];
 }
 
 export interface AssistantChatItem {
@@ -130,7 +130,7 @@ function openChatTaskIds(projectId: string): readonly string[] {
   return ids;
 }
 
-/** Tarefas de chat já abertas neste projeto, inclusive no painel dividido. */
+/** Tarefas de chat já abertas neste projeto. */
 export function useOpenChatTaskIds(projectId: string | null): readonly string[] {
   return useSyncExternalStore(
     (listener) => {
@@ -172,7 +172,7 @@ export function hydrateChat(projectId: string, saved: ChatTranscript): boolean {
     title: saved.title,
     items: saved.messages.map((message) =>
       message.role === 'user'
-        ? { role: 'user' as const, id: message.id, text: message.text, attachmentName: message.attachmentName }
+        ? { role: 'user' as const, id: message.id, text: message.text, attachmentNames: message.attachmentNames }
         : {
             role: 'assistant' as const,
             id: message.id,
@@ -207,6 +207,94 @@ export function clearChat(projectId: string): void {
     if (owner === projectId) turnProjects.delete(turnId);
   }
   conversations.delete(projectId);
+  notify();
+}
+
+export interface ChatTabInfo {
+  paneId: string;
+  title: string;
+  taskId: string | null;
+}
+
+const tabOrders = new Map<string, string[]>();
+const activePane = new Map<string, string>();
+const tabSnapshots = new Map<string, { tabs: readonly ChatTabInfo[]; activeId: string | null }>();
+const seededProjects = new Set<string>();
+
+function tabsSnapshot(projectId: string): { tabs: readonly ChatTabInfo[]; activeId: string | null } {
+  const order = tabOrders.get(projectId) ?? [];
+  const tabs = order.map((paneId) => {
+    const conversation = conversations.get(paneId) ?? BLANK;
+    return { paneId, title: conversation.title ?? 'Novo chat', taskId: conversation.taskId };
+  });
+  const activeId = activePane.get(projectId) ?? null;
+  const previous = tabSnapshots.get(projectId);
+  if (
+    previous &&
+    previous.activeId === activeId &&
+    previous.tabs.length === tabs.length &&
+    previous.tabs.every((tab, index) => tab.paneId === tabs[index]?.paneId && tab.title === tabs[index]?.title && tab.taskId === tabs[index]?.taskId)
+  ) {
+    return previous;
+  }
+  const next = { tabs, activeId };
+  tabSnapshots.set(projectId, next);
+  return next;
+}
+
+const NO_TABS = { tabs: [] as readonly ChatTabInfo[], activeId: null as string | null };
+
+export function useChatTabs(projectId: string | null): { tabs: readonly ChatTabInfo[]; activeId: string | null } {
+  return useSyncExternalStore(
+    (listener) => {
+      ensureSubscribed();
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => (projectId ? tabsSnapshot(projectId) : NO_TABS),
+  );
+}
+
+export function ensureFirstChatTab(projectId: string): void {
+  if (seededProjects.has(projectId)) return;
+  seededProjects.add(projectId);
+  if ((tabOrders.get(projectId) ?? []).length > 0) return;
+  createChatTab(projectId, 'Novo chat');
+}
+
+export function createChatTab(projectId: string, title: string): string {
+  const paneId = `${projectId}:${crypto.randomUUID()}`;
+  fresh.add(paneId);
+  conversations.set(paneId, { items: EMPTY, taskId: null, title });
+  tabOrders.set(projectId, [...(tabOrders.get(projectId) ?? []), paneId]);
+  activePane.set(projectId, paneId);
+  notify();
+  return paneId;
+}
+
+export function selectChatTab(projectId: string, paneId: string): void {
+  activePane.set(projectId, paneId);
+  notify();
+}
+
+export function closeChatTab(projectId: string, paneId: string): void {
+  const order = (tabOrders.get(projectId) ?? []).filter((id) => id !== paneId);
+  tabOrders.set(projectId, order);
+  if (activePane.get(projectId) === paneId) activePane.set(projectId, order[order.length - 1] ?? '');
+  if (!activePane.get(projectId)) activePane.delete(projectId);
+  clearChat(paneId);
+}
+
+/** `beforeId` nulo coloca a aba no fim. */
+export function moveChatTab(projectId: string, paneId: string, beforeId: string | null): void {
+  const order = [...(tabOrders.get(projectId) ?? [])];
+  const from = order.indexOf(paneId);
+  if (from < 0) return;
+  order.splice(from, 1);
+  const to = beforeId === null ? order.length : order.indexOf(beforeId);
+  if (to < 0) return;
+  order.splice(to, 0, paneId);
+  tabOrders.set(projectId, order);
   notify();
 }
 

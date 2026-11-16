@@ -125,7 +125,7 @@ export class ChatService {
         text: data.message,
         adapterId: data.adapterId,
         model: data.model,
-        attachmentName: data.attachment?.name ?? null,
+        attachmentNames: data.attachments.map((file) => file.name),
       });
       userStored = true;
       const stored = this.db.conversations.session(taskId);
@@ -319,7 +319,7 @@ function chatPrompt(data: ChatSendInput, previous: StoredChatMessage[], resumed:
   if (history) sections.push(`## Conversa anterior\n\n${history}`);
   const instruction = MODE_INSTRUCTION[data.mode];
   if (instruction) sections.push(`## Modo\n\n${instruction}`);
-  if (data.attachment) sections.push(`## Anexo: ${data.attachment.name}\n\n\`\`\`\n${data.attachment.content}\n\`\`\``);
+  for (const file of data.attachments) sections.push(`## Anexo: ${file.name}\n\n\`\`\`\n${file.content}\n\`\`\``);
   if (sections.length === 0) return data.message;
   sections.push(`## Mensagem\n\n${data.message}`);
   return sections.join('\n\n');

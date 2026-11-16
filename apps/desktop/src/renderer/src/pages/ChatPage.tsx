@@ -3,15 +3,19 @@ import { chatTaskTitle, type ChatMode, type ChatToolStatus, type Task } from '@a
 import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
 import {
-  adoptChat,
-  clearChat,
+  closeChatTab,
+  createChatTab,
+  ensureFirstChatTab,
   failTurn,
   hydrateChat,
+  moveChatTab,
   openChatForTask,
   rememberChatTask,
+  selectChatTab,
   setChatTitle,
   startTurn,
   useChatConversation,
+  useChatTabs,
   useOpenChatTaskIds,
   type AssistantChatItem,
   type ChatItem,
@@ -21,7 +25,7 @@ import {
 import { Markdown } from '../components/Markdown';
 import { useAsync } from '../hooks';
 import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
-import { ErrorBanner, ImportIcon, Loading, MenuSelect, PageHeader } from '../ui';
+import { ErrorBanner, Loading, MenuSelect } from '../ui';
 
 const MODES: { id: ChatMode; label: string; description: string; group: string }[] = [
   { id: 'agente', label: 'Agente', description: 'Planeje, execute, construa qualquer coisa', group: 'Modo' },
@@ -29,44 +33,153 @@ const MODES: { id: ChatMode; label: string; description: string; group: string }
   { id: 'perguntar', label: 'Perguntar', description: 'Pergunte sobre o projeto', group: 'Modo' },
 ];
 const ATTACHMENT_LIMIT = 500_000;
+const ATTACHMENT_COUNT = 3;
 const THINKING_WORDS = ['Pensando', 'Analisando', 'Refletindo', 'Raciocinando', 'Avaliando', 'Elaborando', 'Considerando', 'Interpretando'] as const;
 const WORKING_WORDS = ['Trabalhando', 'Escrevendo', 'Organizando', 'Revisando', 'Avançando', 'Continuando', 'Preparando', 'Montando'] as const;
+
+function TabDrop({ onDrop }: { onDrop(): void }) {
+  return (
+    <div
+      className="chat-tab-mark"
+      aria-hidden="true"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onDrop();
+      }}
+    />
+  );
+}
 
 export function ChatPage() {
   const { currentProject } = useApp();
   const projectId = currentProject?.id ?? null;
-  const [split, setSplit] = useState(false);
-  const [paneKey, setPaneKey] = useState(0);
-  const primary = useChatConversation(projectId);
-  const last = primary.items[primary.items.length - 1];
-  const running = last?.role === 'assistant' && last.status === 'running';
-  useEffect(() => setSplit(false), [projectId]);
-  const closePane = (paneId: string) => {
+  const { tabs, activeId } = useChatTabs(projectId);
+  const [importOpen, setImportOpen] = useState(false);
+  const [slot, setSlot] = useState<string | null>(null);
+  const dragId = useRef<string | null>(null);
+  const slotRef = useRef<string | null>(null);
+  useEffect(() => setImportOpen(false), [projectId]);
+  useEffect(() => {
+    if (projectId) ensureFirstChatTab(projectId);
+  }, [projectId]);
+  const openNew = () => {
     if (!projectId) return;
-    const splitPaneId = `${projectId}:split`;
-    if (paneId === projectId) {
-      adoptChat(projectId, splitPaneId);
-      setPaneKey((key) => key + 1);
-    } else clearChat(splitPaneId);
-    setSplit(false);
+    createChatTab(projectId, 'Novo chat');
+  };
+  const closeTab = (paneId: string) => {
+    if (!projectId) return;
+    closeChatTab(projectId, paneId);
+  };
+  const markSlot = (next: string | null) => {
+    if (slotRef.current === next) return;
+    slotRef.current = next;
+    setSlot(next);
+  };
+  const dropTab = () => {
+    const source = dragId.current;
+    const beforeId = slotRef.current;
+    dragId.current = null;
+    markSlot(null);
+    if (!projectId || !source || beforeId === null) return;
+    moveChatTab(projectId, source, beforeId === '' ? null : beforeId);
+  };
+  const slotAt = (overId: string, clientX: number, rect: DOMRect): string | null => {
+    const source = dragId.current;
+    if (!source) return null;
+    const index = tabs.findIndex((item) => item.paneId === overId);
+    const sourceIndex = tabs.findIndex((item) => item.paneId === source);
+    if (index < 0 || sourceIndex < 0) return null;
+    const insertAt = clientX > rect.left + rect.width / 2 ? index + 1 : index;
+    if (insertAt === sourceIndex || insertAt === sourceIndex + 1) return null;
+    return tabs[insertAt]?.paneId ?? '';
   };
   return (
     <div className="chat-page">
       {projectId ? (
-        <div className="chat-actions">
-          <button type="button" className="btn chat-icon-btn" aria-label="Dividir a tela" title="Dividir a tela" disabled={split} onClick={() => setSplit(true)}>
-            <SplitIcon />
-          </button>
-          <button type="button" className="btn" disabled={running} onClick={() => clearChat(projectId)}>
+        <div className="chat-tabbar">
+          <div
+            className="chat-tabs"
+            role="tablist"
+            aria-label="Conversas"
+            onDragOver={(event) => {
+              if (event.target !== event.currentTarget) return;
+              event.preventDefault();
+              const source = dragId.current;
+              const sourceIndex = tabs.findIndex((item) => item.paneId === source);
+              markSlot(source && sourceIndex !== tabs.length - 1 ? '' : null);
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) markSlot(null);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              dropTab();
+            }}
+          >
+            {tabs.map((tab) => (
+              <span key={tab.paneId} className="chat-tab-slot">
+                {slot === tab.paneId ? <TabDrop onDrop={dropTab} /> : null}
+                <div
+                  className={tab.paneId === activeId ? 'chat-tab on' : 'chat-tab'}
+                  draggable
+                  onDragStart={(event) => {
+                    dragId.current = tab.paneId;
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', tab.paneId);
+                  }}
+                  onDragEnd={() => {
+                    dragId.current = null;
+                    markSlot(null);
+                  }}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    markSlot(slotAt(tab.paneId, event.clientX, event.currentTarget.getBoundingClientRect()));
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    dropTab();
+                  }}
+                >
+                  <button type="button" role="tab" aria-selected={tab.paneId === activeId} title={tab.title} onClick={() => selectChatTab(projectId, tab.paneId)}>
+                    <span>{tab.title}</span>
+                  </button>
+                  <button type="button" className="chat-tab-close" aria-label={`Fechar ${tab.title}`} title="Fechar" onClick={() => closeTab(tab.paneId)}>
+                    <CloseIcon />
+                  </button>
+                </div>
+              </span>
+            ))}
+            {slot === '' ? <TabDrop onDrop={dropTab} /> : null}
+          </div>
+          <button type="button" className="btn chat-icon-btn" aria-label="Nova conversa" title="Nova conversa" onClick={openNew}>
             <PlusIcon />
-            Nova conversa
+          </button>
+          <button type="button" className="btn chat-icon-btn" aria-label="Importar tarefa" title="Importar tarefa" onClick={() => setImportOpen(true)}>
+            <ClockIcon />
           </button>
         </div>
       ) : null}
-      <div className={split ? 'chat-stage is-split' : 'chat-stage'}>
-        <ChatPane key={paneKey} projectId={projectId} paneId={projectId} onClose={split ? () => projectId && closePane(projectId) : undefined} />
-        {split && projectId ? <ChatPane projectId={projectId} paneId={`${projectId}:split`} onClose={() => closePane(`${projectId}:split`)} /> : null}
+      <div className="chat-stage">
+        {projectId && activeId ? <ChatPane key={activeId} projectId={projectId} paneId={activeId} /> : null}
       </div>
+      {importOpen && projectId ? (
+        <ImportChatDialog
+          projectId={projectId}
+          onClose={() => setImportOpen(false)}
+          onPick={(task) => {
+            const existing = tabs.find((tab) => tab.taskId === task.id);
+            if (existing) selectChatTab(projectId, existing.paneId);
+            else {
+              const paneId = createChatTab(projectId, task.title);
+              openChatForTask(paneId, task.id, task.title);
+            }
+            setImportOpen(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -74,15 +187,13 @@ export function ChatPage() {
 export function ChatPane({
   projectId,
   paneId,
-  onClose,
   usage = 'chat',
   taskId,
   taskTitle,
 }: {
   projectId: string | null;
   paneId: string | null;
-  onClose?: () => void;
-  /** `task` esconde título, importar e fechar. A conversa da página de chat passa a ser esta tarefa. */
+  /** `task` esconde o cabeçalho. A conversa da página de chat passa a ser esta tarefa. */
   usage?: 'chat' | 'task';
   taskId?: string;
   taskTitle?: string;
@@ -97,9 +208,8 @@ export function ChatPane({
   const [text, setText] = useState('');
   const [mode, setMode] = useState<ChatMode>('agente');
   const [model, setModel] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
   const modelOptions = useMemo(() => modelChoices(assistants.data), [assistants.data]);
   const taskUse = usage === 'task';
   const last = items[items.length - 1];
@@ -151,16 +261,16 @@ export function ChatPane({
     const separator = model.indexOf(':');
     const adapterId = model.slice(0, separator);
     const modelId = model.slice(separator + 1);
-    let attachment: { name: string; content: string } | null = null;
-    if (file) {
+    const attachments: { name: string; content: string }[] = [];
+    for (const file of files) {
       if (file.size > ATTACHMENT_LIMIT) {
-        setError('O anexo passa de 500 KB.');
+        setError(`“${file.name}” passa de 500 KB.`);
         return;
       }
       try {
-        attachment = { name: file.name, content: await file.text() };
+        attachments.push({ name: file.name, content: await file.text() });
       } catch (err) {
-        setError(`Não foi possível ler o anexo: ${errorMessage(err)}`);
+        setError(`Não foi possível ler “${file.name}”: ${errorMessage(err)}`);
         return;
       }
     }
@@ -168,7 +278,7 @@ export function ChatPane({
     const taskId = conversation.taskId;
     const hadTitle = conversation.title !== null;
     const turnId = crypto.randomUUID();
-    const user: UserChatItem = { role: 'user', id: crypto.randomUUID(), text: message, attachmentName: attachment?.name ?? null };
+    const user: UserChatItem = { role: 'user', id: crypto.randomUUID(), text: message, attachmentNames: attachments.map((file) => file.name) };
     const assistant: AssistantChatItem = {
       role: 'assistant',
       id: turnId,
@@ -180,13 +290,13 @@ export function ChatPane({
     };
     setError(null);
     setText('');
-    setFile(null);
+    setFiles([]);
     if (fileRef.current) fileRef.current.value = '';
     stickRef.current = true;
     if (!hadTitle) setChatTitle(paneId, chatTaskTitle(message));
     startTurn(paneId, user, assistant);
     try {
-      const sent = await call('chat.send', { turnId, projectId, adapterId, model: modelId, mode, message, attachment, taskId });
+      const sent = await call('chat.send', { turnId, projectId, adapterId, model: modelId, mode, message, attachments, taskId });
       rememberChatTask(paneId, sent.taskId, sent.title);
     } catch (err) {
       if (!hadTitle) setChatTitle(paneId, null);
@@ -230,54 +340,8 @@ export function ChatPane({
     if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   };
 
-  const blank = items.length === 0 && conversation.taskId === null;
-  const canImport = !taskUse && blank && projectId !== null && paneId !== null;
-
   return (
     <div className={`chat-pane${taskUse ? ' is-task' : ''}`}>
-      {!taskUse && (onClose || conversation.title || canImport) ? (
-        <div className="chat-pane-head">
-          {conversation.title ? (
-            <div className="chat-gutter">
-              <div className="chat-frame">
-                <PageHeader title={conversation.title} />
-              </div>
-            </div>
-          ) : canImport && !onClose ? (
-            <div className="chat-gutter">
-              <div className="chat-frame chat-import-anchor">
-                <button type="button" className="chat-pane-close" aria-label="Importar conversa" title="Importar conversa" onClick={() => setImportOpen(true)}>
-                  <ImportIcon />
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="chat-pane-head-gap" />
-          )}
-          {onClose ? (
-            <div className="chat-pane-tools">
-              {canImport ? (
-                <button type="button" className="chat-pane-close" aria-label="Importar conversa" title="Importar conversa" onClick={() => setImportOpen(true)}>
-                  <ImportIcon />
-                </button>
-              ) : null}
-              <button type="button" className="chat-pane-close" aria-label="Fechar chat" title="Fechar chat" onClick={onClose}>
-                <CloseIcon />
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {!taskUse && importOpen && projectId && paneId ? (
-        <ImportChatDialog
-          projectId={projectId}
-          onClose={() => setImportOpen(false)}
-          onPick={(task) => {
-            openChatForTask(paneId, task.id, task.title);
-            setImportOpen(false);
-          }}
-        />
-      ) : null}
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         <div className="chat-frame">
           <div className="chat-thread">
@@ -289,6 +353,19 @@ export function ChatPane({
         <div className="chat-frame">
           <div className="chat-dock">
             <form className="chat-composer" onSubmit={onSubmit}>
+              {files.length > 0 ? (
+                <div className="chat-file-badges">
+                  {files.map((file, index) => (
+                    <span className="chat-file-badge" key={`${file.name}-${file.lastModified}-${index}`} title={file.name}>
+                      <FileBadgeIcon />
+                      <span className="chat-file-badge-name">{file.name}</span>
+                      <button type="button" aria-label={`Remover ${file.name}`} onClick={() => setFiles((current) => current.filter((_, item) => item !== index))}>
+                        <CloseIcon />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               <textarea
                 value={text}
                 rows={3}
@@ -299,15 +376,17 @@ export function ChatPane({
               />
               <div className="chat-composer-bar">
                 <div className="chat-composer-tools">
-                  <button type="button" className="chat-attach" aria-label="Anexar arquivo" onClick={() => fileRef.current?.click()}>
+                  <button
+                    type="button"
+                    className="chat-attach"
+                    aria-label="Anexar arquivo"
+                    title={files.length >= ATTACHMENT_COUNT ? 'Até 3 arquivos' : 'Anexar arquivo'}
+                    disabled={files.length >= ATTACHMENT_COUNT}
+                    onClick={() => fileRef.current?.click()}
+                  >
                     <PaperclipIcon />
                   </button>
-                  <input ref={fileRef} className="chat-file-input" type="file" tabIndex={-1} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-                  {file ? (
-                    <span className="chat-file" title={file.name}>
-                      {file.name}
-                    </span>
-                  ) : null}
+                  <input ref={fileRef} className="chat-file-input" type="file" multiple tabIndex={-1} onChange={(event) => addFiles(event.target.files, files, setFiles, setError, fileRef.current)} />
                   <MenuSelect className="chat-mode" clearable={false} label="Modo" value={mode} options={MODES} onChange={changeMode} />
                 </div>
                 <div className="chat-composer-tools">
@@ -416,14 +495,42 @@ function isFadedUser(items: readonly ChatItem[], index: number): boolean {
   return next?.role === 'assistant' && next.status === 'cancelled';
 }
 
+function addFiles(list: FileList | null, current: File[], setFiles: (files: File[]) => void, setError: (message: string | null) => void, input: HTMLInputElement | null) {
+  const picked = list ? [...list] : [];
+  if (input) input.value = '';
+  if (picked.length === 0) return;
+  const next = [...current];
+  const oversized: string[] = [];
+  let overflow = false;
+  for (const file of picked) {
+    if (file.size > ATTACHMENT_LIMIT) {
+      oversized.push(file.name);
+      continue;
+    }
+    if (next.length >= ATTACHMENT_COUNT) {
+      overflow = true;
+      break;
+    }
+    next.push(file);
+  }
+  setFiles(next);
+  if (oversized.length > 0) setError(oversized.length === 1 ? `“${oversized[0]}” passa de 500 KB.` : 'Cada arquivo pode ter no máximo 500 KB.');
+  else if (overflow) setError('Dá para anexar até 3 arquivos.');
+  else setError(null);
+}
+
 function UserMessage({ item, pending }: { item: UserChatItem; pending: boolean }) {
   return (
     <div className={`chat-user${pending ? ' is-pending' : ''}`}>
-      {item.attachmentName ? (
-        <span className="chat-user-file">
-          <PaperclipIcon />
-          {item.attachmentName}
-        </span>
+      {item.attachmentNames.length > 0 ? (
+        <div className="chat-file-badges">
+          {item.attachmentNames.map((name, index) => (
+            <span className="chat-file-badge" key={`${name}-${index}`} title={name}>
+              <FileBadgeIcon />
+              <span className="chat-file-badge-name">{name}</span>
+            </span>
+          ))}
+        </div>
       ) : null}
       <div className="chat-user-bubble">{item.text}</div>
     </div>
@@ -599,11 +706,11 @@ function PlusIcon() {
   );
 }
 
-function SplitIcon() {
+function ClockIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <rect x="2" y="3" width="5" height="10" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      <rect x="9" y="3" width="5" height="10" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -612,6 +719,15 @@ function StopIcon() {
   return (
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
       <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+function FileBadgeIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M4.2 2.2h4.6l3 3v8.6H4.2z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M8.6 2.4v3h3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
     </svg>
   );
 }
