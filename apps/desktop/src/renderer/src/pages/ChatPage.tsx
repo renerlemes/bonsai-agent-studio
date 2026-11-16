@@ -2,16 +2,31 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, 
 import { chatTaskTitle, type ChatMode, type ChatToolStatus, type Task } from '@agent-studio/contracts';
 import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
-import { adoptChat, clearChat, failTurn, hydrateChat, openChatForTask, rememberChatTask, setChatTitle, startTurn, useChatConversation, useOpenChatTaskIds, type AssistantChatItem, type ChatItem, type ChatPart, type UserChatItem } from '../chat-store';
+import {
+  adoptChat,
+  clearChat,
+  failTurn,
+  hydrateChat,
+  openChatForTask,
+  rememberChatTask,
+  setChatTitle,
+  startTurn,
+  useChatConversation,
+  useOpenChatTaskIds,
+  type AssistantChatItem,
+  type ChatItem,
+  type ChatPart,
+  type UserChatItem,
+} from '../chat-store';
 import { Markdown } from '../components/Markdown';
 import { useAsync } from '../hooks';
 import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
 import { ErrorBanner, ImportIcon, Loading, MenuSelect, PageHeader } from '../ui';
 
 const MODES: { id: ChatMode; label: string; description: string; group: string }[] = [
-  { id: 'agente', label: 'Agente', description: 'Planeja, pesquisa e executa tudo', group: 'Modo' },
-  { id: 'plano', label: 'Plano', description: 'Cria um plano detalhado com tarefas', group: 'Modo' },
-  { id: 'perguntar', label: 'Perguntar', description: 'Pergunte sobre seu projeto', group: 'Modo' },
+  { id: 'agente', label: 'Agente', description: 'Planeje, execute, construa qualquer coisa', group: 'Modo' },
+  { id: 'plano', label: 'Plano', description: 'Crie planos detalhados para realizar tarefas', group: 'Modo' },
+  { id: 'perguntar', label: 'Perguntar', description: 'Pergunte sobre o projeto', group: 'Modo' },
 ];
 const ATTACHMENT_LIMIT = 500_000;
 const THINKING_WORDS = ['Pensando', 'Analisando', 'Refletindo', 'Raciocinando', 'Avaliando', 'Elaborando', 'Considerando', 'Interpretando'] as const;
@@ -39,14 +54,7 @@ export function ChatPage() {
     <div className="chat-page">
       {projectId ? (
         <div className="chat-actions">
-          <button
-            type="button"
-            className="btn chat-icon-btn"
-            aria-label="Dividir a tela"
-            title="Dividir a tela"
-            disabled={split}
-            onClick={() => setSplit(true)}
-          >
+          <button type="button" className="btn chat-icon-btn" aria-label="Dividir a tela" title="Dividir a tela" disabled={split} onClick={() => setSplit(true)}>
             <SplitIcon />
           </button>
           <button type="button" className="btn" disabled={running} onClick={() => clearChat(projectId)}>
@@ -273,68 +281,60 @@ export function ChatPane({
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         <div className="chat-frame">
           <div className="chat-thread">
-            {items.map((item, index) =>
-              item.role === 'user' ? <UserMessage key={item.id} item={item} pending={isFadedUser(items, index)} /> : <AssistantMessage key={item.id} item={item} />,
-            )}
+            {items.map((item, index) => (item.role === 'user' ? <UserMessage key={item.id} item={item} pending={isFadedUser(items, index)} /> : <AssistantMessage key={item.id} item={item} />))}
           </div>
         </div>
       </div>
       <div className="chat-gutter">
         <div className="chat-frame">
-        <div className="chat-dock">
-        <form className="chat-composer" onSubmit={onSubmit}>
-          <textarea
-            value={text}
-            rows={3}
-            placeholder={items.length > 0 ? 'Continue a conversa' : 'Pergunte ou peça uma tarefa'}
-            aria-label="Mensagem"
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={onKeyDown}
-          />
-          <div className="chat-composer-bar">
-            <div className="chat-composer-tools">
-              <button type="button" className="chat-attach" aria-label="Anexar arquivo" onClick={() => fileRef.current?.click()}>
-                <PaperclipIcon />
-              </button>
-              <input
-                ref={fileRef}
-                className="chat-file-input"
-                type="file"
-                tabIndex={-1}
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          <div className="chat-dock">
+            <form className="chat-composer" onSubmit={onSubmit}>
+              <textarea
+                value={text}
+                rows={3}
+                placeholder={items.length > 0 ? 'Continue a conversa' : 'Pergunte ou peça uma tarefa'}
+                aria-label="Mensagem"
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={onKeyDown}
               />
-              {file ? (
-                <span className="chat-file" title={file.name}>
-                  {file.name}
-                </span>
-              ) : null}
-              <MenuSelect className="chat-mode" clearable={false} label="Modo" value={mode} options={MODES} onChange={changeMode} />
-            </div>
-            <div className="chat-composer-tools">
-              <MenuSelect
-                className="chat-model"
-                clearable={false}
-                label="Modelo"
-                placeholder="Modelo"
-                loading={assistants.loading && !assistants.data}
-                value={model}
-                options={modelOptions}
-                onChange={changeModel}
-              />
-              {running ? (
-                <button type="submit" className="chat-send chat-stop" aria-label="Parar">
-                  <StopIcon />
-                </button>
-              ) : (
-                <button type="submit" className="chat-send" aria-label="Enviar" disabled={!canSend}>
-                  <ArrowUpIcon />
-                </button>
-              )}
-            </div>
+              <div className="chat-composer-bar">
+                <div className="chat-composer-tools">
+                  <button type="button" className="chat-attach" aria-label="Anexar arquivo" onClick={() => fileRef.current?.click()}>
+                    <PaperclipIcon />
+                  </button>
+                  <input ref={fileRef} className="chat-file-input" type="file" tabIndex={-1} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+                  {file ? (
+                    <span className="chat-file" title={file.name}>
+                      {file.name}
+                    </span>
+                  ) : null}
+                  <MenuSelect className="chat-mode" clearable={false} label="Modo" value={mode} options={MODES} onChange={changeMode} />
+                </div>
+                <div className="chat-composer-tools">
+                  <MenuSelect
+                    className="chat-model"
+                    clearable={false}
+                    label="Modelo"
+                    placeholder="Modelo"
+                    loading={assistants.loading && !assistants.data}
+                    value={model}
+                    options={modelOptions}
+                    onChange={changeModel}
+                  />
+                  {running ? (
+                    <button type="submit" className="chat-send chat-stop" aria-label="Parar">
+                      <StopIcon />
+                    </button>
+                  ) : (
+                    <button type="submit" className="chat-send" aria-label="Enviar" disabled={!canSend}>
+                      <ArrowUpIcon />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </form>
+            {error ? <p className="chat-error">{error}</p> : null}
           </div>
-        </form>
-        {error ? <p className="chat-error">{error}</p> : null}
-        </div>
         </div>
       </div>
     </div>
@@ -570,13 +570,7 @@ function FileIcon() {
 function ThinkingIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path
-        d="M5.2 12.2h5.8a2.35 2.35 0 0 0 .35-4.68 3 3 0 0 0-5.75-.55 2 2 0 0 0-.4 5.23z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinejoin="round"
-      />
+      <path d="M5.2 12.2h5.8a2.35 2.35 0 0 0 .35-4.68 3 3 0 0 0-5.75-.55 2 2 0 0 0-.4 5.23z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
     </svg>
   );
 }

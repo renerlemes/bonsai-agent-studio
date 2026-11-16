@@ -1,5 +1,8 @@
 import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { getAdapter, runAgentProcess, type AgentEvent } from '@agent-studio/agent-adapters';
+import { resolveInside } from '@agent-studio/agent-runtime';
 import { effectiveAgentPermission } from '@agent-studio/config';
 import {
   ChatGetInputSchema,
@@ -28,8 +31,9 @@ const MODE_PERMISSION: Record<ChatMode, PermissionMode> = {
 
 const MODE_INSTRUCTION: Record<ChatMode, string> = {
   agente: '',
-  plano: 'Não altere arquivos. Analise o projeto e responda com um plano detalhado, dividido em etapas e tarefas.',
-  perguntar: 'Não altere arquivos. Responda à pergunta com base no projeto.',
+  plano:
+    'Pode ler o projeto. Não crie, edite, renomeie nem apague arquivo nenhum e não execute comando que altere o projeto. Responda só com o plano de implementação em Markdown, em etapas. O Agent Studio grava essa resposta num único arquivo Markdown.',
+  perguntar: 'Pode ler o projeto e responder neste chat. Não crie, edite, renomeie nem apague arquivo nenhum e não execute comando que altere o projeto.',
 };
 
 /** Conversa avulsa com um assistente, fora dos workflows. A primeira mensagem cria uma tarefa local. */
@@ -160,6 +164,15 @@ export class ChatService {
         });
         assistantStored = true;
       }
+      if (data.mode === 'plano' && outcome.ok && !outcome.cancelled && outcome.text.trim()) {
+        try {
+          const title = this.db.tasks.find(taskId)?.title ?? 'Plano';
+          const saved = await writePlanFile(projectPath, taskId, title, outcome.text.trim());
+          emit({ type: 'file', path: saved.relative, change: saved.created ? 'write' : 'update' });
+        } catch (err) {
+          emit({ type: 'notice', text: `Não foi possível gravar o plano: ${err instanceof Error ? err.message : String(err)}` });
+        }
+      }
       this.notifyTurn(taskId, outcome.ok, outcome.cancelled, outcome.error);
       emit({ type: 'done', ok: outcome.ok, cancelled: outcome.cancelled, error: outcome.ok || outcome.cancelled ? null : outcome.error, durationMs: Date.now() - started });
     } catch (err) {
@@ -271,6 +284,28 @@ export class ChatService {
 /** Workflow e agente não carregam conversa. O tipo Chat entra quando for criado. */
 function canHoldConversation(kind: string | null): boolean {
   return kind !== 'workflow' && kind !== 'agent';
+}
+
+/** Um markdown por conversa. A CLI fica em somente leitura; só este arquivo é gravado. */
+function planFileName(taskId: string, title: string): string {
+  const slug = title
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  const suffix = taskId.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase();
+  return `${slug || 'plano'}${suffix ? `-${suffix}` : ''}.md`;
+}
+
+async function writePlanFile(projectPath: string, taskId: string, title: string, markdown: string): Promise<{ relative: string; created: boolean }> {
+  const relative = path.join('agent-studio', 'plans', planFileName(taskId, title));
+  const target = resolveInside(projectPath, relative);
+  const created = !existsSync(target);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, markdown.endsWith('\n') ? markdown : `${markdown}\n`, 'utf8');
+  return { relative: relative.split(path.sep).join('/'), created };
 }
 
 function sessionMissing(error: string | null): boolean {
