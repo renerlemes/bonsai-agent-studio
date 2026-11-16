@@ -274,9 +274,6 @@ function SkillEditor({
           </Field>
         </div>
         <div className="form-dialog-actions">
-          <Button onClick={close} disabled={action.busy}>
-            Cancelar
-          </Button>
           <Button variant="primary" type="submit" disabled={action.busy || !form.name.trim()}>
             Salvar
           </Button>

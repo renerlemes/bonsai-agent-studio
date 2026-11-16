@@ -422,9 +422,6 @@ function EditorInner({ workflow, isNew, onCancel, onSaved }: Props) {
             <Button onClick={() => void validate()} disabled={action.busy || !editing}>
               Validar
             </Button>
-            <Button onClick={close} disabled={action.busy}>
-              Cancelar
-            </Button>
             <Button variant="primary" type="submit" disabled={action.busy || !editing || !name.trim()}>
               Salvar
             </Button>

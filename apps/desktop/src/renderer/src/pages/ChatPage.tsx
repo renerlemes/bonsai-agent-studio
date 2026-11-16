@@ -63,7 +63,22 @@ export function ChatPage() {
   );
 }
 
-function ChatPane({ projectId, paneId, onClose }: { projectId: string | null; paneId: string | null; onClose?: () => void }) {
+export function ChatPane({
+  projectId,
+  paneId,
+  onClose,
+  usage = 'chat',
+  taskId,
+  taskTitle,
+}: {
+  projectId: string | null;
+  paneId: string | null;
+  onClose?: () => void;
+  /** `task` esconde título, importar e fechar. A conversa da página de chat passa a ser esta tarefa. */
+  usage?: 'chat' | 'task';
+  taskId?: string;
+  taskTitle?: string;
+}) {
   const conversation = useChatConversation(paneId);
   const items = conversation.items;
   const fileRef = useRef<HTMLInputElement>(null);
@@ -78,6 +93,7 @@ function ChatPane({ projectId, paneId, onClose }: { projectId: string | null; pa
   const [error, setError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const modelOptions = useMemo(() => modelChoices(assistants.data), [assistants.data]);
+  const taskUse = usage === 'task';
   const last = items[items.length - 1];
   const running = last?.role === 'assistant' && last.status === 'running';
   const canSend = !running && projectId !== null && text.trim().length > 0 && modelOptions.some((option) => option.id === model && !option.disabled);
@@ -94,20 +110,27 @@ function ChatPane({ projectId, paneId, onClose }: { projectId: string | null; pa
   }, [model, modelOptions, paneId, projectId]);
 
   useEffect(() => {
+    if (!taskUse || !projectId || !taskId) return;
+    openChatForTask(projectId, taskId, taskTitle ?? '');
+  }, [taskUse, projectId, taskId, taskTitle]);
+
+  useEffect(() => {
     if (!projectId || !paneId) return;
-    if (paneId !== projectId && !conversation.taskId) return;
+    if (taskUse) {
+      if (!taskId || conversation.taskId !== taskId) return;
+    } else if (paneId !== projectId && !conversation.taskId) return;
     let cancelled = false;
-    const taskId = conversation.taskId;
+    const savedTaskId = conversation.taskId;
     modelTouched.current = false;
-    void call('chat.get', { projectId, taskId }).then((saved) => {
+    void call('chat.get', { projectId, taskId: savedTaskId }).then((saved) => {
       if (cancelled || modelTouched.current || !saved) return;
       const applied = hydrateChat(paneId, saved);
-      if ((applied || taskId) && saved.adapterId && saved.model) setModel(chatModelValue(saved.adapterId, saved.model));
+      if ((applied || savedTaskId) && saved.adapterId && saved.model) setModel(chatModelValue(saved.adapterId, saved.model));
     });
     return () => {
       cancelled = true;
     };
-  }, [paneId, projectId, conversation.taskId]);
+  }, [paneId, projectId, conversation.taskId, taskUse, taskId]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -200,11 +223,11 @@ function ChatPane({ projectId, paneId, onClose }: { projectId: string | null; pa
   };
 
   const blank = items.length === 0 && conversation.taskId === null;
-  const canImport = blank && projectId !== null && paneId !== null;
+  const canImport = !taskUse && blank && projectId !== null && paneId !== null;
 
   return (
-    <div className="chat-pane">
-      {onClose || conversation.title || canImport ? (
+    <div className={`chat-pane${taskUse ? ' is-task' : ''}`}>
+      {!taskUse && (onClose || conversation.title || canImport) ? (
         <div className="chat-pane-head">
           {conversation.title ? (
             <div className="chat-gutter">
@@ -237,7 +260,7 @@ function ChatPane({ projectId, paneId, onClose }: { projectId: string | null; pa
           ) : null}
         </div>
       ) : null}
-      {importOpen && projectId && paneId ? (
+      {!taskUse && importOpen && projectId && paneId ? (
         <ImportChatDialog
           projectId={projectId}
           onClose={() => setImportOpen(false)}

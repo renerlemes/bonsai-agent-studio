@@ -556,9 +556,6 @@ function McpEditor({
           </div>
         </div>
         <div className="form-dialog-actions">
-          <Button onClick={close} disabled={action.busy || authAction.busy}>
-            Cancelar
-          </Button>
           <Button variant="primary" type="submit" disabled={action.busy || authAction.busy || !ready}>
             Salvar
           </Button>

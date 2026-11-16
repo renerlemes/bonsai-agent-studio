@@ -42,7 +42,7 @@ function TokenArrow({ direction }: { direction: 'up' | 'down' }) {
 }
 
 /** Acompanhamento da tarefa: terminal da execução e barra com agente, modelo, tokens, valor e tempo. */
-export function TaskSession({ task, columnName, onClose, onDelete }: { task: Task; columnName: string | null; onClose(): void; onDelete(): void }) {
+export function TaskSession({ task, columnName, embedded = false, onClose, onDelete }: { task: Task; columnName: string | null; embedded?: boolean; onClose(): void; onDelete?(): void }) {
   const runs = useAsync(() => call('runs.list', { limit: 200 }), [task.id]);
   const agents = useAsync(
     () => (task.projectId ? call('agents.list', { projectId: task.projectId }) : Promise.resolve([] as AgentDefinition[])),
@@ -61,12 +61,13 @@ export function TaskSession({ task, columnName, onClose, onDelete }: { task: Tas
   useEffect(() => subscribe('run.updated', () => runs.reload()), [runs.reload]);
 
   useEffect(() => {
+    if (embedded) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [embedded, onClose]);
 
   useEffect(() => {
     if (!runId) {
@@ -171,32 +172,8 @@ export function TaskSession({ task, columnName, onClose, onDelete }: { task: Tas
           : 'Esta execução não registrou saída.'
         : null;
 
-  return (
-    <div className="confirm-backdrop task-session-backdrop" onMouseDown={onClose}>
-      <div
-        className="form-dialog task-session"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="task-session-title"
-        data-testid="task-session"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="form-dialog-head">
-          <h2 id="task-session-title">
-            <span className="task-session-id">{taskVisibleId(task)}</span>
-            <span className="task-session-name">{task.title}</span>
-          </h2>
-          <button type="button" className="task-icon danger" aria-label={`Excluir ${task.title}`} title="Excluir" onClick={onDelete}>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-          <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-              <path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
+  const panel = (
+    <>
         <div className="task-session-body">
           <ErrorBanner message={runs.error ?? details.error ?? eventsError} />
           <div
@@ -287,6 +264,31 @@ export function TaskSession({ task, columnName, onClose, onDelete }: { task: Tas
             </span>
           ) : null}
         </footer>
+    </>
+  );
+  if (embedded) return <div className="task-session-embedded">{panel}</div>;
+  return (
+    <div className="confirm-backdrop task-session-backdrop" onMouseDown={onClose}>
+      <div className="form-dialog task-session" role="dialog" aria-modal="true" aria-labelledby="task-session-title" data-testid="task-session" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="form-dialog-head">
+          <h2 id="task-session-title">
+            <span className="task-session-id">{taskVisibleId(task)}</span>
+            <span className="task-session-name">{task.title}</span>
+          </h2>
+          {onDelete ? (
+            <button type="button" className="task-icon danger" aria-label={`Excluir ${task.title}`} title="Excluir" onClick={onDelete}>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.2 4.2h9.6M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          ) : null}
+          <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        {panel}
       </div>
     </div>
   );

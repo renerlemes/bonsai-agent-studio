@@ -354,7 +354,7 @@ function ProjectSettingsDialog({
 }) {
   if (blocked) {
     return (
-      <Dialog title={connection.name} description={integrationKind(provider)} testId="project-integration-settings" onClose={onClose} actions={<Button onClick={onClose}>Cancelar</Button>}>
+      <Dialog title={connection.name} description={integrationKind(provider)} testId="project-integration-settings" onClose={onClose}>
         <p className="muted small">Não foi possível carregar a configuração desta integração.</p>
       </Dialog>
     );
@@ -404,14 +404,9 @@ function ProjectNameForm({
       testId="project-integration-settings"
       onClose={onClose}
       actions={
-        <>
-          <Button onClick={onClose} disabled={action.busy}>
-            Cancelar
-          </Button>
-          <Button variant="primary" type="submit" form="project-name-fields" disabled={action.busy || !ready}>
-            Salvar
-          </Button>
-        </>
+        <Button variant="primary" type="submit" form="project-name-fields" disabled={action.busy || !ready}>
+          Salvar
+        </Button>
       }>
       <form
         id="project-name-fields"
@@ -549,14 +544,9 @@ function LinearBindingForm({
       testId="project-integration-settings"
       onClose={onClose}
       actions={
-        <>
-          <Button onClick={onClose} disabled={action.busy}>
-            Cancelar
-          </Button>
-          <Button variant="primary" type="submit" form="linear-integration-fields" disabled={action.busy || !ready}>
-            Salvar
-          </Button>
-        </>
+        <Button variant="primary" type="submit" form="linear-integration-fields" disabled={action.busy || !ready}>
+          Salvar
+        </Button>
       }>
       <form
         id="linear-integration-fields"
@@ -820,14 +810,9 @@ function ProjectBindingForm({
       testId="project-integration-settings"
       onClose={onClose}
       actions={
-        <>
-          <Button onClick={onClose} disabled={action.busy}>
-            Cancelar
-          </Button>
-          <Button variant="primary" type="submit" form="project-integration-fields" disabled={action.busy || !canSave}>
-            Salvar
-          </Button>
-        </>
+        <Button variant="primary" type="submit" form="project-integration-fields" disabled={action.busy || !canSave}>
+          Salvar
+        </Button>
       }>
       <form
         id="project-integration-fields"
@@ -988,12 +973,9 @@ function IntegrationDialogs({ providers, providersLoading, setup, projectId }: {
           testId="integration-picker"
           onClose={setup.close}
           actions={
-            <>
-              <Button onClick={setup.close}>Cancelar</Button>
-              <Button variant="primary" disabled={!chosen} onClick={continuePick}>
-                Continuar
-              </Button>
-            </>
+            <Button variant="primary" disabled={!chosen} onClick={continuePick}>
+              Continuar
+            </Button>
           }>
           <Field label="Tipo">
             <MenuSelect
@@ -1054,14 +1036,9 @@ function ConnectionForm({ provider, connection, projectId, onDone }: { provider:
       testId="integration-form"
       onClose={() => onDone()}
       actions={
-        <>
-          <Button onClick={() => onDone()} disabled={action.busy}>
-            Cancelar
-          </Button>
-          <Button variant="primary" type="submit" form="integration-form-fields" disabled={action.busy || !name.trim() || missing.length > 0 || needsSecret}>
-            Salvar
-          </Button>
-        </>
+        <Button variant="primary" type="submit" form="integration-form-fields" disabled={action.busy || !name.trim() || missing.length > 0 || needsSecret}>
+          Salvar
+        </Button>
       }>
       <form
         id="integration-form-fields"

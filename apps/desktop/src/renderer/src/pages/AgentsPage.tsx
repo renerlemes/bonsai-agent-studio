@@ -522,9 +522,6 @@ function AgentEditor({
         </div>
         <div className="form-dialog-body stack">{fields}</div>
         <div className="form-dialog-actions">
-          <Button onClick={close} disabled={action.busy}>
-            Cancelar
-          </Button>
           <Button variant="primary" type="submit" disabled={action.busy || !form.name.trim() || !assistantReady}>
             Salvar
           </Button>

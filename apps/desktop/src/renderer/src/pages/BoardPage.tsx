@@ -1,18 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { createPortal } from 'react-dom';
 import type { BoardColumn, Task, TaskSource } from '@agent-studio/contracts';
 import { call, subscribe } from '../api';
 import { ColumnManager } from '../components/ColumnManager';
 import { ColumnGlyph, GripIcon } from '../components/ColumnIcons';
 import { layoutCenter, rememberEdges, shiftColumn, slide } from '../column-order';
 import { useApp, type BoardView } from '../app-context';
-import { openChatForTask } from '../chat-store';
 import { useAction, useAsync } from '../hooks';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity, type TaskActivity } from '../running-tasks';
 import { LinearIcon } from '../icons';
-import { AzureDevOpsIcon, CloseIcon, Empty, ErrorBanner, HouseIcon, PageHeader, PencilIcon, TaskActivityMark, TrashIcon, confirmAction } from '../ui';
-import { TaskSession } from '../components/TaskSession';
-import { AddTaskMenu, TaskEditor, TaskToolbar, TasksPage } from './TasksPage';
+import { AzureDevOpsIcon, CloseIcon, Empty, ErrorBanner, HouseIcon, PageHeader, TaskActivityMark } from '../ui';
+import { AddTaskMenu, TaskDialog, TaskEditor, TaskToolbar, TasksPage } from './TasksPage';
 
 type TaskDrag = { taskId: string; columnId: string; index: number };
 type CardArm = {
@@ -60,18 +57,17 @@ const SOURCE_LABEL: Record<Exclude<TaskSource, 'local'>, string> = {
 
 /** Quadro das tarefas do projeto selecionado na árvore. */
 export function BoardPage() {
-  const { currentProject, boardView, setBoardView, navigate } = useApp();
+  const { currentProject, boardView, setBoardView } = useApp();
   const action = useAction();
   const activity = useTaskActivity();
   const [creatingTask, setCreatingTask] = useState(false);
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [openedTaskId, setOpenedTaskId] = useState<string | null>(null);
   const [taskSearch, setTaskSearch] = useState('');
   const [taskColumnId, setTaskColumnId] = useState('');
   const [managingId, setManagingId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
   const [taskDrag, setTaskDrag] = useState<TaskDrag | null>(null);
-  const [sessionTaskId, setSessionTaskId] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef<string | null>(null);
@@ -340,18 +336,8 @@ export function BoardPage() {
     armListen.current.remove();
   };
   const openTask = (taskId: string) => {
-    const task = (tasksRef.current ?? []).find((item) => item.id === taskId);
-    const kind = task?.executionKind ?? (task?.workflowId ? 'workflow' : task?.agentId ? 'agent' : null);
-    if (task && kind === 'chat' && task.projectId) {
-      openChatForTask(task.projectId, task.id, task.title);
-      navigate({ page: 'chat' });
-      return;
-    }
-    if (task && kind === 'workflow' && task.workflowId) {
-      navigate({ page: 'workflows', id: task.workflowId });
-      return;
-    }
-    setSessionTaskId(taskId);
+    setCreatingTask(false);
+    setOpenedTaskId(taskId);
   };
   armHandlers.current.move = (event) => {
     const arm = armRef.current;
@@ -369,8 +355,11 @@ export function BoardPage() {
     trackTaskDrag(event);
   };
   armHandlers.current.up = () => {
-    if (!armRef.current) return;
+    const arm = armRef.current;
+    if (!arm) return;
+    const taskId = arm.taskId;
     releaseArm();
+    openTask(taskId);
   };
   armHandlers.current.cancel = () => {
     if (!armRef.current) return;
@@ -440,26 +429,13 @@ export function BoardPage() {
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
-  const removeTask = (task: Task) => {
-    void (async () => {
-      const ok = await confirmAction(`A tarefa “${task.title}” será excluída.`, { title: 'Excluir tarefa' });
-      if (!ok) return;
-      await action.run(async () => {
-        const result = await call('tasks.delete', { id: task.id });
-        if (!result.deleted) throw new Error('Não foi possível excluir a tarefa.');
-        setSessionTaskId((current) => (current === task.id ? null : current));
-        tasks.reload();
-      });
-    })();
-  };
-
-  const sessionTask = sessionTaskId ? (boardTasks.find((task) => task.id === sessionTaskId) ?? null) : null;
+  const openedTask = openedTaskId ? (boardTasks.find((task) => task.id === openedTaskId) ?? null) : null;
   const allColumns = columns.data ?? [];
   const savedColumns = allColumns.filter((column) => !column.archived);
   const visualIds = dragOrder ?? savedColumns.map((column) => column.id);
 
   return (
-    <div className="page board-page">
+    <div className={`page board-page${taskDrag ? ' is-dragging-card' : ''}`}>
       {boardHeader}
       <TaskToolbar
         search={taskSearch}
@@ -478,7 +454,7 @@ export function BoardPage() {
           <AddTaskMenu
             projectId={project.id}
             onAdd={() => {
-              setEditingTask(null);
+              setOpenedTaskId(null);
               setCreatingTask(true);
             }}
             onImported={() => tasks.reload()}
@@ -568,13 +544,7 @@ export function BoardPage() {
                       armListen.current.add();
                     }}
                   >
-                    <CardFace
-                      task={task}
-                      activity={activity.tasks.get(task.id) ?? null}
-                      onDetails={role === 'card' ? () => openTask(task.id) : undefined}
-                      onEdit={role === 'card' ? () => { setCreatingTask(false); setEditingTask(task); } : undefined}
-                      onDelete={role === 'card' ? () => removeTask(task) : undefined}
-                    />
+                    <CardFace task={task} activity={activity.tasks.get(task.id) ?? null} />
                   </article>
                 ))}
               </div>
@@ -598,22 +568,15 @@ export function BoardPage() {
           }}
         />
       ) : null}
-      {editingTask ? (
-        <TaskEditor
-          task={editingTask}
-          onCancel={() => setEditingTask(null)}
+      {openedTask ? (
+        <TaskDialog
+          task={openedTask}
+          columnName={allColumns.find((column) => column.id === openedTask.columnId)?.name ?? null}
+          onClose={() => setOpenedTaskId(null)}
           onSaved={() => {
-            setEditingTask(null);
+            setOpenedTaskId(null);
             tasks.reload();
           }}
-        />
-      ) : null}
-      {sessionTask ? (
-        <TaskSession
-          task={sessionTask}
-          columnName={allColumns.find((column) => column.id === sessionTask.columnId)?.name ?? null}
-          onClose={() => setSessionTaskId(null)}
-          onDelete={() => removeTask(sessionTask)}
         />
       ) : null}
       {managingId ? (
@@ -633,25 +596,12 @@ export function BoardPage() {
   );
 }
 
-function CardFace({
-  task,
-  activity = null,
-  onDetails,
-  onEdit,
-  onDelete,
-}: {
-  task: Task | null;
-  activity?: TaskActivity | null;
-  onDetails?: () => void;
-  onEdit?: () => void;
-  onDelete?: () => void;
-}) {
+function CardFace({ task, activity = null }: { task: Task | null; activity?: TaskActivity | null }) {
   if (!task) return null;
   return (
     <>
       <div className="board-card-top">
-        <TaskIdentity task={task} onEdit={task.source === 'local' ? onEdit : undefined} />
-        {onDetails && onEdit && onDelete ? <CardMenu title={task.title} onDetails={onDetails} onEdit={onEdit} onDelete={onDelete} /> : null}
+        <TaskIdentity task={task} />
       </div>
       <strong className="board-card-title">{task.title}</strong>
       {task.labels.length > 0 ? <div className="muted small">{task.labels.join(' · ')}</div> : null}
@@ -667,127 +617,7 @@ function CardFace({
   );
 }
 
-function CardMenu({ title, onDetails, onEdit, onDelete }: { title: string; onDetails(): void; onEdit(): void; onDelete(): void }) {
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLUListElement>(null);
-  const [open, setOpen] = useState(false);
-  const [box, setBox] = useState<{ top: number; left: number } | null>(null);
-
-  useLayoutEffect(() => {
-    if (!open) {
-      setBox(null);
-      return;
-    }
-    const button = buttonRef.current;
-    const panel = panelRef.current;
-    if (!button || !panel) return;
-    const anchor = button.getBoundingClientRect();
-    const width = panel.offsetWidth;
-    const height = panel.offsetHeight;
-    const margin = 8;
-    let top = anchor.bottom + 4;
-    if (top + height > window.innerHeight - margin) top = Math.max(margin, anchor.top - height - 4);
-    let left = anchor.right - width;
-    left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
-    setBox((current) => (current?.top === top && current.left === left ? current : { top, left }));
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (buttonRef.current?.contains(target) || panelRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    const dismiss = () => setOpen(false);
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', dismiss, true);
-    window.addEventListener('resize', dismiss);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', dismiss, true);
-      window.removeEventListener('resize', dismiss);
-    };
-  }, [open]);
-
-  const choose = (action: () => void) => {
-    setOpen(false);
-    action();
-  };
-
-  return (
-    <>
-      <button
-        ref={buttonRef}
-        type="button"
-        className="tree-action board-card-menu"
-        aria-label={`Opções de ${title}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          setOpen((current) => !current);
-        }}
-      >
-        <span className="tree-action-icon">
-          <DotsIcon />
-        </span>
-      </button>
-      {open
-        ? createPortal(
-            <ul ref={panelRef} className="workspace-corner-menu tree-dropdown" role="menu" style={{ top: box?.top ?? 0, left: box?.left ?? 0, visibility: box ? 'visible' : 'hidden' }}>
-              <li role="none">
-                <button type="button" role="menuitem" onClick={() => choose(onDetails)}>
-                  <DetailsIcon />
-                  <span>Detalhes</span>
-                </button>
-              </li>
-              <li role="none">
-                <button type="button" role="menuitem" onClick={() => choose(onEdit)}>
-                  <PencilIcon />
-                  <span>Editar</span>
-                </button>
-              </li>
-              <li className="tree-dropdown-sep" role="separator" />
-              <li role="none">
-                <button type="button" role="menuitem" className="danger" onClick={() => choose(onDelete)}>
-                  <TrashIcon />
-                  <span>Excluir</span>
-                </button>
-              </li>
-            </ul>,
-            document.body,
-          )
-        : null}
-    </>
-  );
-}
-
-function DetailsIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.5 4.2h9M3.5 8h9M3.5 11.8h5.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function DotsIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="3.5" r="1.15" fill="currentColor" />
-      <circle cx="8" cy="8" r="1.15" fill="currentColor" />
-      <circle cx="8" cy="12.5" r="1.15" fill="currentColor" />
-    </svg>
-  );
-}
-
-function TaskIdentity({ task, onEdit }: { task: Task; onEdit?: () => void }) {
+function TaskIdentity({ task }: { task: Task }) {
   const raw = task.source === 'local' ? (task.localNumber == null ? null : String(task.localNumber)) : task.externalKey;
   if (!raw) return null;
   const number = raw.startsWith('#') ? raw : `#${raw}`;
@@ -804,21 +634,10 @@ function TaskIdentity({ task, onEdit }: { task: Task; onEdit?: () => void }) {
       title={`Abrir no ${label}`}
       aria-label={`Abrir ${number} no ${label}`}
       onDragStart={(event) => event.preventDefault()}
-      onMouseDown={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
     >
       {number}
     </a>
-  ) : onEdit ? (
-    <button
-      type="button"
-      className="board-card-key mono"
-      title="Editar"
-      aria-label={`Editar ${number}`}
-      onMouseDown={(event) => event.stopPropagation()}
-      onClick={onEdit}
-    >
-      {number}
-    </button>
   ) : (
     <span className="board-card-key mono">{number}</span>
   );

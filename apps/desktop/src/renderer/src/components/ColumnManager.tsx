@@ -551,9 +551,6 @@ export function ColumnManager({
           )}
         </div>
         <footer className="cm-foot">
-          <Button type="button" onClick={close} disabled={action.busy}>
-            Cancelar
-          </Button>
           <Button variant="primary" type="submit" disabled={action.busy || !columnsReady}>
             Salvar
           </Button>
@@ -1074,9 +1071,6 @@ function MoveColumnDialog({
           </section>
         </div>
         <footer className="form-dialog-actions">
-          <Button type="button" onClick={onClose}>
-            Cancelar
-          </Button>
           <Button variant="primary" type="submit" disabled={!ready}>
             Salvar
           </Button>

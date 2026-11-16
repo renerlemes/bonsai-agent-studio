@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { AgentDefinition, BoardColumn, IntegrationConnection, NormalizedExternalTask, ProjectIntegrationBinding, SaveTaskInput, Task, TaskExecutionKind, TaskProviderInfo, TaskSource, WorkflowDefinition } from '@agent-studio/contracts';
 import { call, errorMessage, subscribe } from '../api';
 import { JiraIcon, LinearIcon } from '../icons';
 import { useApp } from '../app-context';
 import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
 import { useAction, useAsync } from '../hooks';
-import { openChatForTask } from '../chat-store';
 import { TaskSession } from '../components/TaskSession';
+import { ChatPane } from './ChatPage';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity } from '../running-tasks';
 import {
   Badge,
   Button,
   CapsuleButton,
+  SplitCapsule,
   ChevronIcon,
   CloseIcon,
   AzureDevOpsIcon,
@@ -24,7 +25,6 @@ import {
   MenuSelect,
   MenuOptionList,
   PageHeader,
-  PencilIcon,
   PlusIcon,
   TaskActivityMark,
   TrashIcon,
@@ -92,7 +92,7 @@ function TaskId({ task, onEdit }: { task: Task; onEdit(): void }) {
   const id = !number ? (
     <span className="task-id mono">—</span>
   ) : href ? (
-    <a className="task-id mono" href={href} target="_blank" rel="noreferrer" title={`Abrir no ${label}`} aria-label={`Abrir ${number} no ${label}`}>
+    <a className="task-id mono" href={href} target="_blank" rel="noreferrer" title={`Abrir no ${label}`} aria-label={`Abrir ${number} no ${label}`} onClick={(event) => event.stopPropagation()}>
       {number}
     </a>
   ) : task.source === 'local' ? (
@@ -115,14 +115,6 @@ function SourceIcon({ source }: { source: TaskSource }) {
   if (source === 'azure_devops') return <AzureDevOpsIcon className="source-azure" />;
   if (source === 'linear') return <LinearIcon />;
   return <JiraIcon />;
-}
-
-function DetailsIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.5 4.2h9M3.5 8h9M3.5 11.8h5.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
-  );
 }
 
 function executionKindOf(task: Task): TaskExecutionKind | null {
@@ -230,7 +222,7 @@ export function TasksPage({
   onSearchChange?(value: string): void;
   onColumnChange?(value: string): void;
 } = {}) {
-  const { currentProject, navigate } = useApp();
+  const { currentProject } = useApp();
   const action = useAction();
   const [searchState, setSearchState] = useState('');
   const [columnState, setColumnState] = useState('');
@@ -243,9 +235,8 @@ export function TasksPage({
   const agents = useAsync(() => (currentProject ? call('agents.list', { projectId: currentProject.id }) : Promise.resolve([] as AgentDefinition[])), [currentProject?.id]);
   const activity = useTaskActivity();
   const columnMoves = useColumnMoves();
-  const [editing, setEditing] = useState<Task | null>(null);
   const [creating, setCreating] = useState(false);
-  const [sessionTaskId, setSessionTaskId] = useState<string | null>(null);
+  const [opened, setOpened] = useState<Task | null>(null);
 
   const tasks = useAsync(
     () =>
@@ -266,8 +257,7 @@ export function TasksPage({
       if (!ok) return;
       await action.run(async () => {
         await call('tasks.delete', { id: task.id });
-        if (editing?.id === task.id) setEditing(null);
-        setSessionTaskId((current) => (current === task.id ? null : current));
+        setOpened((current) => (current?.id === task.id ? null : current));
         tasks.reload();
       });
     })();
@@ -288,26 +278,17 @@ export function TasksPage({
     .filter((task) => (columnId ? task.columnId === columnId : !archivedColumnId || task.columnId !== archivedColumnId))
     .sort((a, b) => compareTasksOnBoard(boardColumns.data ?? [], a, b));
   const columnsById = new Map((boardColumns.data ?? []).map((column) => [column.id, column]));
-  const openDetails = (task: Task) => {
-    const kind = executionKindOf(task);
-    if (kind === 'chat' && task.projectId) {
-      openChatForTask(task.projectId, task.id, task.title);
-      navigate({ page: 'chat' });
-      return;
-    }
-    if (kind === 'workflow' && task.workflowId) {
-      navigate({ page: 'workflows', id: task.workflowId });
-      return;
-    }
-    setSessionTaskId(task.id);
+  const openTask = (task: Task) => {
+    setCreating(false);
+    setOpened(task);
   };
-  const sessionTask = sessionTaskId ? (tasks.data?.find((task) => task.id === sessionTaskId) ?? null) : null;
+  const openedTask = opened ? (tasks.data?.find((task) => task.id === opened.id) ?? opened) : null;
   const workflowsById = new Map((workflows.data ?? []).filter((workflow) => workflow.projectId === currentProject.id).map((workflow) => [workflow.id, workflow]));
   const agentsById = new Map((agents.data ?? []).map((agent) => [agent.id, agent]));
 
   const openCreate = () => {
     setCreating(true);
-    setEditing(null);
+    setOpened(null);
   };
   const addMenu = (
     <AddTaskMenu projectId={currentProject.id} onAdd={openCreate} onImported={() => tasks.reload()} />
@@ -335,17 +316,13 @@ export function TasksPage({
       <div className={embedded ? 'board-list task-list' : 'task-list'}>
         {embedded ? null : toolbar}
         <ErrorBanner message={action.error ?? tasks.error} onClose={action.clear} />
-        {creating || editing ? (
+        {creating ? (
           <TaskEditor
-            key={editing?.id ?? 'new'}
-            task={editing}
-            onCancel={() => {
-              setCreating(false);
-              setEditing(null);
-            }}
+            key="new"
+            task={null}
+            onCancel={() => setCreating(false)}
             onSaved={() => {
               setCreating(false);
-              setEditing(null);
               tasks.reload();
             }}
           />
@@ -366,14 +343,8 @@ export function TasksPage({
             {visibleTasks.map((task) => {
               const mark = activity.tasks.get(task.id) ?? null;
               return (
-                <div key={task.id} className="task-row">
-                  <TaskId
-                    task={task}
-                    onEdit={() => {
-                      setEditing(task);
-                      setCreating(false);
-                    }}
-                  />
+                <div key={task.id} className="task-row is-clickable" onClick={() => openTask(task)}>
+                  <TaskId task={task} onEdit={() => openTask(task)} />
                   <div className="task-main">
                     <span className="task-title ellipsis">{task.title}</span>
                     {task.description ? <div className="task-desc">{task.description}</div> : null}
@@ -386,21 +357,7 @@ export function TasksPage({
                   </div>
                   <div className="task-labels">{task.labels.length > 0 ? task.labels.map((label) => <Badge key={label}>{label}</Badge>) : <span className="muted">—</span>}</div>
                   <div className="task-activity">{mark ? <TaskActivityMark activity={mark} /> : <span className="muted">—</span>}</div>
-                  <div className="task-actions">
-                    <button type="button" className="task-icon" aria-label={`Detalhes de ${task.title}`} title="Detalhes" onClick={() => openDetails(task)}>
-                      <DetailsIcon />
-                    </button>
-                    <button
-                      type="button"
-                      className="task-icon"
-                      aria-label={`Editar ${task.title}`}
-                      title="Editar"
-                      onClick={() => {
-                        setEditing(task);
-                        setCreating(false);
-                      }}>
-                      <PencilIcon />
-                    </button>
+                  <div className="task-actions" onClick={(event) => event.stopPropagation()}>
                     <button type="button" className="task-icon danger" aria-label={`Excluir ${task.title}`} title="Excluir" onClick={() => remove(task)}>
                       <TrashIcon />
                     </button>
@@ -411,12 +368,15 @@ export function TasksPage({
           </div>
         ) : null}
       </div>
-      {sessionTask ? (
-        <TaskSession
-          task={sessionTask}
-          columnName={sessionTask.columnId ? (columnsById.get(sessionTask.columnId)?.name ?? null) : null}
-          onClose={() => setSessionTaskId(null)}
-          onDelete={() => remove(sessionTask)}
+      {openedTask ? (
+        <TaskDialog
+          task={openedTask}
+          columnName={openedTask.columnId ? (columnsById.get(openedTask.columnId)?.name ?? null) : null}
+          onClose={() => setOpened(null)}
+          onSaved={() => {
+            setOpened(null);
+            tasks.reload();
+          }}
         />
       ) : null}
     </>
@@ -424,7 +384,66 @@ export function TasksPage({
   return embedded ? body : <div className="page">{body}</div>;
 }
 
-export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task: Task | null; initialColumnId?: string | null; onSaved(t: Task): void; onCancel(): void }) {
+export function TaskDialog({
+  task,
+  columnName,
+  onClose,
+  onSaved,
+}: {
+  task: Task;
+  columnName: string | null;
+  onClose(): void;
+  onSaved(task: Task): void;
+}) {
+  const chat = executionKindOf(task) === 'chat';
+  const [tab, setTab] = useState<'details' | 'run'>('details');
+  const number = taskDisplayId(task);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('[data-testid="confirm-dialog"]') || document.querySelector('.menu-select-menu')) return;
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="confirm-backdrop task-session-backdrop" onMouseDown={onClose}>
+      <div className="form-dialog task-dialog" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="form-dialog-head">
+          <h2 id="task-dialog-title">
+            {number ? <span className="task-session-id">{number}</span> : null}
+            <span className="task-session-name">{task.title}</span>
+          </h2>
+          <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </div>
+        <div className="task-dialog-switch">
+          <div className="theme-segment" role="radiogroup" aria-label="Seção da tarefa">
+            <button type="button" role="radio" aria-checked={tab === 'details'} className={tab === 'details' ? 'on' : ''} onClick={() => setTab('details')}>
+              Detalhes
+            </button>
+            <button type="button" role="radio" aria-checked={tab === 'run'} className={tab === 'run' ? 'on' : ''} onClick={() => setTab('run')}>
+              Execução
+            </button>
+          </div>
+        </div>
+        <div className="task-dialog-pane" hidden={tab !== 'details'}>
+          <TaskEditor embedded task={task} onCancel={onClose} onSaved={onSaved} />
+        </div>
+        <div className="task-dialog-pane" hidden={tab !== 'run'}>
+          {chat && task.projectId ? (
+            <ChatPane usage="task" projectId={task.projectId} paneId={task.projectId} taskId={task.id} taskTitle={task.title} />
+          ) : (
+            <TaskSession embedded task={task} columnName={columnName} onClose={onClose} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function TaskEditor({ task, initialColumnId, embedded = false, onSaved, onCancel }: { task: Task | null; initialColumnId?: string | null; embedded?: boolean; onSaved(t: Task): void; onCancel(): void }) {
   const { currentProject } = useApp();
   const action = useAction();
   const projectId = task?.projectId ?? currentProject?.id ?? null;
@@ -484,6 +503,7 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
     if (!action.busy) onCancel();
   };
   useEffect(() => {
+    if (embedded) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close();
     };
@@ -497,28 +517,8 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
     setKind(next);
     setForm({ ...form, executionKind: next || null, workflowId: next === 'workflow' ? form.workflowId : null, agentId: next === 'agent' ? (form.agentId ?? null) : null });
   };
-  return (
-    <div className="confirm-backdrop" onMouseDown={close}>
-      <form
-        className="form-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="task-form-title"
-        data-testid="task-form"
-        onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (action.busy || !form.title.trim() || !executionReady) return;
-          void save();
-        }}>
-        <div className="form-dialog-head">
-          <h2 id="task-form-title">{task ? 'Editar tarefa' : 'Nova tarefa'}</h2>
-          <button type="button" className="confirm-close" aria-label="Fechar" onClick={close}>
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-              <path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
+  const formBody = (
+    <>
         <div className="form-dialog-body stack">
           <Field label="Título" required>
             <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} maxLength={500} autoFocus />
@@ -605,14 +605,35 @@ export function TaskEditor({ task, initialColumnId, onSaved, onCancel }: { task:
         </div>
         <div className="form-dialog-actions">
           <span className="form-dialog-actions-end">
-            <Button onClick={close} disabled={action.busy}>
-              Cancelar
-            </Button>
             <Button variant="primary" type="submit" disabled={action.busy || !form.title.trim() || !executionReady}>
               Salvar
             </Button>
           </span>
         </div>
+    </>
+  );
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (action.busy || !form.title.trim() || !executionReady) return;
+    void save();
+  };
+  if (embedded) {
+    return (
+      <form className="task-dialog-form" data-testid="task-form" onSubmit={onSubmit}>
+        {formBody}
+      </form>
+    );
+  }
+  return (
+    <div className="confirm-backdrop" onMouseDown={close}>
+      <form className="form-dialog" role="dialog" aria-modal="true" aria-labelledby="task-form-title" data-testid="task-form" onMouseDown={(event) => event.stopPropagation()} onSubmit={onSubmit}>
+        <div className="form-dialog-head">
+          <h2 id="task-form-title">{task ? 'Editar tarefa' : 'Nova tarefa'}</h2>
+          <button type="button" className="confirm-close" aria-label="Fechar" onClick={close}>
+            <CloseIcon />
+          </button>
+        </div>
+        {formBody}
       </form>
     </div>
   );
@@ -664,35 +685,37 @@ export function AddTaskMenu({ projectId, onAdd, onImported }: { projectId: strin
   }, [open]);
   return (
     <div className="task-add-menu" ref={rootRef}>
-      <CapsuleButton className="theme-segment-label" label="Adicionar" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+      <SplitCapsule
+        label="Adicionar"
+        menuLabel="Mais opções"
+        menuOpen={open}
+        onClick={() => {
+          setOpen(false);
+          onAdd();
+        }}
+        onMenu={() => setOpen((current) => !current)}
+      >
         <PlusIcon />
         Adicionar
-      </CapsuleButton>
+      </SplitCapsule>
       {open ? (
         <ul className="workspace-corner-menu menu-select-menu" role="menu" aria-label="Adicionar">
           <MenuOptionList
             optionRole="menuitem"
-            options={[
-              { id: 'local', label: 'Tarefa', group: 'Local', icon: <HouseIcon /> },
-              ...items.map((connection) => {
-                const ready = configured(connection);
-                return {
-                  id: connection.id,
-                  label: sourceLabel(connection.provider),
-                  description: connection.name,
-                  group: 'Integrações',
-                  icon: connection.provider === 'azure_devops' ? <AzureDevOpsIcon /> : <LinearIcon />,
-                  disabled: !ready,
-                  title: ready ? undefined : 'Configure esta integração no projeto',
-                };
-              }),
-            ]}
+            options={items.map((connection) => {
+              const ready = configured(connection);
+              return {
+                id: connection.id,
+                label: sourceLabel(connection.provider),
+                description: connection.name,
+                group: 'Integrações',
+                icon: connection.provider === 'azure_devops' ? <AzureDevOpsIcon /> : <LinearIcon />,
+                disabled: !ready,
+                title: ready ? undefined : 'Configure esta integração no projeto',
+              };
+            })}
             onPick={(id) => {
               setOpen(false);
-              if (id === 'local') {
-                onAdd();
-                return;
-              }
               const connection = items.find((item) => item.id === id);
               if (connection && configured(connection)) setImporting(connection);
             }}
@@ -930,9 +953,6 @@ function LinearImportDialog({
           <ErrorBanner message={loadError ?? action.error} onClose={action.clear} />
         </div>
         <div className="form-dialog-actions">
-          <Button onClick={onClose} disabled={action.busy}>
-            Cancelar
-          </Button>
           {!itemsLoading ? (
             <Button variant="primary" disabled={action.busy || selected.length === 0} onClick={() => void importSelected()}>
               Importar
@@ -1183,9 +1203,6 @@ function AzureImportDialog({
             />
           </div>
           <div className="form-dialog-actions">
-            <Button onClick={onClose} disabled={action.busy}>
-              Cancelar
-            </Button>
             {iterationId && !itemsLoading ? (
               <Button variant="primary" disabled={action.busy || selected.length === 0} onClick={() => void importSelected()}>
                 Importar

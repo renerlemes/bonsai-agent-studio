@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ButtonHTML
 import { createPortal } from 'react-dom';
 import type { NodeStatus, RunStatus } from '@agent-studio/contracts';
 import type { TaskActivity } from './running-tasks';
-import { ApprovalIcon, ChevronIcon, CloseIcon, ErrorIcon, EyeClosedIcon, EyeOpenIcon, ImportIcon, PlusIcon, RunningIcon, SuccessIcon } from './icons';
+import { ApprovalIcon, ChevronIcon, CloseIcon, DotsIcon, ErrorIcon, EyeClosedIcon, EyeOpenIcon, ImportIcon, PlusIcon, RunningIcon, SuccessIcon } from './icons';
 
 export { AzureDevOpsIcon, ChevronIcon, CloseIcon, ExportIcon, EyeIcon, HouseIcon, ImportIcon, PencilIcon, PlusIcon, TrashIcon } from './icons';
 
@@ -100,6 +100,43 @@ export function MenuOptionList({
   ));
 }
 
+/** Largura do texto das opções. O botão do chat é só o rótulo e não serve de medida. */
+function menuContentWidth(menu: HTMLElement): number {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;white-space:nowrap;pointer-events:none;';
+  document.body.appendChild(probe);
+  let widest = 0;
+  const consider = (text: string, source: HTMLElement, extra: number) => {
+    const style = getComputedStyle(source);
+    probe.style.fontFamily = style.fontFamily;
+    probe.style.fontSize = style.fontSize;
+    probe.style.fontWeight = style.fontWeight;
+    probe.style.fontStyle = style.fontStyle;
+    probe.style.letterSpacing = style.letterSpacing;
+    probe.textContent = text;
+    widest = Math.max(widest, probe.offsetWidth + extra);
+  };
+  for (const label of menu.querySelectorAll<HTMLElement>('.workspace-corner-label')) {
+    const style = getComputedStyle(label);
+    consider(label.textContent ?? '', label, parseFloat(style.paddingLeft) + parseFloat(style.paddingRight));
+  }
+  for (const button of menu.querySelectorAll<HTMLElement>('button')) {
+    const style = getComputedStyle(button);
+    const mark = button.querySelector<HTMLElement>('.menu-select-mark');
+    const icon = mark ? mark.getBoundingClientRect().width + 8 : 0;
+    const extra = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + icon;
+    for (const span of button.querySelectorAll<HTMLElement>(':scope > span:not(.menu-select-mark)')) {
+      if (span.classList.contains('menu-select-copy')) {
+        for (const line of span.querySelectorAll<HTMLElement>(':scope > span')) consider(line.textContent ?? '', line, extra);
+      } else consider(span.textContent ?? '', span, extra);
+    }
+  }
+  probe.remove();
+  const menuStyle = getComputedStyle(menu);
+  const chrome = parseFloat(menuStyle.paddingLeft) + parseFloat(menuStyle.paddingRight) + parseFloat(menuStyle.borderLeftWidth) + parseFloat(menuStyle.borderRightWidth);
+  return Math.ceil(widest + chrome + 2);
+}
+
 /** Lista no visual do menu de configurações. Busca, vários valores e ícone ficam nas telas que já usam isso. */
 export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
   const { label, options, disabled = false, loading = false, className, testId, searchable = false, clearable = true, onOpen } = props;
@@ -158,8 +195,13 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
     const maxHeight = Math.min(240, Math.max(80, openUp ? spaceAbove : spaceBelow));
     const height = Math.min(needed, maxHeight);
     const top = openUp ? Math.max(margin, rect.top - gap - height) : rect.bottom + gap;
-    const left = rect.left;
-    const width = rect.width;
+    const content = menu ? menuContentWidth(menu) : Math.max(rect.width, 220);
+    const scrolls = menu ? menu.scrollHeight > maxHeight + 1 : needed > maxHeight;
+    const width = Math.round(Math.min(Math.max(rect.width, content + (scrolls ? 12 : 0)), window.innerWidth - margin * 2));
+    let left = rect.left;
+    const overflowRight = left + width - (window.innerWidth - margin);
+    if (overflowRight > 0) left = Math.max(margin, left - overflowRight);
+    left = Math.round(left);
     setBox((current) => {
       if (current && current.top === top && current.left === left && current.width === width && current.maxHeight === maxHeight) return current;
       return { top, left, width, maxHeight };
@@ -440,6 +482,34 @@ export function MenuSelect(props: MenuSelectSingle | MenuSelectMany) {
       {loadingMark}
       {clearButton}
       {menu}
+    </div>
+  );
+}
+
+export function SplitCapsule({
+  label,
+  menuLabel,
+  menuOpen = false,
+  onClick,
+  onMenu,
+  children,
+}: {
+  label: string;
+  menuLabel: string;
+  menuOpen?: boolean;
+  onClick(): void;
+  onMenu(): void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="theme-segment theme-segment-icons theme-segment-split">
+      <button type="button" className="split-main" aria-label={label} title={label} onClick={onClick}>
+        {children}
+      </button>
+      <span className="split-rule" aria-hidden="true" />
+      <button type="button" className="split-more" aria-label={menuLabel} title={menuLabel} aria-haspopup="menu" aria-expanded={menuOpen} onClick={onMenu}>
+        <DotsIcon />
+      </button>
     </div>
   );
 }
@@ -849,7 +919,7 @@ export function ConfirmDialogHost() {
           ) : null}
         </div>
         <div className="confirm-actions">
-          <Button onClick={() => close(false)}>Cancelar</Button>
+          {request.confirmLabel === 'Excluir' ? <Button onClick={() => close(false)}>Cancelar</Button> : null}
           <button type="button" className="about-action danger" autoFocus data-testid="confirm-accept" onClick={() => close(true)}>
             {request.confirmLabel}
           </button>
