@@ -395,17 +395,30 @@ export class RuntimeService {
     return run;
   }
 
-  /** Executa o workflow ou o agente escolhido na tarefa. */
+  /** Executa o workflow ou o agente escolhido na tarefa. Sem descrição, não inicia processo e a coluna segue como sucesso. */
   executeTask(taskId: string, completedColumnIds: ReadonlySet<string> = new Set()): WorkflowRun | null {
     const task = this.db.tasks.find(taskId);
     if (!task?.projectId) return null;
-    if (task.executionKind === 'workflow' && task.workflowId) {
+    const workflow = task.executionKind === 'workflow' && task.workflowId;
+    const agent = task.executionKind === 'agent' && task.agentId;
+    if (!workflow && !agent) return null;
+    if (!task.description.trim()) {
+      this.finishEmptyTask(task, completedColumnIds);
+      return null;
+    }
+    if (workflow && task.workflowId) {
       return this.startRun({ workflowId: task.workflowId, projectId: task.projectId, taskId: task.id }, { keepTaskColumn: true, columnChain: completedColumnIds });
     }
-    if (task.executionKind === 'agent' && task.agentId) {
-      return this.startColumnAgent(task.id, completedColumnIds, { agentId: task.agentId });
-    }
-    return null;
+    return this.startColumnAgent(task.id, completedColumnIds, { agentId: task.agentId ?? undefined });
+  }
+
+  /** A automação de conclusão com sucesso roda sem criar execução. */
+  private finishEmptyTask(task: Task, seen: ReadonlySet<string>): void {
+    if (!task.projectId || !task.columnId) return;
+    const column = this.db.columns.list(task.projectId).find((item) => item.id === task.columnId);
+    if (!column) return;
+    const moved = this.runColumnAutomations(task, column, 'task_completed', 'success', seen, null, false);
+    this.opts.onRunUpdated?.('', 'SUCCEEDED', moved);
   }
 
   /**
