@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { chatTaskTitle, type ChatMode, type ChatToolStatus, type Task } from '@agent-studio/contracts';
+import { chatTaskTitle, type ChatMode, type ChatToolStatus, type Task, type TaskSource } from '@agent-studio/contracts';
 import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
 import {
@@ -23,6 +23,7 @@ import {
   type UserChatItem,
 } from '../chat-store';
 import { Markdown } from '../components/Markdown';
+import { AzureDevOpsIcon, HouseIcon, JiraIcon, LinearIcon } from '../icons';
 import { useAsync } from '../hooks';
 import { accountChoices, adapterModelChoices, AUTO_MODEL_ID } from '../model-options';
 import { ErrorBanner, Loading, MenuSelect } from '../ui';
@@ -473,11 +474,40 @@ export function ChatPane({
   );
 }
 
+function taskDisplayId(task: Task): string | null {
+  const raw = task.source === 'local' ? (task.localNumber == null ? null : String(task.localNumber)) : task.externalKey;
+  if (!raw) return null;
+  return raw.startsWith('#') ? raw : `#${raw}`;
+}
+
+function TaskOrigin({ task }: { task: Task }) {
+  const label = task.source === 'local' ? 'Local' : task.source === 'azure_devops' ? 'Azure DevOps' : task.source === 'linear' ? 'Linear' : 'Jira';
+  return (
+    <span className="chat-import-id" title={label}>
+      <SourceIcon source={task.source} />
+      <span className="chat-import-id-text">{taskDisplayId(task) ?? '—'}</span>
+    </span>
+  );
+}
+
+function SourceIcon({ source }: { source: TaskSource }) {
+  if (source === 'local') return <HouseIcon />;
+  if (source === 'azure_devops') return <AzureDevOpsIcon className="source-azure" />;
+  if (source === 'linear') return <LinearIcon />;
+  return <JiraIcon />;
+}
+
 function ImportChatDialog({ projectId, onClose, onPick }: { projectId: string; onClose: () => void; onPick: (task: Task) => void }) {
   const tasks = useAsync(() => call('tasks.list', { projectId }), [projectId]);
   const columns = useAsync(() => call('columns.list', { projectId }), [projectId]);
   const openTaskIds = useOpenChatTaskIds(projectId);
-  const chats = (tasks.data ?? []).filter((task) => task.executionKind === 'chat');
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLocaleLowerCase('pt-BR').replace(/^#/, '');
+  const listed = (tasks.data ?? []).filter((task) => {
+    if (!needle) return true;
+    const id = task.source === 'local' ? String(task.localNumber ?? '') : (task.externalKey ?? '');
+    return task.title.toLocaleLowerCase('pt-BR').includes(needle) || task.description.toLocaleLowerCase('pt-BR').includes(needle) || id.toLocaleLowerCase('pt-BR').includes(needle);
+  });
   const columnById = new Map((columns.data ?? []).map((column) => [column.id, column]));
   const open = new Set(openTaskIds);
   useEffect(() => {
@@ -498,28 +528,48 @@ function ImportChatDialog({ projectId, onClose, onPick }: { projectId: string; o
         </div>
         <div className="form-dialog-body">
           <ErrorBanner message={tasks.error ?? columns.error} />
+          <label className="chat-import-search">
+            <SearchIcon />
+            <input value={query} placeholder="Digite para pesquisar..." aria-label="Pesquisar tarefas" onChange={(event) => setQuery(event.target.value)} />
+            {query ? (
+              <button
+                type="button"
+                className="chat-import-clear"
+                aria-label="Limpar"
+                title="Limpar"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setQuery('')}
+              >
+                <CloseIcon />
+              </button>
+            ) : null}
+          </label>
           {tasks.loading && !tasks.data ? <Loading /> : null}
           {tasks.data ? (
             <table className="table import-table chat-import-table">
               <thead>
                 <tr>
+                  <th className="col-id">Id</th>
                   <th>Título</th>
                   <th className="col-column">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {chats.length === 0 ? (
+                {listed.length === 0 ? (
                   <tr>
-                    <td className="muted" colSpan={2}>
-                      Nenhuma tarefa de chat
+                    <td className="muted" colSpan={3}>
+                      {needle ? 'Nenhuma tarefa encontrada' : 'Nenhuma tarefa'}
                     </td>
                   </tr>
                 ) : (
-                  chats.map((task) => {
+                  listed.map((task) => {
                     const column = columnById.get(task.columnId ?? '');
                     const opened = open.has(task.id);
                     return (
                       <tr key={task.id} className={opened ? 'is-open' : 'is-pick'} aria-disabled={opened || undefined} onClick={opened ? undefined : () => onPick(task)}>
+                        <td className="col-id">
+                          <TaskOrigin task={task} />
+                        </td>
                         <td className="ellipsis">{task.title}</td>
                         <td>
                           {column ? (
@@ -739,6 +789,15 @@ function ChevronIcon() {
   return (
     <svg className="chat-chevron" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
       <path d="m6 4 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M10.2 10.2 13.2 13.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }

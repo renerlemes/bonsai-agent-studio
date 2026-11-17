@@ -90,17 +90,17 @@ function TaskId({ task, onEdit }: { task: Task; onEdit(): void }) {
   const label = sourceLabel(task.source);
   const href = number && task.source !== 'local' && task.url?.startsWith('https://') ? task.url : null;
   const id = !number ? (
-    <span className="task-id mono">—</span>
+    <span className="task-id">—</span>
   ) : href ? (
-    <a className="task-id mono" href={href} target="_blank" rel="noreferrer" title={`Abrir no ${label}`} aria-label={`Abrir ${number} no ${label}`} onClick={(event) => event.stopPropagation()}>
+    <a className="task-id" href={href} target="_blank" rel="noreferrer" title={`Abrir no ${label}`} aria-label={`Abrir ${number} no ${label}`} onClick={(event) => event.stopPropagation()}>
       {number}
     </a>
   ) : task.source === 'local' ? (
-    <button type="button" className="task-id mono" title="Editar" aria-label={`Editar ${number}`} onClick={onEdit}>
+    <button type="button" className="task-id" title="Editar" aria-label={`Editar ${number}`} onClick={onEdit}>
       {number}
     </button>
   ) : (
-    <span className="task-id mono">{number}</span>
+    <span className="task-id">{number}</span>
   );
   return (
     <span className="task-origin" title={label}>
@@ -396,8 +396,11 @@ export function TaskDialog({
   onSaved(task: Task): void;
 }) {
   const chat = executionKindOf(task) === 'chat';
-  const [tab, setTab] = useState<'details' | 'run'>('details');
+  const [tab, setTab] = useState<'details' | 'run' | 'chat'>('details');
   const number = taskDisplayId(task);
+  useEffect(() => {
+    if (chat && tab === 'run') setTab('details');
+  }, [chat, tab]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || document.querySelector('[data-testid="confirm-dialog"]') || document.querySelector('.menu-select-menu')) return;
@@ -408,7 +411,7 @@ export function TaskDialog({
   }, [onClose]);
   return (
     <div className="confirm-backdrop task-session-backdrop" onMouseDown={onClose}>
-      <div className={`form-dialog task-dialog${tab === 'run' ? ' is-run' : ''}`} role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" onMouseDown={(event) => event.stopPropagation()}>
+      <div className="form-dialog task-dialog" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" onMouseDown={(event) => event.stopPropagation()}>
         <div className="form-dialog-head">
           <h2 id="task-dialog-title">
             {number ? <span className="task-session-id">{number}</span> : null}
@@ -423,7 +426,10 @@ export function TaskDialog({
             <button type="button" role="radio" aria-checked={tab === 'details'} className={tab === 'details' ? 'on' : ''} onClick={() => setTab('details')}>
               Detalhes
             </button>
-            <button type="button" role="radio" aria-checked={tab === 'run'} className={tab === 'run' ? 'on' : ''} onClick={() => setTab('run')}>
+            <button type="button" role="radio" aria-checked={tab === 'chat'} className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>
+              Chat
+            </button>
+            <button type="button" role="radio" aria-checked={tab === 'run'} className={tab === 'run' ? 'on' : ''} disabled={chat} onClick={() => setTab('run')}>
               Execução
             </button>
           </div>
@@ -432,11 +438,10 @@ export function TaskDialog({
           <TaskEditor embedded task={task} onCancel={onClose} onSaved={onSaved} />
         </div>
         <div className="task-dialog-pane" hidden={tab !== 'run'}>
-          {chat && task.projectId ? (
-            <ChatPane usage="task" projectId={task.projectId} paneId={task.projectId} taskId={task.id} taskTitle={task.title} />
-          ) : (
-            <TaskSession embedded task={task} columnName={columnName} onClose={onClose} />
-          )}
+          <TaskSession embedded task={task} columnName={columnName} onClose={onClose} />
+        </div>
+        <div className="task-dialog-pane" hidden={tab !== 'chat'}>
+          {task.projectId ? <ChatPane usage="task" projectId={task.projectId} paneId={task.projectId} taskId={task.id} taskTitle={task.title} /> : null}
         </div>
       </div>
     </div>
@@ -1139,30 +1144,32 @@ function AzureImportDialog({
             </button>
           </div>
           <div className="form-dialog-body stack">
-            <Field label="Sprint">
-              <MenuSelect
-                searchable
-                label="Sprint"
-                value={iterationId}
-                loading={sprintsLoading}
-                options={sprints.map((sprint) => ({ id: sprint.id, label: sprint.name }))}
-                onOpen={loadSprints}
-                onChange={(next) => {
-                  if (!next) {
-                    itemsFor.current = '';
-                    setIterationId('');
-                    setItems([]);
-                    setItemsLoading(false);
-                    setExpanded([]);
-                    setAssignee('');
-                    setStatus([]);
-                    return;
-                  }
-                  void loadItems(next);
-                }}
-              />
-            </Field>
-            <div className="import-filters">
+            <div className="azure-import-fields">
+              <div className="import-sprint">
+                <Field label="Sprint">
+                  <MenuSelect
+                    searchable
+                    label="Sprint"
+                    value={iterationId}
+                    loading={sprintsLoading}
+                    options={sprints.map((sprint) => ({ id: sprint.id, label: sprint.name }))}
+                    onOpen={loadSprints}
+                    onChange={(next) => {
+                      if (!next) {
+                        itemsFor.current = '';
+                        setIterationId('');
+                        setItems([]);
+                        setItemsLoading(false);
+                        setExpanded([]);
+                        setAssignee('');
+                        setStatus([]);
+                        return;
+                      }
+                      void loadItems(next);
+                    }}
+                  />
+                </Field>
+              </div>
               <Field label="Título">
                 <input value={query} aria-label="Título" onChange={(event) => setQuery(event.target.value)} />
               </Field>

@@ -44,7 +44,7 @@ Segredos só entram no banco cifrados, pelo cofre do sistema (`safeStorage` no E
 
 Uma integração importada para um projeto vira uma cópia dessa conexão, com o próprio segredo cifrado. Editar a cópia não altera a integração global.
 
-A conversa de uma tarefa de chat fica nesse banco: as mensagens, o assistente, o modelo e o id da sessão da CLI. Workflow e agente não recebem conversa. O mesmo assistente retoma a sessão da CLI; trocar de assistente continua a partir do histórico gravado.
+A conversa de uma tarefa fica nesse banco: as mensagens, o assistente, o modelo e o id da sessão da CLI. Ela permanece se o tipo de execução mudar e some só quando a tarefa é excluída. O mesmo assistente retoma a sessão da CLI; trocar de assistente continua a partir do histórico gravado.
 
 ## Segurança
 

@@ -236,10 +236,7 @@ export class TasksRepository {
 
   /** Grava o assistente, o modelo e, quando informada, a conta escolhidos no chat. */
   setChatModel(id: string, adapterId: string, model: string, accountId?: string | null): Task {
-    const current = this.get(id);
-    if (current.executionKind === 'workflow' || current.executionKind === 'agent') {
-      throw new Error('Só uma tarefa de chat guarda o modelo.');
-    }
+    this.get(id);
     if (accountId === undefined) {
       this.sql.run('UPDATE tasks SET adapter_id = ?, model = ?, updated_at = ? WHERE id = ?', adapterId, model, nowIso(), id);
     } else {
@@ -250,10 +247,7 @@ export class TasksRepository {
 
   /** Grava a conta isolada do chat, sem mexer no restante da tarefa. */
   setAccount(id: string, accountId: string | null): Task {
-    const current = this.get(id);
-    if (current.executionKind === 'workflow' || current.executionKind === 'agent') {
-      throw new Error('Só uma tarefa de chat guarda a conta.');
-    }
+    this.get(id);
     this.sql.run('UPDATE tasks SET account_id = ?, updated_at = ? WHERE id = ?', accountId, nowIso(), id);
     return this.get(id);
   }

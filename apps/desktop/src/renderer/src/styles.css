@@ -661,6 +661,94 @@ nav.theme-segment.theme-segment-icons {
 .chat-import-dialog {
   width: min(480px, 100%);
 }
+.chat-import-search {
+  align-items: center;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  margin-bottom: 12px;
+  overflow: hidden;
+  padding-left: 8px;
+}
+[data-theme='light'] .chat-import-search {
+  background: var(--bg-elev);
+}
+.chat-import-search:focus-within {
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+.chat-import-search svg {
+  color: var(--muted);
+  display: block;
+  flex: none;
+}
+.chat-import-clear {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  height: 22px;
+  justify-content: center;
+  margin-right: 4px;
+  padding: 0;
+  width: 22px;
+}
+.chat-import-clear:hover,
+.chat-import-clear:hover svg {
+  background: transparent;
+  color: var(--text);
+}
+.chat-import-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']),
+.chat-import-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):hover,
+.chat-import-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus,
+.chat-import-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus-visible,
+[data-theme='light'] .chat-import-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']),
+[data-theme='light'] .chat-import-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus,
+[data-theme='dark'] .chat-import-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']),
+[data-theme='dark'] .chat-import-search input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']):not([type='range']):focus {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  flex: 1;
+  height: auto;
+  line-height: inherit;
+  min-width: 0;
+  outline: none;
+  padding: 6px 8px;
+  width: auto;
+}
+.table.import-table.chat-import-table td.col-id {
+  line-height: 0;
+  vertical-align: middle;
+  width: 112px;
+}
+.chat-import-id {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+  line-height: 0;
+  vertical-align: middle;
+}
+.chat-import-id svg {
+  display: block;
+  flex: none;
+  height: 12px;
+  width: 12px;
+}
+.chat-import-id .source-azure {
+  color: #0078d4;
+}
+.chat-import-id-text {
+  color: inherit;
+  font: inherit;
+  line-height: 1.45;
+}
 .chat-import-table .col-column {
   width: 160px;
 }
@@ -4083,9 +4171,8 @@ button.board-card-key:hover {
   min-width: 0;
 }
 .task-id {
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 12px;
+  color: var(--text);
+  font: inherit;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4095,8 +4182,9 @@ a.task-id,
 button.task-id {
   background: transparent;
   border: 0;
+  color: var(--text);
   cursor: pointer;
-  font-family: inherit;
+  font: inherit;
   padding: 0;
   text-align: left;
   text-decoration: none;
@@ -4530,12 +4618,10 @@ button.task-id:hover {
   width: min(1080px, calc(100vw - 32px));
 }
 .task-dialog {
-  max-height: min(780px, calc(100vh - 32px));
+  height: min(780px, calc(100vh - 32px));
+  max-height: calc(100vh - 32px);
   overflow: hidden;
   width: min(1080px, calc(100vw - 32px));
-}
-.task-dialog.is-run {
-  height: min(780px, calc(100vh - 32px));
 }
 .task-dialog .form-dialog-head {
   flex: none;
@@ -4564,7 +4650,7 @@ button.task-id:hover {
   flex-direction: column;
   min-height: 0;
 }
-.task-dialog.is-run .task-dialog-form .form-dialog-body {
+.task-dialog-form .form-dialog-body {
   flex: 1;
 }
 .task-dialog .task-session-body {
@@ -4862,6 +4948,47 @@ button.task-id:hover {
   gap: 12px;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
+  min-width: 0;
+  width: 100%;
+}
+.azure-import-fields {
+  display: grid;
+  column-gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 0;
+  row-gap: 10px;
+  width: 100%;
+}
+.azure-import-fields > .import-sprint {
+  grid-column: 1;
+  grid-row: 1;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.azure-import-fields > .import-sprint > .field {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+.azure-import-fields > .field:nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+}
+.azure-import-fields > .field:nth-child(3) {
+  grid-column: 2;
+  grid-row: 2;
+}
+.azure-import-fields > .field:nth-child(4) {
+  grid-column: 3;
+  grid-row: 2;
+}
+.azure-import-fields > .field,
+.azure-import-fields .menu-select,
+.azure-import-fields .menu-select > input,
+.azure-import-fields .status-multi-control,
+.azure-import-fields > .field > input {
+  max-width: 100%;
   min-width: 0;
   width: 100%;
 }

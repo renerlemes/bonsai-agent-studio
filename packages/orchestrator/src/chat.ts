@@ -67,7 +67,7 @@ export class ChatService {
     const taskId = data.taskId ?? this.db.conversations.latest(data.projectId)?.taskId ?? null;
     if (!taskId) return null;
     const task = this.db.tasks.find(taskId);
-    if (!task || task.projectId !== data.projectId || !canHoldConversation(task.executionKind)) return null;
+    if (!task || task.projectId !== data.projectId) return null;
     return { taskId: task.id, title: task.title, adapterId: task.adapterId, model: task.model, accountId: task.accountId, messages: this.db.conversations.list(taskId) };
   }
 
@@ -75,8 +75,7 @@ export class ChatService {
   private openTask(data: ChatSendInput): { id: string; title: string } {
     if (data.taskId) {
       const existing = this.db.tasks.find(data.taskId);
-      if (existing && existing.projectId === data.projectId && existing.source === 'local') {
-        if (!canHoldConversation(existing.executionKind)) throw new RuntimeError('Só uma tarefa de chat guarda a conversa.', 'CHAT_TASK_KIND');
+      if (existing && existing.projectId === data.projectId) {
         if (existing.adapterId !== data.adapterId || existing.model !== data.model) {
           this.db.tasks.setChatModel(existing.id, data.adapterId, data.model);
         }
@@ -283,11 +282,6 @@ export class ChatService {
     if (!text) return;
     this.onDesktopNotice({ title, body: text });
   }
-}
-
-/** Workflow e agente não carregam conversa. O tipo Chat entra quando for criado. */
-function canHoldConversation(kind: string | null): boolean {
-  return kind !== 'workflow' && kind !== 'agent';
 }
 
 /** Um markdown por conversa. A CLI fica em somente leitura; só este arquivo é gravado. */
