@@ -24,11 +24,11 @@ import {
 } from '../chat-store';
 import { Markdown } from '../components/Markdown';
 import { useAsync } from '../hooks';
-import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
+import { accountChoices, adapterModelChoices, AUTO_MODEL_ID } from '../model-options';
 import { ErrorBanner, Loading, MenuSelect } from '../ui';
 
 const MODES: { id: ChatMode; label: string; description: string; group: string }[] = [
-  { id: 'agente', label: 'Agente', description: 'Planeje, execute, construa qualquer coisa', group: 'Modo' },
+  { id: 'agente', label: 'Agente', description: 'Planeje, execute e construa qualquer coisa', group: 'Modo' },
   { id: 'plano', label: 'Plano', description: 'Crie planos detalhados para realizar tarefas', group: 'Modo' },
   { id: 'perguntar', label: 'Perguntar', description: 'Pergunte sobre o projeto', group: 'Modo' },
 ];
@@ -116,8 +116,7 @@ export function ChatPage() {
             onDrop={(event) => {
               event.preventDefault();
               dropTab();
-            }}
-          >
+            }}>
             {tabs.map((tab) => (
               <span key={tab.paneId} className="chat-tab-slot">
                 {slot === tab.paneId ? <TabDrop onDrop={dropTab} /> : null}
@@ -141,8 +140,7 @@ export function ChatPage() {
                   onDrop={(event) => {
                     event.preventDefault();
                     dropTab();
-                  }}
-                >
+                  }}>
                   <button type="button" role="tab" aria-selected={tab.paneId === activeId} title={tab.title} onClick={() => selectChatTab(projectId, tab.paneId)}>
                     <span>{tab.title}</span>
                   </button>
@@ -162,9 +160,7 @@ export function ChatPage() {
           </button>
         </div>
       ) : null}
-      <div className="chat-stage">
-        {projectId && activeId ? <ChatPane key={activeId} projectId={projectId} paneId={activeId} /> : null}
-      </div>
+      <div className="chat-stage">{projectId && activeId ? <ChatPane key={activeId} projectId={projectId} paneId={activeId} /> : null}</div>
       {importOpen && projectId ? (
         <ImportChatDialog
           projectId={projectId}
@@ -202,30 +198,50 @@ export function ChatPane({
   const items = conversation.items;
   const fileRef = useRef<HTMLInputElement>(null);
   const modelTouched = useRef(false);
+  const preferAdapter = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const assistants = useAsync(() => call('adapters.status', {}), []);
+  const accounts = useAsync(() => call('accounts.list', {}), []);
   const [text, setText] = useState('');
   const [mode, setMode] = useState<ChatMode>('agente');
+  const [accountId, setAccountId] = useState('');
   const [model, setModel] = useState('');
+  const [selectionReady, setSelectionReady] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const modelOptions = useMemo(() => modelChoices(assistants.data), [assistants.data]);
+  const accountOptions = useMemo(() => accountChoices(assistants.data, accounts.data), [accounts.data, assistants.data]);
+  const selectedAccount = accounts.data?.find((item) => item.id === accountId);
+  const modelOptions = useMemo(() => adapterModelChoices(assistants.data, selectedAccount?.adapterId), [assistants.data, selectedAccount?.adapterId]);
   const taskUse = usage === 'task';
   const last = items[items.length - 1];
   const running = last?.role === 'assistant' && last.status === 'running';
-  const canSend = !running && projectId !== null && text.trim().length > 0 && modelOptions.some((option) => option.id === model && !option.disabled);
+  const listsReady = Boolean(assistants.data && accounts.data);
+  const canSend =
+    !running &&
+    projectId !== null &&
+    text.trim().length > 0 &&
+    accountOptions.some((option) => option.id === accountId && !option.disabled) &&
+    modelOptions.some((option) => option.id === model && !option.disabled);
 
   useEffect(() => {
-    if (!assistants.data) return;
-    if (model && !modelOptions.some((option) => option.id === model && !option.disabled)) setModel('');
-  }, [assistants.data, model, modelOptions]);
+    if (!accounts.data || !assistants.data) return;
+    if (accountId && !accountOptions.some((option) => option.id === accountId)) setAccountId('');
+  }, [accountId, accountOptions, accounts.data, assistants.data]);
 
   useEffect(() => {
-    if (!paneId || paneId === projectId || model) return;
-    const first = modelOptions.find((option) => !option.disabled);
-    if (first) setModel(first.id);
-  }, [model, modelOptions, paneId, projectId]);
+    if (!assistants.data || !selectedAccount || modelOptions.length === 0) return;
+    if (!model || !modelOptions.some((option) => option.id === model && !option.disabled)) setModel(AUTO_MODEL_ID);
+  }, [assistants.data, model, modelOptions, selectedAccount]);
+
+  useEffect(() => {
+    if (!selectionReady || accountId || modelTouched.current || !accounts.data) return;
+    const enabled = accountOptions.filter((option) => !option.disabled);
+    const preferred = preferAdapter.current;
+    const match = preferred ? enabled.find((option) => accounts.data?.find((account) => account.id === option.id)?.adapterId === preferred) : undefined;
+    const first = match ?? enabled[0];
+    if (first) setAccountId(first.id);
+  }, [accountId, accountOptions, accounts.data, selectionReady]);
 
   useEffect(() => {
     if (!taskUse || !projectId || !taskId) return;
@@ -236,15 +252,27 @@ export function ChatPane({
     if (!projectId || !paneId) return;
     if (taskUse) {
       if (!taskId || conversation.taskId !== taskId) return;
-    } else if (paneId !== projectId && !conversation.taskId) return;
+    } else if (paneId !== projectId && !conversation.taskId) {
+      setSelectionReady(true);
+      return;
+    }
     let cancelled = false;
     const savedTaskId = conversation.taskId;
     modelTouched.current = false;
-    void call('chat.get', { projectId, taskId: savedTaskId }).then((saved) => {
-      if (cancelled || modelTouched.current || !saved) return;
-      const applied = hydrateChat(paneId, saved);
-      if ((applied || savedTaskId) && saved.adapterId && saved.model) setModel(chatModelValue(saved.adapterId, saved.model));
-    });
+    void call('chat.get', { projectId, taskId: savedTaskId })
+      .then((saved) => {
+        if (cancelled || modelTouched.current) return;
+        const applied = saved ? hydrateChat(paneId, saved) : false;
+        if (saved && (applied || savedTaskId)) {
+          if (saved.model) setModel(saved.model);
+          if (saved.accountId) setAccountId(saved.accountId);
+          else preferAdapter.current = saved.adapterId || null;
+        }
+        setSelectionReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setSelectionReady(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -255,12 +283,17 @@ export function ChatPane({
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
   }, [items]);
 
+  const rememberSelection = (nextAccountId: string, nextModel: string) => {
+    const account = accounts.data?.find((item) => item.id === nextAccountId);
+    if (!projectId || !paneId || !conversation.taskId || !account) return;
+    void call('tasks.setChatModel', { id: conversation.taskId, adapterId: account.adapterId, model: nextModel, accountId: account.id }).catch((err) => setError(errorMessage(err)));
+  };
+
   const send = async () => {
-    if (!canSend || !projectId || !paneId) return;
+    if (!canSend || !projectId || !paneId || !selectedAccount) return;
     const option = modelOptions.find((item) => item.id === model);
-    const separator = model.indexOf(':');
-    const adapterId = model.slice(0, separator);
-    const modelId = model.slice(separator + 1);
+    const adapterId = selectedAccount.adapterId;
+    const modelId = model;
     const attachments: { name: string; content: string }[] = [];
     for (const file of files) {
       if (file.size > ATTACHMENT_LIMIT) {
@@ -282,7 +315,7 @@ export function ChatPane({
     const assistant: AssistantChatItem = {
       role: 'assistant',
       id: turnId,
-      label: option?.group ? `${option.group} · ${option.label}` : (option?.label ?? modelId),
+      label: `${assistants.data?.find((item) => item.adapterId === adapterId)?.displayName ?? adapterId} · ${selectedAccount.name} · ${option?.label ?? modelId}`,
       parts: [],
       status: 'running',
       error: null,
@@ -296,7 +329,7 @@ export function ChatPane({
     if (!hadTitle) setChatTitle(paneId, chatTaskTitle(message));
     startTurn(paneId, user, assistant);
     try {
-      const sent = await call('chat.send', { turnId, projectId, adapterId, model: modelId, mode, message, attachments, taskId });
+      const sent = await call('chat.send', { turnId, projectId, adapterId, model: modelId, mode, message, attachments, taskId, accountId: selectedAccount.id });
       rememberChatTask(paneId, sent.taskId, sent.title);
     } catch (err) {
       if (!hadTitle) setChatTitle(paneId, null);
@@ -309,13 +342,22 @@ export function ChatPane({
     if (found) setMode(found.id);
   };
 
+  const changeAccount = (next: string) => {
+    modelTouched.current = true;
+    const previous = accounts.data?.find((item) => item.id === accountId);
+    const account = accounts.data?.find((item) => item.id === next);
+    setAccountId(next);
+    const adapterId = previous?.adapterId ?? preferAdapter.current;
+    const sameAssistant = Boolean(account && adapterId && account.adapterId === adapterId);
+    const nextModel = sameAssistant && model ? model : AUTO_MODEL_ID;
+    if (nextModel !== model) setModel(nextModel);
+    rememberSelection(next, nextModel);
+  };
+
   const changeModel = (next: string) => {
     modelTouched.current = true;
     setModel(next);
-    if (!projectId || !paneId || !conversation.taskId) return;
-    const parts = splitChatModel(next);
-    if (!parts) return;
-    void call('tasks.setChatModel', { id: conversation.taskId, adapterId: parts.adapterId, model: parts.model }).catch((err) => setError(errorMessage(err)));
+    rememberSelection(accountId, next);
   };
 
   const stop = () => {
@@ -391,11 +433,22 @@ export function ChatPane({
                 </div>
                 <div className="chat-composer-tools">
                   <MenuSelect
+                    className="chat-account"
+                    clearable={false}
+                    label="Conta"
+                    placeholder="Conta"
+                    loading={!listsReady && (assistants.loading || accounts.loading)}
+                    value={accountId}
+                    options={accountOptions}
+                    onChange={changeAccount}
+                  />
+                  <MenuSelect
                     className="chat-model"
                     clearable={false}
                     label="Modelo"
                     placeholder="Modelo"
-                    loading={assistants.loading && !assistants.data}
+                    disabled={!selectedAccount}
+                    loading={!listsReady && (assistants.loading || accounts.loading)}
                     value={model}
                     options={modelOptions}
                     onChange={changeModel}

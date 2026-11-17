@@ -1,4 +1,5 @@
 export * from './entities';
+export * from './accounts';
 export * from './automation-template';
 export * from './workflow';
 export * from './execution';

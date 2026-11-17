@@ -5,6 +5,7 @@ import { opencodeAdapter } from './opencode';
 import type { AgentAdapter } from './types';
 
 export * from './types';
+export * from './account-home';
 export * from './runner';
 export * from './prompt';
 export * from './usage';

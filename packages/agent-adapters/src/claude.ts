@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@agent-studio/contracts';
-import { defaultInterpret, obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
+import { cliModel, defaultInterpret, obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
 
 /**
  * Claude Code — modo headless (`claude -p`).
@@ -54,7 +54,8 @@ export const claudeAdapter: AgentAdapter = {
     args.push('--output-format', 'stream-json', '--verbose');
     const mode = PERMISSION_MODE[req.permission];
     if (mode) args.push('--permission-mode', mode);
-    if (req.model) args.push('--model', req.model);
+    const model = cliModel(this.id, req.model);
+    if (model) args.push('--model', model);
     return { args, stdin: req.prompt, env: {}, envAllow: ['ANTHROPIC_API_KEY'] };
   },
 

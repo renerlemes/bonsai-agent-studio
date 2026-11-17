@@ -66,33 +66,6 @@ let runtime: RuntimeService | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
-let lastLoginUrl = '';
-
-/** Só abre o https que o login do Codex ou do Claude imprime. */
-function loginUrl(line: string): string | null {
-  const match = line.match(/https:\/\/[^\s<>"']+/);
-  if (!match) return null;
-  try {
-    const url = new URL(match[0].replace(/[),.;]+$/, ''));
-    if (url.protocol !== 'https:') return null;
-    const host = url.hostname.toLowerCase();
-    const allowed =
-      host === 'auth.openai.com' ||
-      host === 'chatgpt.com' ||
-      host === 'platform.openai.com' ||
-      host === 'openai.com' ||
-      host === 'claude.ai' ||
-      host.endsWith('.claude.ai') ||
-      host === 'claude.com' ||
-      host.endsWith('.claude.com') ||
-      host === 'anthropic.com' ||
-      host.endsWith('.anthropic.com');
-    if (!allowed) return null;
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
 
 function broadcast<E extends IpcEventName>(event: E, payload: IpcEvents[E]): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -223,16 +196,13 @@ async function bootstrap(): Promise<void> {
   ensureDefaultAgents(db);
   const rt = new RuntimeService({
     db,
+    accountsDir: path.join(dataDir, 'assistant-accounts'),
     onEvent: (event) => broadcast('run.event', event),
     onRunUpdated: (runId, status, moved) => broadcast('run.updated', { runId, status, taskId: moved?.taskId ?? null, columnId: moved?.columnId ?? null }),
     onDesktopNotice: showDesktopNotice,
     onLoginLine: (adapterId, line) => {
+      // A CLI já abre o navegador e também imprime a URL. Abrir de novo aqui duplicava a aba.
       broadcast('adapter.login', { adapterId, line });
-      const url = loginUrl(line);
-      if (url && url !== lastLoginUrl) {
-        lastLoginUrl = url;
-        void shell.openExternal(url);
-      }
     },
   });
   runtime = rt;

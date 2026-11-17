@@ -753,6 +753,27 @@ ALTER TABLE project_integration_bindings_next RENAME TO project_integration_bind
     name: 'chat_attachment_names',
     sql: `ALTER TABLE task_messages ADD COLUMN attachment_names TEXT;`,
   },
+  {
+    version: 40,
+    name: 'assistant_accounts',
+    sql: `
+CREATE TABLE assistant_accounts (
+  id TEXT PRIMARY KEY,
+  adapter_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  home_path TEXT NOT NULL,
+  auth TEXT NOT NULL DEFAULT 'unknown' CHECK (auth IN ('authenticated', 'unauthenticated', 'unknown')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX idx_assistant_accounts_name ON assistant_accounts(adapter_id, name COLLATE NOCASE);
+
+ALTER TABLE agent_definitions ADD COLUMN account_id TEXT REFERENCES assistant_accounts(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN account_id TEXT REFERENCES assistant_accounts(id) ON DELETE SET NULL;
+ALTER TABLE usage_events ADD COLUMN account_id TEXT REFERENCES assistant_accounts(id) ON DELETE SET NULL;
+`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {

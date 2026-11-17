@@ -94,6 +94,8 @@ export const AgentDefinitionSchema = z.object({
   limits: AgentLimitsSchema,
   permissions: AgentPermissionPolicySchema,
   projectId: IdSchema.nullable().default(null),
+  /** Conta isolada usada ao executar este agente. Nula até o usuário escolher. */
+  accountId: IdSchema.nullable().default(null),
   createdAt: IsoDateSchema,
   updatedAt: IsoDateSchema,
 });
@@ -407,6 +409,8 @@ export const TaskSchema = z.object({
   /** Assistente e modelo do chat. Vazios nos outros tipos. */
   adapterId: z.string().max(80).default(''),
   model: z.string().max(120).default(''),
+  /** Conta isolada do chat. Nula até o usuário escolher. */
+  accountId: IdSchema.nullable().default(null),
   /** Ordem do cartão dentro da coluna. */
   boardPosition: z.number().int().min(0),
   /** Execuções anteriores a este instante deixam de aparecer no cartão. */
@@ -431,6 +435,8 @@ export const SaveTaskInputSchema = z.object({
   /** Omitir mantém o modelo já gravado. Vazio só quando o formulário envia vazio. */
   adapterId: z.string().max(80).optional(),
   model: z.string().max(120).optional(),
+  /** Omitir mantém a conta já gravada. */
+  accountId: IdSchema.nullable().optional(),
   /** Posição entre os cartões da coluna. Omitir mantém a ordem atual. */
   boardIndex: z.number().int().min(0).max(5000).optional(),
 });

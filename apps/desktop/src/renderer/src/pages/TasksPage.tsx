@@ -3,7 +3,7 @@ import type { AgentDefinition, BoardColumn, IntegrationConnection, NormalizedExt
 import { call, errorMessage, subscribe } from '../api';
 import { JiraIcon, LinearIcon } from '../icons';
 import { useApp } from '../app-context';
-import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
+import { accountChoices, adapterModelChoices, AUTO_MODEL_ID } from '../model-options';
 import { useAction, useAsync } from '../hooks';
 import { TaskSession } from '../components/TaskSession';
 import { ChatPane } from './ChatPage';
@@ -408,7 +408,7 @@ export function TaskDialog({
   }, [onClose]);
   return (
     <div className="confirm-backdrop task-session-backdrop" onMouseDown={onClose}>
-      <div className="form-dialog task-dialog" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" onMouseDown={(event) => event.stopPropagation()}>
+      <div className={`form-dialog task-dialog${tab === 'run' ? ' is-run' : ''}`} role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" onMouseDown={(event) => event.stopPropagation()}>
         <div className="form-dialog-head">
           <h2 id="task-dialog-title">
             {number ? <span className="task-session-id">{number}</span> : null}
@@ -451,7 +451,7 @@ export function TaskEditor({ task, initialColumnId, embedded = false, onSaved, o
   const workflows = useAsync(() => call('workflows.list', {}), []);
   const agents = useAsync(() => (projectId ? call('agents.list', { projectId }) : Promise.resolve([] as AgentDefinition[])), [projectId]);
   const assistants = useAsync(() => call('adapters.status', {}), []);
-  const modelOptions = useMemo(() => modelChoices(assistants.data), [assistants.data]);
+  const accounts = useAsync(() => call('accounts.list', {}), []);
   const projectWorkflows = (workflows.data ?? []).filter((workflow) => workflow.projectId === projectId);
   const projectAgents = (agents.data ?? []).filter((agent) => agent.projectId === projectId);
   const initialKind: TaskExecutionKind | '' = task?.executionKind ?? (task?.workflowId ? 'workflow' : task?.agentId ? 'agent' : '');
@@ -470,6 +470,7 @@ export function TaskEditor({ task, initialColumnId, embedded = false, onSaved, o
     agentId: task?.agentId ?? null,
     adapterId: task?.adapterId ?? '',
     model: task?.model ?? '',
+    accountId: task?.accountId ?? null,
   });
   const save = () => {
     const previousColumnId = task?.columnId ?? null;
@@ -487,6 +488,7 @@ export function TaskEditor({ task, initialColumnId, embedded = false, onSaved, o
           workflowId: kind === 'workflow' ? form.workflowId : null,
           agentId: kind === 'agent' ? (form.agentId ?? null) : null,
           labels: form.labels ?? [],
+          accountId: kind === 'chat' ? (form.accountId ?? null) : undefined,
         });
         if (columnChanged && task) {
           if (saved.columnId !== previousColumnId && saved.statusResetAt) noteStatusReset(task.id, saved.statusResetAt);
@@ -510,9 +512,34 @@ export function TaskEditor({ task, initialColumnId, embedded = false, onSaved, o
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   });
-  const modelValue = chatModelValue(form.adapterId ?? '', form.model ?? '');
-  const modelReady = modelOptions.some((option) => option.id === modelValue && !option.disabled);
-  const executionReady = kind === 'workflow' ? Boolean(form.workflowId) : kind === 'agent' ? Boolean(form.agentId) : kind === 'chat' && modelReady;
+  const accountOptions = useMemo(() => accountChoices(assistants.data, accounts.data), [accounts.data, assistants.data]);
+  const selectedAccount = accounts.data?.find((item) => item.id === form.accountId);
+  const modelOptions = useMemo(() => {
+    const options = adapterModelChoices(assistants.data, selectedAccount?.adapterId);
+    if (!form.model || !selectedAccount || options.some((option) => option.id === form.model)) return options;
+    return [...options, { id: form.model, label: form.model }];
+  }, [assistants.data, form.model, selectedAccount]);
+  const listsReady = Boolean(assistants.data && accounts.data);
+  const chatReady = accountOptions.some((option) => option.id === form.accountId && !option.disabled) && modelOptions.some((option) => option.id === form.model && !option.disabled);
+  const executionReady = kind === 'workflow' ? Boolean(form.workflowId) : kind === 'agent' ? Boolean(form.agentId) : kind === 'chat' && chatReady;
+
+  useEffect(() => {
+    if (!accounts.data || !assistants.data || !form.accountId) return;
+    if (accountOptions.some((option) => option.id === form.accountId)) return;
+    setForm((current) => (current.accountId === form.accountId ? { ...current, accountId: null } : current));
+  }, [accountOptions, accounts.data, assistants.data, form.accountId]);
+
+  useEffect(() => {
+    if (!accounts.data || !assistants.data || form.accountId || !form.adapterId) return;
+    const match = accountOptions.find((option) => !option.disabled && accounts.data?.some((account) => account.id === option.id && account.adapterId === form.adapterId));
+    if (!match) return;
+    setForm((current) => (current.accountId || current.adapterId !== form.adapterId ? current : { ...current, accountId: match.id }));
+  }, [accountOptions, accounts.data, assistants.data, form.accountId, form.adapterId]);
+
+  const rememberChat = (adapterId: string, model: string, accountId: string) => {
+    if (!task?.id || task.executionKind !== 'chat' || !adapterId || !model) return;
+    void call('tasks.setChatModel', { id: task.id, adapterId, model, accountId });
+  };
   const chooseKind = (next: TaskExecutionKind | '') => {
     setKind(next);
     setForm({ ...form, executionKind: next || null, workflowId: next === 'workflow' ? form.workflowId : null, agentId: next === 'agent' ? (form.agentId ?? null) : null });
@@ -568,26 +595,46 @@ export function TaskEditor({ task, initialColumnId, embedded = false, onSaved, o
                 />
               </Field>
             ) : null}
-            {kind === 'chat' ? (
+          </div>
+          {kind === 'chat' ? (
+            <div className="grid cols-2">
+              <Field label="Conta" required>
+                <MenuSelect
+                  clearable={false}
+                  label="Conta"
+                  placeholder="Conta"
+                  loading={!listsReady && (assistants.loading || accounts.loading)}
+                  value={form.accountId ?? ''}
+                  options={accountOptions}
+                  onChange={(next) => {
+                    const previous = accounts.data?.find((item) => item.id === form.accountId);
+                    const account = accounts.data?.find((item) => item.id === next);
+                    if (!account) return;
+                    const adapterId = previous?.adapterId || form.adapterId || '';
+                    const sameAssistant = Boolean(adapterId && account.adapterId === adapterId);
+                    const model = sameAssistant && form.model ? form.model : AUTO_MODEL_ID;
+                    setForm({ ...form, accountId: account.id, adapterId: account.adapterId, model });
+                    rememberChat(account.adapterId, model, account.id);
+                  }}
+                />
+              </Field>
               <Field label="Modelo" required>
                 <MenuSelect
                   clearable={false}
                   label="Modelo"
                   placeholder="Modelo"
-                  loading={assistants.loading && !assistants.data}
-                  value={modelValue}
+                  disabled={!selectedAccount}
+                  loading={!listsReady && (assistants.loading || accounts.loading)}
+                  value={form.model ?? ''}
                   options={modelOptions}
-                  onChange={(next) => {
-                    const parts = splitChatModel(next);
-                    setForm({ ...form, adapterId: parts?.adapterId ?? '', model: parts?.model ?? '' });
-                    if (task?.id && task.executionKind === 'chat' && parts) {
-                      void call('tasks.setChatModel', { id: task.id, adapterId: parts.adapterId, model: parts.model });
-                    }
+                  onChange={(model) => {
+                    setForm({ ...form, model });
+                    if (selectedAccount) rememberChat(selectedAccount.adapterId, model, selectedAccount.id);
                   }}
                 />
               </Field>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
           <div className="grid cols-2">
             <Field label="Coluna">
               <MenuSelect

@@ -41,6 +41,7 @@ function toTask(r: Row): Task {
     agentId: strOrNull(r.agent_id),
     adapterId: String(r.adapter_id ?? ''),
     model: String(r.model ?? ''),
+    accountId: strOrNull(r.account_id),
     boardPosition: Number(r.board_position ?? 0),
     statusResetAt: strOrNull(r.status_reset_at),
     createdAt: String(r.created_at),
@@ -175,9 +176,10 @@ export class TasksRepository {
     const agentId = input.agentId === undefined && current ? current.agentId : data.agentId;
     const adapterId = input.adapterId === undefined && current ? current.adapterId : (data.adapterId ?? '');
     const model = input.model === undefined && current ? current.model : (data.model ?? '');
+    const accountId = input.accountId === undefined && current ? current.accountId : (data.accountId ?? null);
     if (current) {
       this.sql.run(
-        `UPDATE tasks SET title = ?, description = ?, status = ?, column_id = ?, labels_json = ?, acceptance_criteria = ?, project_id = ?, workflow_id = ?, execution_kind = ?, agent_id = ?, adapter_id = ?, model = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE tasks SET title = ?, description = ?, status = ?, column_id = ?, labels_json = ?, acceptance_criteria = ?, project_id = ?, workflow_id = ?, execution_kind = ?, agent_id = ?, adapter_id = ?, model = ?, account_id = ?, updated_at = ? WHERE id = ?`,
         data.title,
         data.description,
         placement.status,
@@ -190,6 +192,7 @@ export class TasksRepository {
         agentId,
         adapterId,
         model,
+        accountId,
         now,
         current.id,
       );
@@ -204,8 +207,8 @@ export class TasksRepository {
       const row = this.sql.get<{ n: number }>('SELECT COALESCE(MAX(local_number), 0) + 1 AS n FROM tasks');
       const localNumber = Number(row?.n ?? 1);
       this.sql.run(
-        `INSERT INTO tasks (id, source, local_number, title, description, status, column_id, labels_json, acceptance_criteria, project_id, workflow_id, execution_kind, agent_id, adapter_id, model, created_at, updated_at)
-         VALUES (?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (id, source, local_number, title, description, status, column_id, labels_json, acceptance_criteria, project_id, workflow_id, execution_kind, agent_id, adapter_id, model, account_id, created_at, updated_at)
+         VALUES (?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         localNumber,
         data.title,
@@ -220,6 +223,7 @@ export class TasksRepository {
         agentId,
         adapterId,
         model,
+        accountId,
         now,
         now,
       );
@@ -230,13 +234,27 @@ export class TasksRepository {
     return created;
   }
 
-  /** Grava o assistente e o modelo escolhidos no chat, sem mexer no restante da tarefa. */
-  setChatModel(id: string, adapterId: string, model: string): Task {
+  /** Grava o assistente, o modelo e, quando informada, a conta escolhidos no chat. */
+  setChatModel(id: string, adapterId: string, model: string, accountId?: string | null): Task {
     const current = this.get(id);
     if (current.executionKind === 'workflow' || current.executionKind === 'agent') {
       throw new Error('Só uma tarefa de chat guarda o modelo.');
     }
-    this.sql.run('UPDATE tasks SET adapter_id = ?, model = ?, updated_at = ? WHERE id = ?', adapterId, model, nowIso(), id);
+    if (accountId === undefined) {
+      this.sql.run('UPDATE tasks SET adapter_id = ?, model = ?, updated_at = ? WHERE id = ?', adapterId, model, nowIso(), id);
+    } else {
+      this.sql.run('UPDATE tasks SET adapter_id = ?, model = ?, account_id = ?, updated_at = ? WHERE id = ?', adapterId, model, accountId, nowIso(), id);
+    }
+    return this.get(id);
+  }
+
+  /** Grava a conta isolada do chat, sem mexer no restante da tarefa. */
+  setAccount(id: string, accountId: string | null): Task {
+    const current = this.get(id);
+    if (current.executionKind === 'workflow' || current.executionKind === 'agent') {
+      throw new Error('Só uma tarefa de chat guarda a conta.');
+    }
+    this.sql.run('UPDATE tasks SET account_id = ?, updated_at = ? WHERE id = ?', accountId, nowIso(), id);
     return this.get(id);
   }
 

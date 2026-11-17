@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@agent-studio/contracts';
-import { defaultInterpret, obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
+import { cliModel, defaultInterpret, obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
 
 /**
  * OpenCode — `opencode run`.
@@ -46,7 +46,8 @@ export const opencodeAdapter: AgentAdapter = {
   buildInvocation(req) {
     rejectUnsupportedMcp(this.displayName, req.mcpServers);
     const args = ['run', '--format', 'json', '--dir', req.cwd];
-    if (req.model) args.push('--model', req.model);
+    const model = cliModel(this.id, req.model);
+    if (model) args.push('--model', model);
     args.push(req.prompt);
     return { args, stdin: undefined, env: { OPENCODE_PERMISSION: JSON.stringify(PERMISSIONS[req.permission]) }, envAllow: [] };
   },

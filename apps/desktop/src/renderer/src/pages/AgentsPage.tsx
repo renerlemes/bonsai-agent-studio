@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SaveAgentInputSchema, type AgentDefinition, type PermissionMode, type SaveAgentInput, type SkillDefinition } from '@agent-studio/contracts';
 import { call } from '../api';
-import { chatModelValue, modelChoices, splitChatModel } from '../model-options';
+import { accountChoices, adapterModelChoices, AUTO_MODEL_ID } from '../model-options';
 import { notifySkillsChanged } from './SkillsPage';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
@@ -19,6 +19,7 @@ const newAgent = (adapterId: string, projectId: string | null): SaveAgentInput =
   instructions: '',
   model: '',
   adapterId,
+  accountId: null,
   skillIds: [],
   limits: { timeoutMs: 15 * 60 * 1000, maxRetries: 0, maxOutputBytes: 20 * 1024 * 1024 },
   permissions: { mode: 'read_only', requireApprovalForSensitive: true },
@@ -340,6 +341,7 @@ function AgentEditor({
 }) {
   const [form, setForm] = useState<SaveAgentInput>(initial);
   const adapters = useAsync(() => call('adapters.status', {}), []);
+  const accounts = useAsync(() => call('accounts.list', {}), []);
   const skills = useAsync(() => call('skills.list', {}), []);
   const settings = useAsync(() => call('settings.get', {}), []);
   const action = useAction();
@@ -347,14 +349,28 @@ function AgentEditor({
   const perms = { mode: 'read_only' as PermissionMode, requireApprovalForSensitive: true, ...form.permissions };
   const skillIds = form.skillIds ?? [];
   const skillChoices = (skills.data ?? []).filter((skill) => (globalOnly ? skill.scope === 'global' : skill.scope === 'project' && skill.projectId === form.projectId));
+  const accountOptions = useMemo(() => accountChoices(adapters.data, accounts.data), [accounts.data, adapters.data]);
+  const selectedAccount = accounts.data?.find((item) => item.id === form.accountId);
   const modelOptions = useMemo(() => {
-    const options = modelChoices(adapters.data);
-    const current = chatModelValue(form.adapterId, form.model);
-    if (!current || options.some((option) => option.id === current)) return options;
-    const assistant = adapters.data?.find((item) => item.adapterId === form.adapterId)?.displayName ?? form.adapterId;
-    return [...options, { id: current, label: form.model, closedLabel: `${assistant} - ${form.model}`, group: assistant }];
-  }, [adapters.data, form.adapterId, form.model]);
-  const assistantReady = Boolean(form.adapterId.trim() && form.model.trim());
+    const options = adapterModelChoices(adapters.data, selectedAccount?.adapterId);
+    if (!form.model || !selectedAccount || options.some((option) => option.id === form.model)) return options;
+    return [...options, { id: form.model, label: form.model }];
+  }, [adapters.data, form.model, selectedAccount]);
+  const listsReady = Boolean(adapters.data && accounts.data);
+  const assistantReady = accountOptions.some((option) => option.id === form.accountId && !option.disabled) && modelOptions.some((option) => option.id === form.model && !option.disabled);
+
+  useEffect(() => {
+    if (!accounts.data || !adapters.data || !form.accountId) return;
+    if (accountOptions.some((option) => option.id === form.accountId)) return;
+    setForm((current) => (current.accountId === form.accountId ? { ...current, accountId: null } : current));
+  }, [accountOptions, accounts.data, adapters.data, form.accountId]);
+
+  useEffect(() => {
+    if (!accounts.data || !adapters.data || form.accountId || !form.adapterId) return;
+    const match = accountOptions.find((option) => !option.disabled && accounts.data?.some((account) => account.id === option.id && account.adapterId === form.adapterId));
+    if (!match) return;
+    setForm((current) => (current.accountId || current.adapterId !== form.adapterId ? current : { ...current, accountId: match.id }));
+  }, [accountOptions, accounts.data, adapters.data, form.accountId, form.adapterId]);
   const maxPermission = settings.data?.security.maxAgentPermission;
   const rank: PermissionMode[] = ['read_only', 'workspace_write', 'full_access'];
   const exceedsGlobal = maxPermission ? rank.indexOf(perms.mode) > rank.indexOf(maxPermission) : false;
@@ -383,25 +399,43 @@ function AgentEditor({
       <ErrorBanner message={action.error} onClose={action.clear} />
       <div className="agent-form-columns">
       <div className="stack">
-      <div className="agent-form-identity">
+      <div className="agent-form-line">
         <Field label="Nome" required>
           <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={120} />
         </Field>
         <Field label="Descrição">
           <input value={form.role ?? ''} onChange={(e) => setForm({ ...form, role: e.target.value })} maxLength={200} />
         </Field>
-        <Field label="Assistente" required>
+      </div>
+      <div className="agent-form-line">
+        <Field label="Conta" required>
           <MenuSelect
             clearable={false}
-            label="Assistente"
-            loading={adapters.loading && !adapters.data}
-            value={chatModelValue(form.adapterId, form.model)}
-            options={modelOptions}
+            label="Conta"
+            placeholder="Conta"
+            loading={!listsReady && (adapters.loading || accounts.loading)}
+            value={form.accountId ?? ''}
+            options={accountOptions}
             onChange={(next) => {
-              const parts = splitChatModel(next);
-              if (!parts) return;
-              setForm({ ...form, adapterId: parts.adapterId, model: parts.model });
+              const previous = accounts.data?.find((item) => item.id === form.accountId);
+              const account = accounts.data?.find((item) => item.id === next);
+              if (!account) return;
+              const adapterId = previous?.adapterId || form.adapterId;
+              const sameAssistant = Boolean(adapterId && account.adapterId === adapterId);
+              setForm({ ...form, accountId: account.id, adapterId: account.adapterId, model: sameAssistant && form.model ? form.model : AUTO_MODEL_ID });
             }}
+          />
+        </Field>
+        <Field label="Modelo" required>
+          <MenuSelect
+            clearable={false}
+            label="Modelo"
+            placeholder="Modelo"
+            disabled={!selectedAccount}
+            loading={!listsReady && (adapters.loading || accounts.loading)}
+            value={form.model}
+            options={modelOptions}
+            onChange={(model) => setForm({ ...form, model })}
           />
         </Field>
       </div>
@@ -410,7 +444,7 @@ function AgentEditor({
       </Field>
 
       <h3>Permissões</h3>
-      <div className="grid cols-2">
+      <div className="agent-form-permissions">
         <Field label="Modo de permissão">
           <MenuSelect
             label="Modo de permissão"
@@ -437,7 +471,7 @@ function AgentEditor({
       {perms.mode === 'full_access' ? <InfoBanner tone="warn">Acesso total desativa a sandbox do assistente. O agente pode alterar qualquer arquivo acessível ao seu usuário.</InfoBanner> : null}
 
       <h3>Limites</h3>
-      <div className="grid cols-3">
+      <div className="agent-form-limits">
         <Field label="Timeout (minutos)">
           <input
             type="number"

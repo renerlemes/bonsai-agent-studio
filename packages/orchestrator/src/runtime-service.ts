@@ -1,7 +1,10 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import {
   ADAPTERS,
+  accountHomeEnv,
+  checkAdapterAuth,
   codexRejectedUntrustedDirectory,
   composePrompt,
   detectAdapter,
@@ -32,6 +35,7 @@ import {
   classifyAgentReport,
   NEXT_COLUMN_TARGET,
   type AdapterStatus,
+  type AssistantAccount,
   type ColumnAutomation,
   type ColumnAutomationStatus,
   type Task,
@@ -71,6 +75,8 @@ export interface RuntimeServiceOptions {
   onLoginLine?(adapterId: string, line: string): void;
   /** Ambiente base para processos (padrão: process.env). */
   baseEnv?: NodeJS.ProcessEnv;
+  /** Pasta `userData/assistant-accounts`, onde cada conta tem um diretório. */
+  accountsDir?: string;
 }
 
 export class RuntimeError extends Error {
@@ -103,6 +109,7 @@ export class RuntimeService {
   private readonly runSlots: Semaphore;
   private adapterCache: AdapterStatus[] | null = null;
   private claudePathReady: Promise<void> | null = null;
+  private loginAbort: AbortController | null = null;
 
   constructor(private readonly opts: RuntimeServiceOptions) {
     const security = opts.db.settings.getGlobal().security;
@@ -203,6 +210,143 @@ export class RuntimeService {
       return { ok: false, message: 'O comando de login terminou, mas a conta ainda não aparece como autenticada.' };
     }
     return { ok: true, message: 'Autenticação concluída.' };
+  }
+
+  listAccounts(adapterId?: string): AssistantAccount[] {
+    return this.db.accounts.list(adapterId);
+  }
+
+  /**
+   * Cria ou renomeia a conta. O login fica no cadeado, numa chamada separada.
+   */
+  async saveAccount(input: { id?: string; adapterId: string; name: string }): Promise<AssistantAccount> {
+    const adapter = getAdapter(input.adapterId);
+    if (!adapter) throw new RuntimeError('Assistente desconhecido.', 'ADAPTER_UNKNOWN');
+    const name = input.name.trim();
+    if (!name) throw new RuntimeError('Informe o nome da conta.', 'ACCOUNT_NAME');
+    if (input.id) {
+      const current = this.db.accounts.get(input.id);
+      if (current.adapterId !== input.adapterId) throw new RuntimeError('A conta não pertence a este assistente.', 'ACCOUNT_ADAPTER');
+      this.ensureAccountHome(current.id);
+      return current.name === name ? current : this.db.accounts.rename(current.id, name);
+    }
+    const id = crypto.randomUUID();
+    const homePath = this.accountHome(id);
+    mkdirSync(homePath, { recursive: true });
+    try {
+      return this.db.accounts.create({ id, adapterId: input.adapterId, name, homePath });
+    } catch (err) {
+      rmSync(homePath, { recursive: true, force: true });
+      throw err;
+    }
+  }
+
+  /** Login da conta já salva. Cancelar devolve o estado que estava antes do clique. */
+  async loginAccount(id: string): Promise<{ account: AssistantAccount; ok: boolean; cancelled: boolean; message: string }> {
+    const current = this.db.accounts.get(id);
+    const adapter = getAdapter(current.adapterId);
+    if (!adapter) throw new RuntimeError('Assistente desconhecido.', 'ADAPTER_UNKNOWN');
+    if (!adapter.loginArgs || adapter.loginArgs.length === 0) {
+      return { account: current, ok: false, cancelled: false, message: `A autenticação automática de ${adapter.displayName} ainda não está disponível.` };
+    }
+    const home = this.accountHome(current.id);
+    const controller = new AbortController();
+    this.loginAbort?.abort();
+    this.loginAbort = controller;
+    try {
+      const login = await loginWithCli(adapter, this.executableFor(adapter.id), this.supervisor, {
+        env: this.accountProcessEnv(current.id, adapter.id),
+        signal: controller.signal,
+        onLine: (line) => this.opts.onLoginLine?.(adapter.id, line),
+      });
+      if (login.cancelled) return { account: current, ok: false, cancelled: true, message: '' };
+      this.adapterCache = null;
+      const auth = await this.readAccountAuth(adapter.id, home);
+      const account = this.db.accounts.setAuth(current.id, auth);
+      if (!login.ok) return { account, ok: false, cancelled: false, message: login.message };
+      if (auth !== 'authenticated') {
+        return { account, ok: false, cancelled: false, message: 'O comando de login terminou, mas a conta ainda não aparece como autenticada.' };
+      }
+      return { account, ok: true, cancelled: false, message: 'Autenticação concluída.' };
+    } finally {
+      if (this.loginAbort === controller) this.loginAbort = null;
+    }
+  }
+
+  /** Interrompe o login da conta que está aguardando o navegador. */
+  cancelAccountLogin(): { cancelled: boolean } {
+    if (!this.loginAbort) return { cancelled: false };
+    this.loginAbort.abort();
+    return { cancelled: true };
+  }
+
+  /** Só consulta o estado da conta, sem iniciar login. */
+  async verifyAccount(id: string): Promise<{ account: AssistantAccount; ok: boolean; message: string }> {
+    const current = this.db.accounts.get(id);
+    const adapter = getAdapter(current.adapterId);
+    if (!adapter || Object.keys(accountHomeEnv(current.adapterId, current.homePath)).length === 0 || !adapter.authCheck) {
+      return { account: current, ok: false, message: `A autenticação automática de ${adapter?.displayName ?? 'este assistente'} ainda não está disponível.` };
+    }
+    const auth = await this.readAccountAuth(current.adapterId, this.accountHome(current.id));
+    const account = this.db.accounts.setAuth(current.id, auth);
+    return {
+      account,
+      ok: auth === 'authenticated',
+      message: auth === 'authenticated' ? 'Conta autenticada.' : 'Conta não autenticada.',
+    };
+  }
+
+  /** Apaga a conta e a pasta dela. O consumo já gravado deixa de apontar para esta conta. */
+  deleteAccount(id: string): { deleted: boolean } {
+    const current = this.db.accounts.find(id);
+    if (!current) return { deleted: false };
+    const home = this.accountHome(current.id);
+    if (existsSync(home)) rmSync(home, { recursive: true, force: true });
+    return { deleted: this.db.accounts.delete(id) };
+  }
+
+  /** Ambiente do processo com a pasta da conta, quando ela é deste assistente. */
+  accountProcessEnv(accountId: string | null | undefined, adapterId: string): NodeJS.ProcessEnv {
+    const base = this.opts.baseEnv ?? process.env;
+    if (!accountId) return base;
+    const account = this.db.accounts.find(accountId);
+    if (!account || account.adapterId !== adapterId) return base;
+    return { ...base, ...accountHomeEnv(account.adapterId, this.accountHome(account.id)) };
+  }
+
+  private executableFor(adapterId: string): string {
+    const adapter = getAdapter(adapterId);
+    const override = this.db.settings.getGlobal().adapterExecutables[adapterId];
+    return override || adapter?.executable || adapterId;
+  }
+
+  private async readAccountAuth(adapterId: string, home: string): Promise<AssistantAccount['auth']> {
+    const adapter = getAdapter(adapterId);
+    if (!adapter) return 'unknown';
+    return checkAdapterAuth(adapter, this.executableFor(adapterId), this.supervisor, {
+      env: { ...(this.opts.baseEnv ?? process.env), ...accountHomeEnv(adapterId, home) },
+    });
+  }
+
+  private accountsRoot(): string {
+    const root = this.opts.accountsDir?.trim();
+    if (!root) throw new RuntimeError('O diretório das contas não está configurado.', 'ACCOUNTS_DIR');
+    return path.resolve(root);
+  }
+
+  private accountHome(id: string): string {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new RuntimeError('Conta inválida.', 'ACCOUNT_ID');
+    const root = this.accountsRoot();
+    const home = path.resolve(root, id);
+    const relative = path.relative(root, home);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) throw new RuntimeError('A pasta da conta está fora do diretório de contas.', 'ACCOUNT_PATH');
+    return home;
+  }
+
+  private ensureAccountHome(id: string): string {
+    const home = this.accountHome(id);
+    mkdirSync(home, { recursive: true });
+    return home;
   }
 
   // -------------------------------------------------------------------------
@@ -757,7 +901,7 @@ export class RuntimeService {
             signal: ctx.signal,
             timeoutMs,
             maxOutputBytes: agent.limits.maxOutputBytes,
-            baseEnv: this.opts.baseEnv,
+            baseEnv: this.accountProcessEnv(agent.accountId, adapter.id),
             onProcessStarted: (info) =>
               ctx.emit('process.started', { pid: info.pid ?? null, command: info.command, args: info.args.slice(0, 40), adapterId: adapter.id, permission, attempt: ctx.attempt }),
             onEvent: async (e) => {
@@ -791,6 +935,7 @@ export class RuntimeService {
             projectPath: project.path,
             source: this.usageOrigin(ctx.runId),
             sessionId: result.sessionId,
+            accountId: agent.accountId,
             usage: result.usage,
           });
           return { result, stderr };

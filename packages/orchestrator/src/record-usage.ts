@@ -12,6 +12,7 @@ export function recordCliUsage(
     projectPath: string;
     source: UsageSource;
     sessionId: string | null;
+    accountId?: string | null;
     usage: Record<string, unknown> | null;
   },
 ): void {
@@ -28,6 +29,7 @@ export function recordCliUsage(
         projectPath: input.projectPath,
         source: input.source,
         sessionId: input.sessionId,
+        accountId: input.accountId ?? null,
         inputTokens: slice.inputTokens,
         outputTokens: slice.outputTokens,
         cacheTokens: slice.cacheTokens,

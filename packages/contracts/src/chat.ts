@@ -28,6 +28,8 @@ export const ChatSendInputSchema = z.object({
   attachments: z.array(ChatAttachmentSchema).max(3).default([]),
   /** Conversa já ligada a uma tarefa. Nulo cria uma tarefa nova. */
   taskId: IdSchema.nullable().default(null),
+  /** Conta isolada. Nulo mantém a conta já gravada na tarefa. */
+  accountId: IdSchema.nullable().default(null),
 });
 export type ChatSendInput = z.infer<typeof ChatSendInputSchema>;
 
@@ -55,6 +57,7 @@ export interface ChatTranscript {
   title: string;
   adapterId: string;
   model: string;
+  accountId: string | null;
   messages: ChatTranscriptMessage[];
 }
 

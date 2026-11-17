@@ -193,6 +193,27 @@ export async function detectAdapter(
   return status;
 }
 
+/** Consulta só o estado de autenticação, no ambiente recebido. */
+export async function checkAdapterAuth(
+  adapter: AgentAdapter,
+  executable: string,
+  supervisor: ProcessSupervisor,
+  opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+): Promise<AuthState> {
+  if (!adapter.authCheck) return 'unknown';
+  let cwd = opts.cwd;
+  if (!cwd) {
+    try {
+      cwd = os.homedir();
+    } catch {
+      cwd = os.tmpdir();
+    }
+  }
+  const auth = await capture(supervisor, executable, [...adapter.authCheck.args], 20_000, cwd, opts.env ?? process.env);
+  if (auth.state !== 'exited') return 'unknown';
+  return adapter.authCheck.interpret(auth.exitCode, auth.output);
+}
+
 /** Nome de pacote npm (com escopo opcional). Recusa qualquer outra string antes de montar o argv. */
 const NPM_PACKAGE_NAME = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
 
@@ -466,10 +487,10 @@ export async function loginWithCli(
   adapter: AgentAdapter,
   executable: string,
   supervisor: ProcessSupervisor,
-  opts: { env?: NodeJS.ProcessEnv; cwd?: string; onLine?(line: string): void } = {},
-): Promise<{ ok: boolean; message: string }> {
+  opts: { env?: NodeJS.ProcessEnv; cwd?: string; signal?: AbortSignal; onLine?(line: string): void } = {},
+): Promise<{ ok: boolean; cancelled: boolean; message: string }> {
   if (!adapter.loginArgs || adapter.loginArgs.length === 0) {
-    return { ok: false, message: `A autenticação automática de ${adapter.displayName} ainda não está disponível.` };
+    return { ok: false, cancelled: false, message: `A autenticação automática de ${adapter.displayName} ainda não está disponível.` };
   }
   const args = [...adapter.loginArgs];
   const lines: string[] = [];
@@ -481,37 +502,45 @@ export async function loginWithCli(
       cwd = os.tmpdir();
     }
   }
-  const result = await supervisor.run(
-    {
-      executable,
-      args,
-      cwd,
-      env: buildChildEnv(opts.env ?? process.env),
-      stdin: null,
-      timeoutMs: 5 * 60 * 1000,
-      maxOutputBytes: 256 * 1024,
-      label: `${executable} ${args.join(' ')}`,
-    },
-    {
-      onLine: (_stream, line) => {
-        const text = line.trim().slice(0, 2000);
-        if (!text) return;
-        lines.push(text);
-        if (lines.length > 30) lines.shift();
-        opts.onLine?.(text);
+  let result;
+  try {
+    result = await supervisor.run(
+      {
+        executable,
+        args,
+        cwd,
+        env: buildChildEnv(opts.env ?? process.env),
+        stdin: null,
+        timeoutMs: 5 * 60 * 1000,
+        maxOutputBytes: 256 * 1024,
+        label: `${executable} ${args.join(' ')}`,
       },
-    },
-  );
+      {
+        signal: opts.signal,
+        onLine: (_stream, line) => {
+          const text = line.trim().slice(0, 2000);
+          if (!text) return;
+          lines.push(text);
+          if (lines.length > 30) lines.shift();
+          opts.onLine?.(text);
+        },
+      },
+    );
+  } catch (err) {
+    if (opts.signal?.aborted) return { ok: false, cancelled: true, message: '' };
+    throw err;
+  }
+  if (opts.signal?.aborted) return { ok: false, cancelled: true, message: '' };
   if (result.state === 'exited' && result.exitCode === 0) {
-    return { ok: true, message: 'Autenticação concluída.' };
+    return { ok: true, cancelled: false, message: 'Autenticação concluída.' };
   }
   if (result.state === 'failed_to_start' && /não encontrado/i.test(result.error ?? '')) {
-    return { ok: false, message: `${adapter.displayName} não encontrado no PATH.` };
+    return { ok: false, cancelled: false, message: `${adapter.displayName} não encontrado no PATH.` };
   }
   if (result.state === 'timed_out') {
-    return { ok: false, message: 'O tempo para autenticar acabou. Tente de novo.' };
+    return { ok: false, cancelled: false, message: 'O tempo para autenticar acabou. Tente de novo.' };
   }
   const detail = lines.slice(-4).join(' ');
   const why = detail || result.error || result.reason || `O login terminou com código ${result.exitCode ?? 'desconhecido'}.`;
-  return { ok: false, message: why.slice(0, 400) };
+  return { ok: false, cancelled: false, message: why.slice(0, 400) };
 }

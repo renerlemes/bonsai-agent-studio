@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@agent-studio/contracts';
-import { obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent, type RunSummary } from './types';
+import { cliModel, obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent, type RunSummary } from './types';
 
 /**
  * Gemini CLI — modo headless.
@@ -48,7 +48,8 @@ export const geminiAdapter: AgentAdapter = {
   buildInvocation(req) {
     rejectUnsupportedMcp(this.displayName, req.mcpServers);
     const args = ['--output-format', 'stream-json', '--approval-mode', APPROVAL_MODE[req.permission]];
-    if (req.model) args.push('--model', req.model);
+    const model = cliModel(this.id, req.model);
+    if (model) args.push('--model', model);
     return { args, stdin: req.prompt, env: {}, envAllow: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] };
   },
 

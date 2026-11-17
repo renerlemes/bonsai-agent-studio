@@ -305,7 +305,7 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
       }
       return saved;
     },
-    'tasks.setChatModel': ({ id, adapterId, model }) => db.tasks.setChatModel(id, adapterId, model),
+    'tasks.setChatModel': ({ id, adapterId, model, accountId }) => db.tasks.setChatModel(id, adapterId, model, accountId),
     'tasks.delete': ({ id }) => ({ deleted: db.tasks.delete(id) }),
     'tasks.link': ({ id, projectId, workflowId }) => db.tasks.link(id, projectId, workflowId),
     'columns.list': ({ projectId }) => db.columns.list(projectId),
@@ -328,6 +328,12 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     'adapters.install': ({ adapterId }) => runtime.manageAdapter(adapterId, 'install'),
     'adapters.remove': ({ adapterId }) => runtime.manageAdapter(adapterId, 'remove'),
     'adapters.login': ({ adapterId }) => runtime.loginAdapter(adapterId),
+    'accounts.list': ({ adapterId }) => runtime.listAccounts(adapterId),
+    'accounts.save': (input) => runtime.saveAccount(input),
+    'accounts.login': ({ id }) => runtime.loginAccount(id),
+    'accounts.verify': ({ id }) => runtime.verifyAccount(id),
+    'accounts.delete': ({ id }) => runtime.deleteAccount(id),
+    'accounts.cancel': () => runtime.cancelAccountLogin(),
 
     'chat.send': (input) => chat.send(input),
     'chat.cancel': ({ turnId }) => ({ cancelled: chat.cancel(turnId) }),

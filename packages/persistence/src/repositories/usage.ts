@@ -12,6 +12,7 @@ export interface UsageEventInput {
   projectPath: string;
   source: UsageSource;
   sessionId: string | null;
+  accountId?: string | null;
   inputTokens: number;
   outputTokens: number;
   cacheTokens: number;
@@ -49,8 +50,8 @@ export class UsageRepository {
         this.sql.run(
           `INSERT INTO usage_events (
              id, occurred_at, adapter_id, model, project_id, project_name, project_path, source, session_id,
-             input_tokens, output_tokens, cache_tokens, cost_usd, cost_source
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             account_id, input_tokens, output_tokens, cache_tokens, cost_usd, cost_source
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           randomUUID(),
           occurredAt,
           event.adapterId,
@@ -60,6 +61,7 @@ export class UsageRepository {
           event.projectPath,
           event.source,
           event.sessionId,
+          event.accountId ?? null,
           event.inputTokens,
           event.outputTokens,
           event.cacheTokens,

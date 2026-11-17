@@ -53,6 +53,7 @@ import {
 } from './integrations';
 import { GlobalSettings, GlobalSettingsSchema, ProjectSettings, ProjectSettingsSchema } from './settings';
 import { UsageSummary } from './usage';
+import { AssistantAccount } from './accounts';
 import { ChatGetInputSchema, ChatSendInputSchema, type ChatEventPayload, type ChatTranscript } from './chat';
 import {
   SaveWorkflowInputSchema,
@@ -158,7 +159,12 @@ export const ipcContract = {
 
   'tasks.list': TaskFilterSchema.default({}),
   'tasks.save': SaveTaskInputSchema,
-  'tasks.setChatModel': z.object({ id: IdSchema, adapterId: z.string().trim().min(1).max(80), model: z.string().trim().min(1).max(120) }),
+  'tasks.setChatModel': z.object({
+    id: IdSchema,
+    adapterId: z.string().trim().min(1).max(80),
+    model: z.string().trim().min(1).max(120),
+    accountId: IdSchema.nullable().optional(),
+  }),
   'tasks.delete': ById,
   'tasks.link': z.object({ id: IdSchema, projectId: IdSchema.nullable(), workflowId: IdSchema.nullable() }),
   'columns.list': z.object({ projectId: IdSchema }),
@@ -181,6 +187,16 @@ export const ipcContract = {
   'adapters.install': z.object({ adapterId: z.string().trim().min(1).max(80) }),
   'adapters.remove': z.object({ adapterId: z.string().trim().min(1).max(80) }),
   'adapters.login': z.object({ adapterId: z.string().trim().min(1).max(80) }),
+  'accounts.list': z.object({ adapterId: z.string().trim().min(1).max(80).optional() }).default({}),
+  'accounts.save': z.object({
+    id: IdSchema.optional(),
+    adapterId: z.string().trim().min(1).max(80),
+    name: z.string().trim().min(1).max(80),
+  }),
+  'accounts.login': ById,
+  'accounts.verify': ById,
+  'accounts.delete': ById,
+  'accounts.cancel': Empty,
 
   'chat.send': ChatSendInputSchema,
   'chat.cancel': z.object({ turnId: z.string().uuid() }),
@@ -306,6 +322,12 @@ export interface IpcOutputs {
   'adapters.install': { ok: boolean; message: string };
   'adapters.remove': { ok: boolean; message: string };
   'adapters.login': { ok: boolean; message: string };
+  'accounts.list': AssistantAccount[];
+  'accounts.save': AssistantAccount;
+  'accounts.login': { account: AssistantAccount; ok: boolean; cancelled: boolean; message: string };
+  'accounts.verify': { account: AssistantAccount; ok: boolean; message: string };
+  'accounts.delete': { deleted: boolean };
+  'accounts.cancel': { cancelled: boolean };
   'chat.send': { turnId: string; taskId: string; title: string };
   'chat.cancel': { cancelled: boolean };
   'chat.get': ChatTranscript | null;

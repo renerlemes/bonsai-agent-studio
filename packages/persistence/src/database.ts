@@ -4,6 +4,7 @@ import path from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS, runMigrations } from './migrations';
 import { Sql } from './sql';
+import { AccountsRepository } from './repositories/accounts';
 import { AgentsRepository } from './repositories/agents';
 import { ColumnsRepository } from './repositories/columns';
 import { GroupsRepository } from './repositories/groups';
@@ -79,6 +80,7 @@ export class AgentStudioDatabase {
   sql!: Sql;
   projects!: ProjectsRepository;
   groups!: GroupsRepository;
+  accounts!: AccountsRepository;
   agents!: AgentsRepository;
   skills!: SkillsRepository;
   mcps!: McpsRepository;
@@ -127,6 +129,7 @@ export class AgentStudioDatabase {
     this.appliedMigrations = runMigrations(raw);
     this.projects = new ProjectsRepository(this.sql);
     this.groups = new GroupsRepository(this.sql);
+    this.accounts = new AccountsRepository(this.sql);
     this.agents = new AgentsRepository(this.sql);
     this.skills = new SkillsRepository(this.sql);
     this.secrets = new SecretStore(this.sql, this.cipher);

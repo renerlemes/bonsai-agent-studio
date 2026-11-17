@@ -38,7 +38,7 @@ O chat usa o `ChatService` do orchestrator. Ele roda a CLI escolhida na pasta do
 
 ## Banco e segredos
 
-O banco é SQLite pelo `node:sqlite` do Node 24, já incluso no Electron 45. Não há módulo nativo para recompilar. O consumo de cada turno fica em `usage_events`: tokens e, quando a CLI informa, o custo em dólares. A página de Consumo lê só essa tabela.
+O banco é SQLite pelo `node:sqlite` do Node 24, já incluso no Electron 45. Não há módulo nativo para recompilar. Cada conta de assistente fica em `assistant_accounts`, com a pasta `assistant-accounts/<id>` no diretório de dados. Codex usa `CODEX_HOME` e Claude Code usa `CLAUDE_CONFIG_DIR` nessa pasta; o token continua só nos arquivos da CLI. O consumo de cada turno fica em `usage_events`: tokens e, quando a CLI informa, o custo em dólares. A página de Consumo lê só essa tabela.
 
 Segredos só entram no banco cifrados, pelo cofre do sistema (`safeStorage` no Electron). O CLI não tem esse cofre.
 

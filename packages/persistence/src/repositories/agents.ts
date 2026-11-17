@@ -27,6 +27,7 @@ export class AgentsRepository {
       limits: AgentLimitsSchema.parse(json(r.limits_json, {})),
       permissions: AgentPermissionPolicySchema.parse(json(r.permissions_json, {})),
       projectId: strOrNull(r.project_id),
+      accountId: strOrNull(r.account_id),
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
     };
@@ -59,7 +60,7 @@ export class AgentsRepository {
       if (exists) {
         this.sql.run(
           `UPDATE agent_definitions SET name = ?, role = ?, instructions = ?, model = ?, adapter_id = ?,
-             limits_json = ?, permissions_json = ?, project_id = ?, updated_at = ? WHERE id = ?`,
+             limits_json = ?, permissions_json = ?, project_id = ?, account_id = ?, updated_at = ? WHERE id = ?`,
           data.name,
           data.role,
           data.instructions,
@@ -68,13 +69,14 @@ export class AgentsRepository {
           JSON.stringify(data.limits),
           JSON.stringify(data.permissions),
           data.projectId,
+          data.accountId,
           now,
           id,
         );
       } else {
         this.sql.run(
-          `INSERT INTO agent_definitions (id, name, role, instructions, model, adapter_id, limits_json, permissions_json, project_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO agent_definitions (id, name, role, instructions, model, adapter_id, limits_json, permissions_json, project_id, account_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           id,
           data.name,
           data.role,
@@ -84,6 +86,7 @@ export class AgentsRepository {
           JSON.stringify(data.limits),
           JSON.stringify(data.permissions),
           data.projectId,
+          data.accountId,
           now,
           now,
         );

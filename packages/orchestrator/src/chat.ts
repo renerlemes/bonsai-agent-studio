@@ -68,7 +68,7 @@ export class ChatService {
     if (!taskId) return null;
     const task = this.db.tasks.find(taskId);
     if (!task || task.projectId !== data.projectId || !canHoldConversation(task.executionKind)) return null;
-    return { taskId: task.id, title: task.title, adapterId: task.adapterId, model: task.model, messages: this.db.conversations.list(taskId) };
+    return { taskId: task.id, title: task.title, adapterId: task.adapterId, model: task.model, accountId: task.accountId, messages: this.db.conversations.list(taskId) };
   }
 
   /** Reusa a tarefa da conversa. Sem tarefa, cria uma local na coluna configurada para o chat. */
@@ -80,6 +80,7 @@ export class ChatService {
         if (existing.adapterId !== data.adapterId || existing.model !== data.model) {
           this.db.tasks.setChatModel(existing.id, data.adapterId, data.model);
         }
+        if (data.accountId) this.db.tasks.setAccount(existing.id, data.accountId);
         return { id: existing.id, title: existing.title };
       }
     }
@@ -96,6 +97,7 @@ export class ChatService {
       adapterId: data.adapterId,
       model: data.model,
     });
+    if (data.accountId) this.db.tasks.setAccount(created.id, data.accountId);
     return { id: created.id, title: created.title };
   }
 
@@ -206,6 +208,7 @@ export class ChatService {
     const adapter = getAdapter(data.adapterId);
     if (!adapter) return { ok: false, cancelled: false, error: 'Assistente desconhecido.', text: '' };
     const overrides = this.db.settings.getGlobal().adapterExecutables;
+    const accountId = this.db.tasks.find(taskId)?.accountId ?? null;
     const stderr: string[] = [];
     let lastMessage = '';
     let joined = '';
@@ -225,7 +228,7 @@ export class ChatService {
         executable: overrides[adapter.id] ?? null,
         signal: controller.signal,
         timeoutMs: CHAT_TIMEOUT_MS,
-        baseEnv: this.baseEnv,
+        baseEnv: this.runtime.accountProcessEnv(accountId, data.adapterId),
         onEvent: (e) => {
           if (e.kind === 'session' && e.sessionId.trim()) this.db.conversations.setSession(taskId, data.adapterId, e.sessionId.trim());
           if (e.kind === 'approval_requested' || e.kind === 'input_requested') this.desktopNotice('O agente precisa de atenção', e.message);
@@ -261,6 +264,7 @@ export class ChatService {
       projectPath: project?.path ?? projectPath,
       source: 'chat',
       sessionId: result.sessionId,
+      accountId,
       usage: result.usage,
     });
     return { ok, cancelled, error, text };

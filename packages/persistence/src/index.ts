@@ -1,6 +1,7 @@
 export * from './database';
 export * from './migrations';
 export { NotFoundError, ConflictError } from './sql';
+export * from './repositories/accounts';
 export * from './repositories/projects';
 export * from './repositories/groups';
 export * from './repositories/agents';

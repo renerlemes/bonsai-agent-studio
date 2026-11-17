@@ -123,6 +123,16 @@ export function safeJson(line: string): Record<string, unknown> | null {
 export const str = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v));
 export const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
+/**
+ * Valor de `--model`. `auto` omite a flag para a CLI escolher, exceto no Gemini, onde `auto` é um modelo real.
+ * https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/cli-reference.md
+ */
+export function cliModel(adapterId: string, model: string | null | undefined): string | null {
+  const value = model?.trim() ?? '';
+  if (!value || (value === 'auto' && adapterId !== 'gemini-cli')) return null;
+  return value;
+}
+
 /** Interpretação padrão: sucesso exige código 0 e nenhum erro fatal reportado pela CLI. */
 export function defaultInterpret(summary: RunSummary): ResultInterpretation {
   if (summary.exitCode !== 0) return { ok: false, reason: `Processo encerrou com código ${summary.exitCode ?? 'desconhecido'}` };

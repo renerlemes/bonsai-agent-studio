@@ -1142,6 +1142,21 @@ details[open] > summary .chat-chevron {
 .chat-mode {
   min-width: 88px;
 }
+.chat-composer .chat-account,
+.chat-composer .chat-model {
+  max-width: 220px;
+}
+.chat-composer .chat-account .menu-select-button,
+.chat-composer .chat-model .menu-select-button {
+  max-width: 100%;
+}
+.chat-composer .chat-account .menu-select-button span,
+.chat-composer .chat-model .menu-select-button span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .chat-attach,
 .chat-send {
   align-items: center;
@@ -3667,14 +3682,20 @@ button.board-card-key:hover {
   min-width: 0;
 }
 .assistant-card {
-  align-items: center;
+  align-items: stretch;
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 10px;
   display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 18px;
+}
+.assistant-card-head {
+  align-items: center;
+  display: flex;
   gap: 16px;
   justify-content: space-between;
-  padding: 14px 18px;
 }
 .assistant-card-text {
   min-width: 0;
@@ -3698,6 +3719,21 @@ button.board-card-key:hover {
   display: flex;
   flex: none;
   gap: 8px;
+}
+.assistant-accounts {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+}
+.assistant-accounts-bar {
+  display: flex;
+  justify-content: flex-end;
+}
+.task-table.assistant-account-table .task-table-head,
+.task-table.assistant-account-table .task-row {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .assistant-feedback {
   margin: 0;
@@ -4189,10 +4225,23 @@ button.task-id:hover {
   gap: 20px;
   grid-template-columns: minmax(0, 1fr) 260px;
 }
-.agent-form-identity {
+.agent-form-line {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.agent-form-permissions {
+  align-items: end;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 200px max-content;
+  justify-content: start;
+}
+.agent-form-limits {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 132px 188px 132px;
+  justify-content: start;
 }
 .agent-form-skills {
   border-left: 1px solid var(--border);
@@ -4474,12 +4523,19 @@ button.task-id:hover {
 .task-session-backdrop {
   z-index: 90;
 }
-.task-session,
-.task-dialog {
+.task-session {
   height: min(780px, calc(100vh - 32px));
   max-height: calc(100vh - 32px);
   overflow: hidden;
   width: min(1080px, calc(100vw - 32px));
+}
+.task-dialog {
+  max-height: min(780px, calc(100vh - 32px));
+  overflow: hidden;
+  width: min(1080px, calc(100vw - 32px));
+}
+.task-dialog.is-run {
+  height: min(780px, calc(100vh - 32px));
 }
 .task-dialog .form-dialog-head {
   flex: none;
@@ -4508,7 +4564,7 @@ button.task-id:hover {
   flex-direction: column;
   min-height: 0;
 }
-.task-dialog-form .form-dialog-body {
+.task-dialog.is-run .task-dialog-form .form-dialog-body {
   flex: 1;
 }
 .task-dialog .task-session-body {

@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@agent-studio/contracts';
-import { defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEvent, type AgentMcpServer } from './types';
+import { cliModel, defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEvent, type AgentMcpServer } from './types';
 
 /**
  * Codex CLI — modo não interativo (`codex exec`).
@@ -61,7 +61,8 @@ export const codexAdapter: AgentAdapter = {
     } else {
       args.push('--json', '--color', 'never', '--sandbox', SANDBOX[req.permission], '--cd', req.cwd);
     }
-    if (req.model) args.push('--model', req.model);
+    const model = cliModel(this.id, req.model);
+    if (model) args.push('--model', model);
     if (req.skipGitRepoCheck || !req.isGitRepo) args.push('--skip-git-repo-check');
     for (const override of mcp.args) args.push('-c', override);
     args.push('-');
