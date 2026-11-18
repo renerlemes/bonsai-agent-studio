@@ -9,17 +9,17 @@ type Block =
   | { type: 'paragraph'; text: string };
 
 /** Subconjunto de Markdown das respostas das CLIs. Gera elementos React; nunca injeta HTML. */
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, projectPath = null }: { text: string; projectPath?: string | null }) {
   return (
     <div className="markdown">
       {parseBlocks(text).map((block, index) => (
-        <MarkdownBlock key={index} block={block} />
+        <MarkdownBlock key={index} block={block} projectPath={projectPath} />
       ))}
     </div>
   );
 }
 
-function MarkdownBlock({ block }: { block: Block }) {
+function MarkdownBlock({ block, projectPath }: { block: Block; projectPath: string | null }) {
   switch (block.type) {
     case 'code':
       return (
@@ -28,21 +28,21 @@ function MarkdownBlock({ block }: { block: Block }) {
         </pre>
       );
     case 'heading': {
-      const content = inline(block.text);
+      const content = inline(block.text, projectPath);
       if (block.level === 1) return <h3>{content}</h3>;
       if (block.level === 2) return <h4>{content}</h4>;
       return <h5>{content}</h5>;
     }
     case 'list': {
-      const items = block.items.map((item, index) => <li key={index}>{inline(item)}</li>);
+      const items = block.items.map((item, index) => <li key={index}>{inline(item, projectPath)}</li>);
       return block.ordered ? <ol>{items}</ol> : <ul>{items}</ul>;
     }
     case 'quote':
-      return <blockquote>{inline(block.text)}</blockquote>;
+      return <blockquote>{inline(block.text, projectPath)}</blockquote>;
     case 'rule':
       return <hr />;
     case 'paragraph':
-      return <p>{inline(block.text)}</p>;
+      return <p>{inline(block.text, projectPath)}</p>;
   }
 }
 
@@ -113,9 +113,9 @@ function parseBlocks(source: string): Block[] {
   return blocks;
 }
 
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
+const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\(([^)\s]+)\))/g;
 
-function inline(text: string): ReactNode[] {
+function inline(text: string, projectPath: string | null): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   let key = 0;
@@ -124,18 +124,66 @@ function inline(text: string): ReactNode[] {
     if (index > last) out.push(text.slice(last, index));
     const token = match[0];
     if (match[1]) out.push(<code key={key++}>{token.slice(1, -1)}</code>);
-    else if (match[2]) out.push(<strong key={key++}>{inline(token.slice(2, -2))}</strong>);
-    else if (match[3]) out.push(<em key={key++}>{inline(token.slice(1, -1))}</em>);
+    else if (match[2]) out.push(<strong key={key++}>{inline(token.slice(2, -2), projectPath)}</strong>);
+    else if (match[3]) out.push(<em key={key++}>{inline(token.slice(1, -1), projectPath)}</em>);
     else if (match[4]) {
+      const href = match[5] ?? '';
       const label = token.slice(1, token.indexOf(']('));
-      out.push(
-        <a key={key++} href={match[5]} target="_blank" rel="noreferrer">
-          {label}
-        </a>,
-      );
+      if (/^https?:\/\//i.test(href)) {
+        out.push(
+          <a key={key++} href={href} target="_blank" rel="noreferrer">
+            {label}
+          </a>,
+        );
+      } else {
+        out.push(<code key={key++}>{fileInProject(href, projectPath) ?? label}</code>);
+      }
     }
     last = index + token.length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
+}
+
+/** Caminho do arquivo depois da pasta do projeto. Links de arquivo não abrem no chat. */
+export function fileInProject(href: string, projectPath: string | null): string | null {
+  let decoded = href;
+  try {
+    decoded = decodeURIComponent(href);
+  } catch {
+    decoded = href;
+  }
+  decoded = decoded.replace(/^file:\/\//i, '');
+  if (/^\/[A-Za-z]:[\\/]/.test(decoded)) decoded = decoded.slice(1);
+  const file = decoded.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!projectPath) return null;
+  const root = projectPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const fileKey = file.toLowerCase();
+  const rootKey = root.toLowerCase();
+  if (!fileKey.startsWith(`${rootKey}/`)) return null;
+  return file.slice(root.length + 1);
+}
+
+/** Texto ao lado da ação. Caminho de arquivo fora do projeto fica oculto. */
+export function visibleProjectText(text: string, projectPath: string | null): string | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const normalized = trimmed.replace(/\\\\/g, '\\');
+  const unquoted = normalized.replace(/^"+|"+$/g, '');
+  const direct = fileInProject(unquoted, projectPath);
+  if (direct) return direct;
+  const absolute = [...normalized.replace(/\\/g, '/').matchAll(/(?:^|[\s"'=])([A-Za-z]:\/[^\s"']+)/g)].map((match) => match[1]!.replace(/[),.;]+$/, ''));
+  if (absolute.length === 0) return trimmed;
+  if (!projectPath) return null;
+  const root = projectPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const rootKey = root.toLowerCase();
+  const outside = absolute.some((found) => {
+    const key = found.toLowerCase();
+    if (key === rootKey || key.startsWith(`${rootKey}/`)) return false;
+    return !rootKey.startsWith(key);
+  });
+  if (outside) return null;
+  const rootPattern = projectPath.replace(/[\\/]+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\\/]/g, '[\\\\/]');
+  const replaced = normalized.replace(new RegExp(rootPattern, 'gi'), '').replace(/^[\\/"\s]+/, '').trim();
+  return replaced || null;
 }

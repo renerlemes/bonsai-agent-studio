@@ -28,7 +28,9 @@ if (args[0] !== 'exec' || args[args.length - 1] !== '-') {
 }
 const cdIndex = args.indexOf('--cd');
 const cwd = cdIndex >= 0 ? args[cdIndex + 1] : process.cwd();
-const sandbox = args[args.indexOf('--sandbox') + 1];
+const profileArg = args.find((arg, index) => args[index - 1] === '-c' && arg.startsWith('default_permissions='));
+const profile = profileArg?.slice('default_permissions='.length).replaceAll('"', '') ?? '';
+const sandbox = profile === ':read-only' ? 'read-only' : profile === ':danger-full-access' ? 'danger-full-access' : args[args.indexOf('--sandbox') + 1];
 
 let prompt = '';
 process.stdin.setEncoding('utf8');

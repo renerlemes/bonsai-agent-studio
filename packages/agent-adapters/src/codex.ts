@@ -6,11 +6,13 @@ import { cliModel, defaultInterpret, obj, safeJson, str, type AgentAdapter, type
  * Referência: https://developers.openai.com/codex/noninteractive e https://developers.openai.com/codex/cli/reference
  * - `--json`: stdout vira JSONL (thread.started, turn.started, turn.completed, turn.failed, item.*, error)
  * - `-` como PROMPT: lê o prompt do stdin
- * - `--sandbox read-only|workspace-write|danger-full-access`, `--cd`, `--model`, `--skip-git-repo-check`
+ * - `--sandbox` desta versão (0.167) grava a sessão como `permission_profile` somente leitura.
+ *   A escrita no workspace vai em `-c default_permissions=":workspace"` (https://learn.chatgpt.com/docs/permissions.md).
+ * - `--approve-for-me` no `codex exec`: no modo não interativo, comandos que pedem aprovação são recusados sem isso (`codex exec --help`).
  * - sem `--skip-git-repo-check`, `codex exec` sai com código 1 se não achar `.git` a partir do diretório de trabalho
  * - `-c key=value` cobre `mcp_servers` só nesta execução: https://developers.openai.com/codex/config-reference
  * - `codex login status`: exit 0 quando autenticado
- * - `codex exec resume` não aceita `--color`, `--sandbox` nem `--cd` (`codex exec resume --help`). A sandbox vai em `-c sandbox_mode=...` e o diretório é o cwd do processo.
+ * - `codex exec resume` não aceita `--color`, `--sandbox`, `--cd` nem `--approve-for-me` depois de `resume` (`codex exec resume --help`). O perfil de permissão fica preso na sessão, então o chat não retoma a sessão anterior.
  * - `codex debug models` lista só os modelos visíveis para a conta autenticada. Um modelo do catálogo embutido pode ser recusado com conta ChatGPT.
  */
 /** Frase fixa do `codex exec` quando `get_git_repo_root` não acha um `.git`. */
@@ -20,10 +22,10 @@ export function codexRejectedUntrustedDirectory(lines: readonly string[]): boole
   return lines.some((line) => line.includes(CODEX_UNTRUSTED_DIRECTORY));
 }
 
-const SANDBOX: Record<PermissionMode, string> = {
-  read_only: 'read-only',
-  workspace_write: 'workspace-write',
-  full_access: 'danger-full-access',
+const PERMISSION_PROFILE: Record<PermissionMode, string> = {
+  read_only: ':read-only',
+  workspace_write: ':workspace',
+  full_access: ':danger-full-access',
 };
 
 export const codexAdapter: AgentAdapter = {
@@ -38,7 +40,8 @@ export const codexAdapter: AgentAdapter = {
     modelSelection: true,
     stdinInput: false,
     approvalRequests: false,
-    resume: true,
+    // O perfil de permissão fica preso na sessão. Retomar uma sessão somente leitura impediria gravar.
+    resume: false,
     cancel: true,
     sandboxModes: true,
   },
@@ -56,10 +59,12 @@ export const codexAdapter: AgentAdapter = {
   buildInvocation(req) {
     const mcp = codexMcpOverrides(req.mcpServers ?? []);
     const args = ['exec'];
+    if (req.permission === 'workspace_write') args.push('--approve-for-me');
+    args.push('-c', `default_permissions=${tomlString(PERMISSION_PROFILE[req.permission])}`);
     if (req.resumeSessionId) {
-      args.push('resume', req.resumeSessionId, '--json', '-c', `sandbox_mode=${tomlString(SANDBOX[req.permission])}`);
+      args.push('resume', req.resumeSessionId, '--json');
     } else {
-      args.push('--json', '--color', 'never', '--sandbox', SANDBOX[req.permission], '--cd', req.cwd);
+      args.push('--json', '--color', 'never', '--cd', req.cwd);
     }
     const model = cliModel(this.id, req.model);
     if (model) args.push('--model', model);

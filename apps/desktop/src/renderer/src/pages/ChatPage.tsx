@@ -22,7 +22,7 @@ import {
   type ChatPart,
   type UserChatItem,
 } from '../chat-store';
-import { Markdown } from '../components/Markdown';
+import { Markdown, visibleProjectText } from '../components/Markdown';
 import { AzureDevOpsIcon, HouseIcon, JiraIcon, LinearIcon } from '../icons';
 import { useAsync } from '../hooks';
 import { accountChoices, adapterModelChoices, AUTO_MODEL_ID } from '../model-options';
@@ -195,6 +195,8 @@ export function ChatPane({
   taskId?: string;
   taskTitle?: string;
 }) {
+  const { projects } = useApp();
+  const projectPath = projects.find((project) => project.id === projectId)?.path ?? null;
   const conversation = useChatConversation(paneId);
   const items = conversation.items;
   const fileRef = useRef<HTMLInputElement>(null);
@@ -388,7 +390,7 @@ export function ChatPane({
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         <div className="chat-frame">
           <div className="chat-thread">
-            {items.map((item, index) => (item.role === 'user' ? <UserMessage key={item.id} item={item} pending={isFadedUser(items, index)} /> : <AssistantMessage key={item.id} item={item} />))}
+            {items.map((item, index) => (item.role === 'user' ? <UserMessage key={item.id} item={item} pending={isFadedUser(items, index)} /> : <AssistantMessage key={item.id} item={item} projectPath={projectPath} />))}
           </div>
         </div>
       </div>
@@ -654,13 +656,13 @@ function ActivityWord({ words }: { words: readonly string[] }) {
   return words[index] ?? words[0];
 }
 
-function AssistantMessage({ item }: { item: AssistantChatItem }) {
+function AssistantMessage({ item, projectPath }: { item: AssistantChatItem; projectPath: string | null }) {
   const lastPart = item.parts[item.parts.length - 1];
   const thinking = item.status === 'running' && !(lastPart?.type === 'tool' && lastPart.status === 'running');
   return (
     <div className="chat-assistant">
-      {item.parts.map((part, index) => (
-        <AssistantPart key={index} part={part} />
+      {visibleChatParts(item.parts).map((part, index) => (
+        <AssistantPart key={index} part={part} projectPath={projectPath} />
       ))}
       {thinking ? (
         <p className="chat-thinking">
@@ -680,10 +682,10 @@ function AssistantMessage({ item }: { item: AssistantChatItem }) {
   );
 }
 
-function AssistantPart({ part }: { part: ChatPart }) {
+function AssistantPart({ part, projectPath }: { part: ChatPart; projectPath: string | null }) {
   switch (part.type) {
     case 'text':
-      return <Markdown text={part.text} />;
+      return <Markdown text={part.text} projectPath={projectPath} />;
     case 'reasoning':
       return (
         <details className="chat-reasoning">
@@ -695,32 +697,52 @@ function AssistantPart({ part }: { part: ChatPart }) {
         </details>
       );
     case 'tool': {
-      const head = (
-        <>
+      if (isShellTool(part.tool)) {
+        if (part.status !== 'running') return null;
+        return (
+          <div className="chat-step">
+            <ToolStatus status={part.status} />
+            <span className="chat-step-verb">Executando...</span>
+          </div>
+        );
+      }
+      if (isEditTool(part.tool)) {
+        if (part.status === 'running') {
+          return (
+            <div className="chat-step">
+              <ToolStatus status={part.status} />
+              <span className="chat-step-verb">Editando...</span>
+            </div>
+          );
+        }
+        const target = part.summary ? visibleProjectText(part.summary, projectPath) : null;
+        return (
+          <div className="chat-step">
+            <FileIcon />
+            <span className="chat-step-verb">Editou</span>
+            {target ? <code className="chat-step-target">{target}</code> : null}
+          </div>
+        );
+      }
+      const target = part.summary ? visibleProjectText(part.summary, projectPath) : null;
+      return (
+        <div className="chat-step">
           <ToolStatus status={part.status} />
           <span className="chat-step-verb">{toolVerb(part.tool, part.status)}</span>
-          {part.summary ? <code className="chat-step-target">{part.summary}</code> : null}
-        </>
-      );
-      if (!part.output.trim()) return <div className="chat-step">{head}</div>;
-      return (
-        <details className="chat-step chat-step-expandable">
-          <summary>
-            {head}
-            <ChevronIcon />
-          </summary>
-          <pre className="chat-step-output">{part.output}</pre>
-        </details>
+          {target ? <code className="chat-step-target">{target}</code> : null}
+        </div>
       );
     }
-    case 'file':
+    case 'file': {
+      const target = visibleProjectText(part.path, projectPath);
       return (
         <div className="chat-step">
           <FileIcon />
           <span className="chat-step-verb">{fileVerb(part.change)}</span>
-          <code className="chat-step-target">{part.path}</code>
+          {target ? <code className="chat-step-target">{target}</code> : null}
         </div>
       );
+    }
     case 'notice':
       return <p className="chat-notice">{part.text}</p>;
     case 'error':
@@ -728,12 +750,40 @@ function AssistantPart({ part }: { part: ChatPart }) {
   }
 }
 
+function isShellTool(tool: string): boolean {
+  const name = tool.toLowerCase();
+  return name === 'shell' || name === 'bash' || name.includes('shell') || name.includes('command');
+}
+
+function isEditTool(tool: string): boolean {
+  const name = tool.toLowerCase();
+  return ['edit', 'write', 'multiedit', 'replace', 'write_file'].includes(name);
+}
+
+function pathKey(value: string): string {
+  return value.trim().replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+}
+
+/** Comando some ao terminar. Arquivo editado aparece quando a edição acaba. */
+function visibleChatParts(parts: readonly ChatPart[]): ChatPart[] {
+  const files = new Set(parts.filter((part) => part.type === 'file').map((part) => pathKey(part.path)));
+  const editing = new Set(
+    parts.filter((part) => part.type === 'tool' && part.status === 'running' && isEditTool(part.tool) && part.summary).map((part) => pathKey(part.type === 'tool' ? part.summary : '')),
+  );
+  return parts.filter((part) => {
+    if (part.type === 'tool' && isShellTool(part.tool)) return part.status === 'running';
+    if (part.type === 'tool' && isEditTool(part.tool) && part.status !== 'running' && part.summary && files.has(pathKey(part.summary))) return false;
+    if (part.type === 'file' && editing.has(pathKey(part.path))) return false;
+    return true;
+  });
+}
+
 function toolVerb(tool: string, status: ChatToolStatus): string {
   const running = status === 'running';
   const name = tool.toLowerCase();
-  if (name === 'shell' || name === 'bash' || name.includes('shell') || name.includes('command')) return running ? 'Executando' : 'Executou';
+  if (isShellTool(name)) return running ? 'Executando...' : 'Executou';
   if (name === 'read' || name.includes('read_file') || name === 'read_many_files') return running ? 'Lendo' : 'Leu';
-  if (['edit', 'write', 'multiedit', 'replace', 'write_file'].includes(name)) return running ? 'Editando' : 'Editou';
+  if (isEditTool(name)) return running ? 'Editando...' : 'Editou';
   if (name === 'web_search' || name === 'websearch' || name === 'google_web_search') return running ? 'Pesquisando na web' : 'Pesquisou na web';
   if (['grep', 'glob', 'search_file_content', 'list_directory', 'ls'].includes(name)) return running ? 'Pesquisando' : 'Pesquisou';
   if (name === 'webfetch' || name === 'web_fetch') return running ? 'Abrindo' : 'Abriu';
