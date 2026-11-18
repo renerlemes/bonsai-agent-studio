@@ -6,6 +6,7 @@ import { useApp } from '../app-context';
 import { accountChoices, adapterModelChoices, AUTO_MODEL_ID } from '../model-options';
 import { useAction, useAsync } from '../hooks';
 import { TaskSession } from '../components/TaskSession';
+import { closeChatsForTask } from '../chat-store';
 import { ChatPane } from './ChatPage';
 import { applyColumnMoves, clearColumnMove, clearStatusReset, noteStatusReset, releaseConfirmedColumnMoves, useColumnMoves, useTaskActivity } from '../running-tasks';
 import {
@@ -257,6 +258,7 @@ export function TasksPage({
       if (!ok) return;
       await action.run(async () => {
         await call('tasks.delete', { id: task.id });
+        closeChatsForTask(task.id);
         setOpened((current) => (current?.id === task.id ? null : current));
         tasks.reload();
       });

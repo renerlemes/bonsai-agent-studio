@@ -277,6 +277,22 @@ export function selectChatTab(projectId: string, paneId: string): void {
   notify();
 }
 
+/** Fecha as abas desta tarefa. A conversa deixa de existir depois que a tarefa é excluída. */
+export function closeChatsForTask(taskId: string): void {
+  const keys = [...conversations.keys()].filter((key) => conversations.get(key)?.taskId === taskId);
+  for (const paneId of keys) {
+    let owner: string | null = null;
+    for (const [projectId, order] of tabOrders) {
+      if (order.includes(paneId)) {
+        owner = projectId;
+        break;
+      }
+    }
+    if (owner) closeChatTab(owner, paneId);
+    else clearChat(paneId);
+  }
+}
+
 export function closeChatTab(projectId: string, paneId: string): void {
   const order = (tabOrders.get(projectId) ?? []).filter((id) => id !== paneId);
   tabOrders.set(projectId, order);
