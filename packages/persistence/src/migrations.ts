@@ -774,6 +774,40 @@ ALTER TABLE tasks ADD COLUMN account_id TEXT REFERENCES assistant_accounts(id) O
 ALTER TABLE usage_events ADD COLUMN account_id TEXT REFERENCES assistant_accounts(id) ON DELETE SET NULL;
 `,
   },
+  {
+    version: 41,
+    name: 'chat_threads',
+    sql: `
+CREATE TABLE chat_threads (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  adapter_id TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  account_id TEXT REFERENCES assistant_accounts(id) ON DELETE SET NULL,
+  cli_session_id TEXT,
+  session_adapter_id TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_chat_threads_project ON chat_threads(project_id, created_at);
+
+CREATE TABLE chat_thread_messages (
+  id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  body TEXT NOT NULL,
+  adapter_id TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  attachment_names TEXT,
+  created_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'done'
+);
+
+CREATE INDEX idx_chat_thread_messages_thread ON chat_thread_messages(thread_id, created_at);
+`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {

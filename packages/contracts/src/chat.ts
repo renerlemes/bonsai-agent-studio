@@ -26,8 +26,10 @@ export const ChatSendInputSchema = z.object({
   history: z.array(ChatHistoryTurnSchema).max(40).default([]),
   /** Até 3 arquivos, cada um com no máximo 500 KB de texto. */
   attachments: z.array(ChatAttachmentSchema).max(3).default([]),
-  /** Conversa já ligada a uma tarefa. Nulo cria uma tarefa nova. */
+  /** Conversa já ligada a uma tarefa. */
   taskId: IdSchema.nullable().default(null),
+  /** Conversa sem tarefa. Com os dois nulos abre uma conversa nova (com tarefa ou não, conforme a configuração). */
+  chatId: IdSchema.nullable().default(null),
   /** Conta isolada. Nulo mantém a conta já gravada na tarefa. */
   accountId: IdSchema.nullable().default(null),
 });
@@ -36,6 +38,7 @@ export type ChatSendInput = z.infer<typeof ChatSendInputSchema>;
 export const ChatGetInputSchema = z.object({
   projectId: IdSchema,
   taskId: IdSchema.nullable().default(null),
+  chatId: IdSchema.nullable().default(null),
 });
 export type ChatGetInput = z.infer<typeof ChatGetInputSchema>;
 
@@ -52,8 +55,18 @@ export interface ChatTranscriptMessage {
   status: ChatMessageStatus;
 }
 
+export const ChatListInputSchema = z.object({ projectId: IdSchema });
+export const ChatDeleteInputSchema = z.object({ chatId: IdSchema });
+
+/** Conversa sem tarefa, gravada só para o chat. */
+export interface ChatThreadSummary {
+  id: string;
+  title: string;
+}
+
 export interface ChatTranscript {
-  taskId: string;
+  taskId: string | null;
+  chatId: string | null;
   title: string;
   adapterId: string;
   model: string;

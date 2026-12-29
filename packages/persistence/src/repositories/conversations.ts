@@ -79,23 +79,38 @@ export class ConversationsRepository {
     return saved;
   }
 
+  /** Passa para a tarefa o histórico e a sessão de uma conversa que não tinha tarefa. */
+  adopt(taskId: string, messages: readonly StoredChatMessage[], session: StoredChatSession | null): void {
+    this.sql.tx(() => {
+      this.ensure(taskId);
+      for (const saved of messages) {
+        this.sql.run(
+          `INSERT INTO task_messages (id, task_id, role, body, adapter_id, model, attachment_name, attachment_names, created_at, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          saved.id,
+          taskId,
+          saved.role,
+          saved.text,
+          saved.adapterId,
+          saved.model,
+          null,
+          encodeAttachmentNames(saved.attachmentNames),
+          saved.createdAt,
+          saved.status,
+        );
+      }
+      if (session?.cliSessionId) this.setSession(taskId, session.adapterId, session.cliSessionId);
+    });
+  }
+
   list(taskId: string): StoredChatMessage[] {
     return this.sql
-      .all<{ id: string; role: string; body: string; adapter_id: string; model: string; attachment_name: string | null; attachment_names: string | null; created_at: string; status: string }>(
+      .all<MessageRow>(
         `SELECT id, role, body, adapter_id, model, attachment_name, attachment_names, created_at, status
          FROM task_messages WHERE task_id = ? ORDER BY created_at, rowid`,
         taskId,
       )
-      .map((row) => ({
-        id: String(row.id),
-        role: row.role === 'assistant' ? 'assistant' : 'user',
-        text: String(row.body),
-        adapterId: String(row.adapter_id),
-        model: String(row.model),
-        attachmentNames: decodeAttachmentNames(strOrNull(row.attachment_names), strOrNull(row.attachment_name)),
-        createdAt: String(row.created_at),
-        status: row.status === 'cancelled' ? 'cancelled' : 'done',
-      }));
+      .map(messageFromRow);
   }
 
   /** Conversa mais recente do projeto que não pertence a workflow nem a agente. */
@@ -115,7 +130,32 @@ export class ConversationsRepository {
   }
 }
 
-function encodeAttachmentNames(names: readonly string[]): string | null {
+export interface MessageRow {
+  id: string;
+  role: string;
+  body: string;
+  adapter_id: string;
+  model: string;
+  attachment_name: string | null;
+  attachment_names: string | null;
+  created_at: string;
+  status: string;
+}
+
+export function messageFromRow(row: MessageRow): StoredChatMessage {
+  return {
+    id: String(row.id),
+    role: row.role === 'assistant' ? 'assistant' : 'user',
+    text: String(row.body),
+    adapterId: String(row.adapter_id),
+    model: String(row.model),
+    attachmentNames: decodeAttachmentNames(strOrNull(row.attachment_names), strOrNull(row.attachment_name)),
+    createdAt: String(row.created_at),
+    status: row.status === 'cancelled' ? 'cancelled' : 'done',
+  };
+}
+
+export function encodeAttachmentNames(names: readonly string[]): string | null {
   return names.length === 0 ? null : JSON.stringify(names);
 }
 

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import type { ChatEvent, ChatToolStatus, ChatTranscript } from '@agent-studio/contracts';
-import { subscribe } from './api';
+import type { ChatEvent, ChatThreadSummary, ChatToolStatus, ChatTranscript } from '@agent-studio/contracts';
+import { call, subscribe } from './api';
 
 export type ChatPart =
   | { type: 'text'; text: string }
@@ -34,10 +34,14 @@ const EMPTY: readonly ChatItem[] = [];
 export interface ChatConversation {
   items: readonly ChatItem[];
   taskId: string | null;
+  /** Conversa sem tarefa. Fechar a aba apaga essa conversa. */
+  chatId: string | null;
+  /** A tarefa foi criada por este chat. Só então fechar a aba a exclui. */
+  ownsTask: boolean;
   title: string | null;
 }
 
-const BLANK: ChatConversation = { items: EMPTY, taskId: null, title: null };
+const BLANK: ChatConversation = { items: EMPTY, taskId: null, chatId: null, ownsTask: false, title: null };
 /** Conversa de cada projeto. O banco é a cópia que sobrevive ao fechar o aplicativo. */
 const conversations = new Map<string, ChatConversation>();
 const fresh = new Set<string>();
@@ -152,14 +156,23 @@ export function setChatTitle(projectId: string, title: string | null): void {
 export function openChatForTask(projectId: string, taskId: string, title: string): void {
   fresh.delete(projectId);
   const current = conversations.get(projectId);
-  conversations.set(projectId, current?.taskId === taskId ? { ...current, title } : { items: EMPTY, taskId, title });
+  conversations.set(projectId, current?.taskId === taskId ? { ...current, title } : { items: EMPTY, taskId, chatId: null, ownsTask: false, title });
   notify();
 }
 
-export function rememberChatTask(projectId: string, taskId: string, title: string): void {
+/** A conversa sem tarefa passou a ter uma. Fechar a aba depois disso não exclui a tarefa. */
+export function attachChatToTask(paneId: string, taskId: string, title: string): void {
+  const current = conversations.get(paneId) ?? BLANK;
+  conversations.set(paneId, { ...current, taskId, chatId: null, ownsTask: false, title });
+  notify();
+}
+
+/** Guarda onde a conversa foi gravada: numa tarefa ou numa conversa sem tarefa. */
+export function rememberChat(projectId: string, target: { taskId: string | null; chatId: string | null; createdTask: boolean }, title: string): void {
   fresh.delete(projectId);
   const current = conversations.get(projectId) ?? BLANK;
-  conversations.set(projectId, { ...current, taskId, title });
+  const ownsTask = target.taskId !== null && (target.createdTask || (current.ownsTask && current.taskId === target.taskId));
+  conversations.set(projectId, { ...current, taskId: target.taskId, chatId: target.chatId, ownsTask, title });
   notify();
 }
 
@@ -169,6 +182,8 @@ export function hydrateChat(projectId: string, saved: ChatTranscript): boolean {
   if (current && current.items.length > 0) return false;
   conversations.set(projectId, {
     taskId: saved.taskId,
+    chatId: saved.chatId,
+    ownsTask: current?.ownsTask === true && current.taskId === saved.taskId,
     title: saved.title,
     items: saved.messages.map((message) =>
       message.role === 'user'
@@ -214,6 +229,8 @@ export interface ChatTabInfo {
   paneId: string;
   title: string;
   taskId: string | null;
+  chatId: string | null;
+  ownsTask: boolean;
 }
 
 const tabOrders = new Map<string, string[]>();
@@ -225,7 +242,7 @@ function tabsSnapshot(projectId: string): { tabs: readonly ChatTabInfo[]; active
   const order = tabOrders.get(projectId) ?? [];
   const tabs = order.map((paneId) => {
     const conversation = conversations.get(paneId) ?? BLANK;
-    return { paneId, title: conversation.title ?? 'Novo chat', taskId: conversation.taskId };
+    return { paneId, title: conversation.title ?? 'Novo chat', taskId: conversation.taskId, chatId: conversation.chatId, ownsTask: conversation.ownsTask };
   });
   const activeId = activePane.get(projectId) ?? null;
   const previous = tabSnapshots.get(projectId);
@@ -233,7 +250,7 @@ function tabsSnapshot(projectId: string): { tabs: readonly ChatTabInfo[]; active
     previous &&
     previous.activeId === activeId &&
     previous.tabs.length === tabs.length &&
-    previous.tabs.every((tab, index) => tab.paneId === tabs[index]?.paneId && tab.title === tabs[index]?.title && tab.taskId === tabs[index]?.taskId)
+    previous.tabs.every((tab, index) => tab.paneId === tabs[index]?.paneId && tab.title === tabs[index]?.title && tab.taskId === tabs[index]?.taskId && tab.chatId === tabs[index]?.chatId && tab.ownsTask === tabs[index]?.ownsTask)
   ) {
     return previous;
   }
@@ -255,17 +272,37 @@ export function useChatTabs(projectId: string | null): { tabs: readonly ChatTabI
   );
 }
 
-export function ensureFirstChatTab(projectId: string): void {
+/** Reabre as conversas sem tarefa gravadas e, se não houver aba nenhuma, abre um chat em branco. Roda uma vez por projeto. */
+export async function loadChatTabs(projectId: string): Promise<void> {
   if (seededProjects.has(projectId)) return;
   seededProjects.add(projectId);
-  if ((tabOrders.get(projectId) ?? []).length > 0) return;
-  createChatTab(projectId, 'Novo chat');
+  let threads: ChatThreadSummary[] = [];
+  try {
+    threads = await call('chat.list', { projectId });
+  } catch {
+    // Sem a lista, o chat abre em branco. As conversas continuam gravadas.
+  }
+  const order = [...(tabOrders.get(projectId) ?? [])];
+  const open = new Set(order.map((paneId) => conversations.get(paneId)?.chatId).filter((id): id is string => Boolean(id)));
+  for (const thread of threads) {
+    if (open.has(thread.id)) continue;
+    const paneId = `${projectId}:${crypto.randomUUID()}`;
+    conversations.set(paneId, { items: EMPTY, taskId: null, chatId: thread.id, ownsTask: false, title: thread.title });
+    order.push(paneId);
+  }
+  tabOrders.set(projectId, order);
+  if (order.length === 0) {
+    createChatTab(projectId, 'Novo chat');
+    return;
+  }
+  if (!activePane.get(projectId)) activePane.set(projectId, order[order.length - 1] ?? '');
+  notify();
 }
 
 export function createChatTab(projectId: string, title: string): string {
   const paneId = `${projectId}:${crypto.randomUUID()}`;
   fresh.add(paneId);
-  conversations.set(paneId, { items: EMPTY, taskId: null, title });
+  conversations.set(paneId, { items: EMPTY, taskId: null, chatId: null, ownsTask: false, title });
   tabOrders.set(projectId, [...(tabOrders.get(projectId) ?? []), paneId]);
   activePane.set(projectId, paneId);
   notify();
@@ -317,7 +354,7 @@ export function moveChatTab(projectId: string, paneId: string, beforeId: string 
 /** O painel que fica passa a ser a conversa principal. O outro deixa de receber eventos. */
 export function adoptChat(targetId: string, sourceId: string): void {
   const source = conversations.get(sourceId) ?? BLANK;
-  const blank = source.items.length === 0 && source.taskId === null;
+  const blank = source.items.length === 0 && source.taskId === null && source.chatId === null;
   conversations.set(targetId, { ...source, items: source.items });
   conversations.delete(sourceId);
   if (blank) fresh.add(targetId);

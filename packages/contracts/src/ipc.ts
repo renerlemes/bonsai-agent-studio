@@ -54,7 +54,15 @@ import {
 import { GlobalSettings, GlobalSettingsSchema, ProjectSettings, ProjectSettingsSchema } from './settings';
 import { UsageSummary } from './usage';
 import { AssistantAccount } from './accounts';
-import { ChatGetInputSchema, ChatSendInputSchema, type ChatEventPayload, type ChatTranscript } from './chat';
+import {
+  ChatDeleteInputSchema,
+  ChatGetInputSchema,
+  ChatListInputSchema,
+  ChatSendInputSchema,
+  type ChatEventPayload,
+  type ChatThreadSummary,
+  type ChatTranscript,
+} from './chat';
 import {
   SaveWorkflowInputSchema,
   ValidationResult,
@@ -201,6 +209,9 @@ export const ipcContract = {
   'chat.send': ChatSendInputSchema,
   'chat.cancel': z.object({ turnId: z.string().uuid() }),
   'chat.get': ChatGetInputSchema,
+  'chat.list': ChatListInputSchema,
+  'chat.delete': ChatDeleteInputSchema,
+  'chat.createTask': ChatDeleteInputSchema,
   'usage.summary': z.object({ adapterId: z.string().trim().min(1).max(80), period: z.union([z.literal(7), z.literal(30)]) }),
 
   'integrations.providers': Empty,
@@ -328,9 +339,12 @@ export interface IpcOutputs {
   'accounts.verify': { account: AssistantAccount; ok: boolean; message: string };
   'accounts.delete': { deleted: boolean };
   'accounts.cancel': { cancelled: boolean };
-  'chat.send': { turnId: string; taskId: string; title: string };
+  'chat.send': { turnId: string; taskId: string | null; chatId: string | null; createdTask: boolean; title: string };
   'chat.cancel': { cancelled: boolean };
   'chat.get': ChatTranscript | null;
+  'chat.list': ChatThreadSummary[];
+  'chat.delete': { deleted: boolean };
+  'chat.createTask': { taskId: string; title: string };
   'usage.summary': UsageSummary;
   'integrations.providers': TaskProviderInfo[];
   'integrations.list': IntegrationConnection[];

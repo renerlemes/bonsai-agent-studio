@@ -130,6 +130,15 @@ export function SettingsPage() {
     });
   };
 
+  const chooseChatCreatesTask = (enabled: boolean) => {
+    if (!draft || action.busy || draft.chatCreatesTask === enabled) return;
+    persistSettings({
+      ...draft,
+      chatCreatesTask: enabled,
+      security: { ...draft.security, allowedExecutables: lines(execs), sensitiveCommandPatterns: lines(patterns) },
+    });
+  };
+
   const chooseCloseAction = (closeAction: GlobalSettings['closeAction']) => {
     if (!draft || action.busy || draft.closeAction === closeAction) return;
     persistSettings({
@@ -177,17 +186,28 @@ export function SettingsPage() {
           <UsagePage />
         </div>
       ) : (
-        <form
-          className="settings-main settings-centered"
-          onSubmit={(event) => event.preventDefault()}>
-          <PageHeader
-            title={sectionLabel}
-            subtitle={section === 'security' || section === 'about' || section === 'database' ? SUBTITLE[section] : undefined}
-          />
+        <form className="settings-main settings-centered" onSubmit={(event) => event.preventDefault()}>
+          <PageHeader title={sectionLabel} subtitle={section === 'security' || section === 'about' || section === 'database' ? SUBTITLE[section] : undefined} />
           <ErrorBanner message={action.error} onClose={action.clear} />
           <div className="settings-sections" data-testid="settings-panel" data-section={section}>
-            {section === 'appearance' ? draft ? <GeneralSection draft={draft} onChoose={chooseTheme} onChooseColor={chooseColor} onChooseClose={chooseCloseAction} /> : settings.error ? <ErrorBanner message={settings.error} /> : <Loading /> : null}
-            {section === 'chat' ? draft ? <ChatSection enabled={draft.chatNotifications} onChoose={chooseChatNotifications} /> : settings.error ? <ErrorBanner message={settings.error} /> : <Loading /> : null}
+            {section === 'appearance' ? (
+              draft ? (
+                <GeneralSection draft={draft} onChoose={chooseTheme} onChooseColor={chooseColor} onChooseClose={chooseCloseAction} />
+              ) : settings.error ? (
+                <ErrorBanner message={settings.error} />
+              ) : (
+                <Loading />
+              )
+            ) : null}
+            {section === 'chat' ? (
+              draft ? (
+                <ChatSection notifications={draft.chatNotifications} createsTask={draft.chatCreatesTask} onChooseNotifications={chooseChatNotifications} onChooseCreatesTask={chooseChatCreatesTask} />
+              ) : settings.error ? (
+                <ErrorBanner message={settings.error} />
+              ) : (
+                <Loading />
+              )
+            ) : null}
             {section === 'security' ? (
               draft ? (
                 <SecuritySection
@@ -335,9 +355,38 @@ function GeneralSection({
   );
 }
 
-function ChatSection({ enabled, onChoose }: { enabled: boolean; onChoose: (enabled: boolean) => void }) {
+function ChatSection({
+  notifications,
+  createsTask,
+  onChooseNotifications,
+  onChooseCreatesTask,
+}: {
+  notifications: boolean;
+  createsTask: boolean;
+  onChooseNotifications: (enabled: boolean) => void;
+  onChooseCreatesTask: (enabled: boolean) => void;
+}) {
   return (
     <div className="about-groups">
+      <section className="about-group">
+        <h2>Conversa</h2>
+        <div className="settings-sheet">
+          <div className="settings-row">
+            <div>
+              <span className="settings-row-label">Tarefa</span>
+              <p className="about-note">Criar uma tarefa ao iniciar um novo chat</p>
+            </div>
+            <div className="theme-segment" role="radiogroup" aria-label="Criar uma tarefa ao iniciar um novo chat">
+              <button type="button" role="radio" aria-checked={createsTask} className={createsTask ? 'on' : ''} onClick={() => onChooseCreatesTask(true)}>
+                Sim
+              </button>
+              <button type="button" role="radio" aria-checked={!createsTask} className={createsTask ? '' : 'on'} onClick={() => onChooseCreatesTask(false)}>
+                Não
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
       <section className="about-group">
         <h2>Notificações</h2>
         <div className="settings-sheet">
@@ -347,10 +396,10 @@ function ChatSection({ enabled, onChoose }: { enabled: boolean; onChoose: (enabl
               <p className="about-note">Enviar notificação quando o agente finalizar ou precisar de atenção</p>
             </div>
             <div className="theme-segment" role="radiogroup" aria-label="Enviar notificação quando o agente finalizar ou precisar de atenção">
-              <button type="button" role="radio" aria-checked={enabled} className={enabled ? 'on' : ''} onClick={() => onChoose(true)}>
+              <button type="button" role="radio" aria-checked={notifications} className={notifications ? 'on' : ''} onClick={() => onChooseNotifications(true)}>
                 Sim
               </button>
-              <button type="button" role="radio" aria-checked={!enabled} className={enabled ? '' : 'on'} onClick={() => onChoose(false)}>
+              <button type="button" role="radio" aria-checked={!notifications} className={notifications ? '' : 'on'} onClick={() => onChooseNotifications(false)}>
                 Não
               </button>
             </div>
@@ -397,13 +446,28 @@ function SecuritySection({
               <p className="about-note">Projetos só podem tornar esta política mais restritiva</p>
             </div>
             <div className="theme-segment" role="radiogroup" aria-label="Permissão máxima de agentes">
-              <button type="button" role="radio" aria-checked={sec.maxAgentPermission === 'read_only'} className={sec.maxAgentPermission === 'read_only' ? 'on' : ''} onClick={() => onCommit({ maxAgentPermission: 'read_only' })}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={sec.maxAgentPermission === 'read_only'}
+                className={sec.maxAgentPermission === 'read_only' ? 'on' : ''}
+                onClick={() => onCommit({ maxAgentPermission: 'read_only' })}>
                 Somente leitura
               </button>
-              <button type="button" role="radio" aria-checked={sec.maxAgentPermission === 'workspace_write'} className={sec.maxAgentPermission === 'workspace_write' ? 'on' : ''} onClick={() => onCommit({ maxAgentPermission: 'workspace_write' })}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={sec.maxAgentPermission === 'workspace_write'}
+                className={sec.maxAgentPermission === 'workspace_write' ? 'on' : ''}
+                onClick={() => onCommit({ maxAgentPermission: 'workspace_write' })}>
                 Leitura e escrita
               </button>
-              <button type="button" role="radio" aria-checked={sec.maxAgentPermission === 'full_access'} className={sec.maxAgentPermission === 'full_access' ? 'on' : ''} onClick={() => onCommit({ maxAgentPermission: 'full_access' })}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={sec.maxAgentPermission === 'full_access'}
+                className={sec.maxAgentPermission === 'full_access' ? 'on' : ''}
+                onClick={() => onCommit({ maxAgentPermission: 'full_access' })}>
                 Acesso total
               </button>
             </div>
@@ -448,23 +512,11 @@ function SecuritySection({
         <div className="settings-sheet">
           <div className="settings-row">
             <span className="settings-row-label">Execuções simultâneas</span>
-            <input
-              type="number"
-              min={1}
-              max={16}
-              value={sec.maxConcurrentRuns}
-              onChange={(e) => onCommit({ maxConcurrentRuns: Math.min(16, Math.max(1, Number(e.target.value) || 1)) })}
-            />
+            <input type="number" min={1} max={16} value={sec.maxConcurrentRuns} onChange={(e) => onCommit({ maxConcurrentRuns: Math.min(16, Math.max(1, Number(e.target.value) || 1)) })} />
           </div>
           <div className="settings-row">
             <span className="settings-row-label">Processos simultâneos</span>
-            <input
-              type="number"
-              min={1}
-              max={32}
-              value={sec.maxConcurrentProcesses}
-              onChange={(e) => onCommit({ maxConcurrentProcesses: Math.min(32, Math.max(1, Number(e.target.value) || 1)) })}
-            />
+            <input type="number" min={1} max={32} value={sec.maxConcurrentProcesses} onChange={(e) => onCommit({ maxConcurrentProcesses: Math.min(32, Math.max(1, Number(e.target.value) || 1)) })} />
           </div>
         </div>
       </section>
@@ -566,7 +618,9 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
   const [update, setUpdate] = useState<UpdateStatus>({ version: null, progress: null, busy: false });
   useEffect(() => subscribe('update.status', setUpdate), []);
   useEffect(() => {
-    void call('update.status', {}).then(setUpdate).catch(() => undefined);
+    void call('update.status', {})
+      .then(setUpdate)
+      .catch(() => undefined);
   }, []);
   const checkOrDownload = () => {
     setUpdate((current) => ({ ...current, busy: true, progress: current.version ? 0 : null }));
@@ -723,7 +777,13 @@ function UsageIcon() {
 function ChatIcon() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.4 3.4h11.2a.8.8 0 0 1 .8.8v6.2a.8.8 0 0 1-.8.8H7.1L4.2 13.2V11.2H2.4a.8.8 0 0 1-.8-.8V4.2a.8.8 0 0 1 .8-.8z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path
+        d="M2.4 3.4h11.2a.8.8 0 0 1 .8.8v6.2a.8.8 0 0 1-.8.8H7.1L4.2 13.2V11.2H2.4a.8.8 0 0 1-.8-.8V4.2a.8.8 0 0 1 .8-.8z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

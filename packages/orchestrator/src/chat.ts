@@ -12,10 +12,11 @@ import {
   type ChatEventPayload,
   type ChatMode,
   type ChatSendInput,
+  type ChatThreadSummary,
   type ChatTranscript,
   type PermissionMode,
 } from '@agent-studio/contracts';
-import type { AgentStudioDatabase, StoredChatMessage } from '@agent-studio/persistence';
+import type { AgentStudioDatabase, StoredChatMessage, StoredChatSession } from '@agent-studio/persistence';
 import { gitRecognizesWorkTree } from './git';
 import { recordCliUsage } from './record-usage';
 import { RuntimeError, type RuntimeService } from './runtime-service';
@@ -36,9 +37,24 @@ const MODE_INSTRUCTION: Record<ChatMode, string> = {
   perguntar: 'Pode ler o projeto e responder neste chat. Não crie, edite, renomeie nem apague arquivo nenhum e não execute comando que altere o projeto.',
 };
 
-/** Conversa avulsa com um assistente, fora dos workflows. A primeira mensagem cria uma tarefa local. */
+/** Onde a conversa mora: numa tarefa local ou numa conversa sem tarefa. */
+interface ChatTarget {
+  kind: 'task' | 'thread';
+  id: string;
+  title: string;
+  /** A tarefa foi criada por esta mensagem. */
+  created?: boolean;
+}
+
+interface ActiveTurn {
+  controller: AbortController;
+  chatId: string | null;
+  done: Promise<void>;
+}
+
+/** Conversa avulsa com um assistente, fora dos workflows. A primeira mensagem cria uma tarefa local ou, conforme a configuração, uma conversa sem tarefa. */
 export class ChatService {
-  private readonly active = new Map<string, AbortController>();
+  private readonly active = new Map<string, ActiveTurn>();
 
   constructor(
     private readonly db: AgentStudioDatabase,
@@ -48,31 +64,97 @@ export class ChatService {
     private readonly onDesktopNotice?: (notice: { title: string; body: string }) => void,
   ) {}
 
-  send(input: ChatSendInput): { turnId: string; taskId: string; title: string } {
+  send(input: ChatSendInput): { turnId: string; taskId: string | null; chatId: string | null; createdTask: boolean; title: string } {
     const data = ChatSendInputSchema.parse(input);
     if (this.active.has(data.turnId)) throw new RuntimeError('Esta mensagem já foi enviada.', 'CHAT_DUPLICATE');
     const project = this.db.projects.get(data.projectId);
     if (!existsSync(project.path)) throw new RuntimeError(`A pasta do projeto não existe: ${project.path}`, 'PROJECT_PATH_MISSING');
     const adapter = getAdapter(data.adapterId);
     if (!adapter) throw new RuntimeError('Assistente desconhecido.', 'ADAPTER_UNKNOWN');
-    const task = this.openTask(data);
+    const target = this.openTarget(data);
     const controller = new AbortController();
-    this.active.set(data.turnId, controller);
-    void this.run(data, task.id, project.path, controller).finally(() => this.active.delete(data.turnId));
-    return { turnId: data.turnId, taskId: task.id, title: task.title };
+    // O erro do turno já chega à interface pelo evento `done`. Gravar numa conversa apagada no meio do turno não pode derrubar o processo.
+    const done = this.run(data, target, project.path, controller)
+      .catch(() => undefined)
+      .finally(() => this.active.delete(data.turnId));
+    this.active.set(data.turnId, { controller, chatId: target.kind === 'thread' ? target.id : null, done });
+    return {
+      turnId: data.turnId,
+      taskId: target.kind === 'task' ? target.id : null,
+      chatId: target.kind === 'thread' ? target.id : null,
+      createdTask: target.created === true,
+      title: target.title,
+    };
   }
 
-  get(input: { projectId: string; taskId?: string | null }): ChatTranscript | null {
+  get(input: { projectId: string; taskId?: string | null; chatId?: string | null }): ChatTranscript | null {
     const data = ChatGetInputSchema.parse(input);
+    if (data.chatId) {
+      const thread = this.db.chatThreads.find(data.chatId);
+      if (!thread || thread.projectId !== data.projectId) return null;
+      return {
+        taskId: null,
+        chatId: thread.id,
+        title: thread.title,
+        adapterId: thread.adapterId,
+        model: thread.model,
+        accountId: thread.accountId,
+        messages: this.db.chatThreads.messages(thread.id),
+      };
+    }
     const taskId = data.taskId ?? this.db.conversations.latest(data.projectId)?.taskId ?? null;
     if (!taskId) return null;
     const task = this.db.tasks.find(taskId);
     if (!task || task.projectId !== data.projectId) return null;
-    return { taskId: task.id, title: task.title, adapterId: task.adapterId, model: task.model, accountId: task.accountId, messages: this.db.conversations.list(taskId) };
+    return {
+      taskId: task.id,
+      chatId: null,
+      title: task.title,
+      adapterId: task.adapterId,
+      model: task.model,
+      accountId: task.accountId,
+      messages: this.db.conversations.list(taskId),
+    };
+  }
+
+  /** Conversas sem tarefa do projeto, para reabrir as abas depois de reiniciar. */
+  list(projectId: string): ChatThreadSummary[] {
+    return this.db.chatThreads.list(projectId).map((thread) => ({ id: thread.id, title: thread.title }));
+  }
+
+  /** Cancela os turnos em andamento e apaga a conversa. Antes de apagar, espera o turno terminar de gravar. */
+  async deleteThread(chatId: string): Promise<boolean> {
+    const turns = [...this.active.values()].filter((turn) => turn.chatId === chatId);
+    for (const turn of turns) turn.controller.abort();
+    await Promise.allSettled(turns.map((turn) => turn.done));
+    return this.db.chatThreads.delete(chatId);
+  }
+
+  /** Conversa existente (tarefa ou sem tarefa). Conversa nova: tarefa local ou conversa sem tarefa, conforme a configuração. */
+  private openTarget(data: ChatSendInput): ChatTarget {
+    if (data.chatId) {
+      const thread = this.db.chatThreads.find(data.chatId);
+      if (thread && thread.projectId === data.projectId) {
+        this.db.chatThreads.setChoice(thread.id, data.adapterId, data.model, data.accountId ?? thread.accountId);
+        return { kind: 'thread', id: thread.id, title: thread.title };
+      }
+    }
+    if (!data.taskId && !this.db.settings.getGlobal().chatCreatesTask) {
+      const thread = this.db.chatThreads.create({
+        projectId: data.projectId,
+        title: chatTaskTitle(data.message),
+        adapterId: data.adapterId,
+        model: data.model,
+        accountId: data.accountId,
+      });
+      return { kind: 'thread', id: thread.id, title: thread.title };
+    }
+    const task = this.openTask(data);
+    return { kind: 'task', ...task };
   }
 
   /** Reusa a tarefa da conversa. Sem tarefa, cria uma local na coluna configurada para o chat. */
-  private openTask(data: ChatSendInput): { id: string; title: string } {
+  private openTask(data: ChatSendInput): { id: string; title: string; created: boolean } {
     if (data.taskId) {
       const existing = this.db.tasks.find(data.taskId);
       if (existing && existing.projectId === data.projectId) {
@@ -80,38 +162,98 @@ export class ChatService {
           this.db.tasks.setChatModel(existing.id, data.adapterId, data.model);
         }
         if (data.accountId) this.db.tasks.setAccount(existing.id, data.accountId);
-        return { id: existing.id, title: existing.title };
+        return { id: existing.id, title: existing.title, created: false };
       }
     }
-    const columns = this.db.columns.list(data.projectId);
-    const configured = this.db.projects.getSettings(data.projectId).chatColumnId;
+    const created = this.createChatTask({
+      projectId: data.projectId,
+      title: chatTaskTitle(data.message),
+      adapterId: data.adapterId,
+      model: data.model,
+      accountId: data.accountId,
+    });
+    return { id: created.id, title: created.title, created: true };
+  }
+
+  /** Cria a tarefa local do chat na coluna configurada para ele. */
+  private createChatTask(input: { projectId: string; title: string; adapterId: string; model: string; accountId: string | null }): { id: string; title: string } {
+    const columns = this.db.columns.list(input.projectId);
+    const configured = this.db.projects.getSettings(input.projectId).chatColumnId;
     const column = columns.find((item) => item.id === configured) ?? columns.find((item) => item.backlog) ?? columns.find((item) => !item.archived) ?? columns[0];
     if (!column) throw new RuntimeError('Este projeto não tem colunas para receber o chat.', 'CHAT_COLUMN_MISSING');
     const created = this.db.tasks.save({
-      title: chatTaskTitle(data.message),
-      projectId: data.projectId,
+      title: input.title,
+      projectId: input.projectId,
       columnId: column.id,
       description: '',
       executionKind: 'chat',
-      adapterId: data.adapterId,
-      model: data.model,
+      adapterId: input.adapterId,
+      model: input.model,
     });
-    if (data.accountId) this.db.tasks.setAccount(created.id, data.accountId);
+    if (input.accountId) this.db.tasks.setAccount(created.id, input.accountId);
     return { id: created.id, title: created.title };
   }
 
+  /** Transforma uma conversa sem tarefa em tarefa, levando o histórico e a sessão da CLI. */
+  createTaskFromThread(chatId: string): { taskId: string; title: string } {
+    const thread = this.db.chatThreads.find(chatId);
+    if (!thread) throw new RuntimeError('A conversa não existe mais.', 'CHAT_NOT_FOUND');
+    if ([...this.active.values()].some((turn) => turn.chatId === chatId)) {
+      throw new RuntimeError('Aguarde o assistente terminar de responder para criar a tarefa.', 'CHAT_BUSY');
+    }
+    const task = this.createChatTask({ projectId: thread.projectId, title: thread.title, adapterId: thread.adapterId, model: thread.model, accountId: thread.accountId });
+    try {
+      this.db.conversations.adopt(task.id, this.db.chatThreads.messages(chatId), this.db.chatThreads.session(chatId));
+    } catch (err) {
+      this.db.tasks.delete(task.id);
+      throw err;
+    }
+    this.db.chatThreads.delete(chatId);
+    return { taskId: task.id, title: task.title };
+  }
+
   cancel(turnId: string): boolean {
-    const controller = this.active.get(turnId);
-    if (!controller) return false;
-    controller.abort();
+    const turn = this.active.get(turnId);
+    if (!turn) return false;
+    turn.controller.abort();
     return true;
+  }
+
+  private storedMessages(target: ChatTarget): StoredChatMessage[] {
+    return target.kind === 'task' ? this.db.conversations.list(target.id) : this.db.chatThreads.messages(target.id);
+  }
+
+  private addMessage(
+    target: ChatTarget,
+    message: { role: 'user' | 'assistant'; text: string; adapterId: string; model: string; attachmentNames?: string[]; status?: 'done' | 'cancelled' },
+  ): void {
+    if (target.kind === 'task') this.db.conversations.addMessage(target.id, message);
+    else this.db.chatThreads.addMessage(target.id, message);
+  }
+
+  private storedSession(target: ChatTarget): StoredChatSession | null {
+    return target.kind === 'task' ? this.db.conversations.session(target.id) : this.db.chatThreads.session(target.id);
+  }
+
+  private saveSession(target: ChatTarget, adapterId: string, sessionId: string): void {
+    if (target.kind === 'task') this.db.conversations.setSession(target.id, adapterId, sessionId);
+    else this.db.chatThreads.setSession(target.id, adapterId, sessionId);
+  }
+
+  private accountOf(target: ChatTarget): string | null {
+    return target.kind === 'task' ? this.db.tasks.find(target.id)?.accountId ?? null : this.db.chatThreads.find(target.id)?.accountId ?? null;
+  }
+
+  private titleOf(target: ChatTarget): string {
+    const current = target.kind === 'task' ? this.db.tasks.find(target.id)?.title : this.db.chatThreads.find(target.id)?.title;
+    return current?.trim() || target.title;
   }
 
   private emit(turnId: string, event: ChatEvent): void {
     this.onEvent({ turnId, event: this.runtime.redactor.redactValue(event) });
   }
 
-  private async run(data: ChatSendInput, taskId: string, projectPath: string, controller: AbortController): Promise<void> {
+  private async run(data: ChatSendInput, target: ChatTarget, projectPath: string, controller: AbortController): Promise<void> {
     const started = Date.now();
     const emit = (event: ChatEvent) => this.emit(data.turnId, event);
     const adapter = getAdapter(data.adapterId);
@@ -120,8 +262,8 @@ export class ChatService {
     let userStored = false;
     let assistantStored = false;
     try {
-      const previous = this.db.conversations.list(taskId);
-      this.db.conversations.addMessage(taskId, {
+      const previous = this.storedMessages(target);
+      this.addMessage(target, {
         role: 'user',
         text: data.message,
         adapterId: data.adapterId,
@@ -129,7 +271,7 @@ export class ChatService {
         attachmentNames: data.attachments.map((file) => file.name),
       });
       userStored = true;
-      const stored = this.db.conversations.session(taskId);
+      const stored = this.storedSession(target);
       const sameAssistant = stored?.adapterId === data.adapterId && Boolean(stored.cliSessionId);
       let resumeSessionId = sameAssistant && adapter.capabilities.resume ? stored?.cliSessionId ?? null : null;
 
@@ -148,7 +290,7 @@ export class ChatService {
         release = await this.runtime.locks.acquire(projectPath, `chat:${data.turnId}`, lockMode, controller.signal);
       }
 
-      const once = (sessionId: string | null) => this.turn(data, taskId, projectPath, permission, previous, sessionId, emit, controller);
+      const once = (sessionId: string | null) => this.turn(data, target, projectPath, permission, previous, sessionId, emit, controller);
       let outcome = await once(resumeSessionId);
       if (!outcome.ok && !outcome.cancelled && resumeSessionId && sessionMissing(outcome.error)) {
         emit({ type: 'notice', text: 'A sessão da CLI não foi encontrada. A conversa segue a partir do histórico.' });
@@ -156,7 +298,7 @@ export class ChatService {
         outcome = await once(null);
       }
       if (outcome.cancelled || (outcome.ok && outcome.text.trim())) {
-        this.db.conversations.addMessage(taskId, {
+        this.addMessage(target, {
           role: 'assistant',
           text: outcome.text.trim(),
           adapterId: data.adapterId,
@@ -167,21 +309,20 @@ export class ChatService {
       }
       if (data.mode === 'plano' && outcome.ok && !outcome.cancelled && outcome.text.trim()) {
         try {
-          const title = this.db.tasks.find(taskId)?.title ?? 'Plano';
-          const saved = await writePlanFile(projectPath, taskId, title, outcome.text.trim());
+          const saved = await writePlanFile(projectPath, target.id, this.titleOf(target), outcome.text.trim());
           emit({ type: 'file', path: saved.relative, change: saved.created ? 'write' : 'update' });
         } catch (err) {
           emit({ type: 'notice', text: `Não foi possível gravar o plano: ${err instanceof Error ? err.message : String(err)}` });
         }
       }
-      this.notifyTurn(taskId, outcome.ok, outcome.cancelled, outcome.error);
+      this.notifyTurn(target, outcome.ok, outcome.cancelled, outcome.error);
       emit({ type: 'done', ok: outcome.ok, cancelled: outcome.cancelled, error: outcome.ok || outcome.cancelled ? null : outcome.error, durationMs: Date.now() - started });
     } catch (err) {
       const cancelled = controller.signal.aborted;
       if (cancelled && userStored && !assistantStored) {
-        this.db.conversations.addMessage(taskId, { role: 'assistant', text: '', adapterId: data.adapterId, model: data.model, status: 'cancelled' });
+        this.addMessage(target, { role: 'assistant', text: '', adapterId: data.adapterId, model: data.model, status: 'cancelled' });
       }
-      this.notifyTurn(taskId, false, cancelled, cancelled ? null : err instanceof Error ? err.message : String(err));
+      this.notifyTurn(target, false, cancelled, cancelled ? null : err instanceof Error ? err.message : String(err));
       emit({
         type: 'done',
         ok: false,
@@ -196,7 +337,7 @@ export class ChatService {
 
   private async turn(
     data: ChatSendInput,
-    taskId: string,
+    target: ChatTarget,
     projectPath: string,
     permission: PermissionMode,
     previous: StoredChatMessage[],
@@ -207,7 +348,7 @@ export class ChatService {
     const adapter = getAdapter(data.adapterId);
     if (!adapter) return { ok: false, cancelled: false, error: 'Assistente desconhecido.', text: '' };
     const overrides = this.db.settings.getGlobal().adapterExecutables;
-    const accountId = this.db.tasks.find(taskId)?.accountId ?? null;
+    const accountId = this.accountOf(target);
     const stderr: string[] = [];
     let lastMessage = '';
     let joined = '';
@@ -229,7 +370,7 @@ export class ChatService {
         timeoutMs: CHAT_TIMEOUT_MS,
         baseEnv: this.runtime.accountProcessEnv(accountId, data.adapterId),
         onEvent: (e) => {
-          if (e.kind === 'session' && e.sessionId.trim()) this.db.conversations.setSession(taskId, data.adapterId, e.sessionId.trim());
+          if (e.kind === 'session' && e.sessionId.trim()) this.saveSession(target, data.adapterId, e.sessionId.trim());
           if (e.kind === 'approval_requested' || e.kind === 'input_requested') this.desktopNotice('O agente precisa de atenção', e.message);
           if (e.kind === 'log' && e.stream === 'stderr' && e.text.trim()) {
             stderr.push(e.text.trim());
@@ -270,9 +411,9 @@ export class ChatService {
   }
 
   /** Avisa pelo sistema quando o chat termina ou espera o usuário. Cancelamento manual não avisa. */
-  private notifyTurn(taskId: string, ok: boolean, cancelled: boolean, error: string | null): void {
+  private notifyTurn(target: ChatTarget, ok: boolean, cancelled: boolean, error: string | null): void {
     if (cancelled) return;
-    const title = this.db.tasks.find(taskId)?.title?.trim() || 'Chat';
+    const title = this.titleOf(target) || 'Chat';
     this.desktopNotice(ok ? 'O agente finalizou' : 'O agente precisa de atenção', ok ? title : error || title);
   }
 

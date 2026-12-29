@@ -338,6 +338,9 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     'chat.send': (input) => chat.send(input),
     'chat.cancel': ({ turnId }) => ({ cancelled: chat.cancel(turnId) }),
     'chat.get': (input) => chat.get(input),
+    'chat.list': ({ projectId }) => chat.list(projectId),
+    'chat.delete': async ({ chatId }) => ({ deleted: await chat.deleteThread(chatId) }),
+    'chat.createTask': ({ chatId }) => chat.createTaskFromThread(chatId),
     'usage.summary': ({ adapterId, period }) => db.usage.summary(adapterId, period),
 
     'integrations.providers': () =>

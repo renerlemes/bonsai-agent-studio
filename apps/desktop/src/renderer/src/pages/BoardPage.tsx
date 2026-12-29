@@ -81,10 +81,7 @@ export function BoardPage() {
   const taskListeners = useRef(false);
   const ghostRef = useRef<HTMLDivElement>(null);
   const ghostBox = useRef<{ x: number; y: number; offsetX: number; offsetY: number; width: number } | null>(null);
-  const columns = useAsync(
-    () => (currentProject ? call('columns.list', { projectId: currentProject.id }) : Promise.resolve([] as BoardColumn[])),
-    [currentProject?.id],
-  );
+  const columns = useAsync(() => (currentProject ? call('columns.list', { projectId: currentProject.id }) : Promise.resolve([] as BoardColumn[])), [currentProject?.id]);
   const tasks = useAsync(
     () => (currentProject ? call('tasks.list', { projectId: currentProject.id, search: taskSearch.trim() || undefined }) : Promise.resolve([] as Task[])),
     [currentProject?.id, taskSearch],
@@ -178,14 +175,7 @@ export function BoardPage() {
   if (boardView === 'list') {
     return (
       <div className="page board-page">
-        <TasksPage
-          embedded
-          leadingActions={viewSwitch}
-          search={taskSearch}
-          columnId={taskColumnId}
-          onSearchChange={setTaskSearch}
-          onColumnChange={setTaskColumnId}
-        />
+        <TasksPage embedded leadingActions={viewSwitch} search={taskSearch} columnId={taskColumnId} onSearchChange={setTaskSearch} onColumnChange={setTaskColumnId} />
       </div>
     );
   }
@@ -212,30 +202,32 @@ export function BoardPage() {
     if (boardTasks.length > 0) tasks.setData(applyBoardMove(boardTasks, task.id, columnId, at));
     placeTask(null);
     setOver(null);
-    void action.run(async () => {
-      const saved = await call('tasks.save', {
-        id: task.id,
-        title: task.title,
-        description: task.description,
-        acceptanceCriteria: task.acceptanceCriteria,
-        status: task.status,
-        columnId,
-        boardIndex: at,
-        labels: task.labels,
-        projectId: task.projectId,
-        workflowId: task.workflowId,
-        executionKind: task.executionKind,
-        agentId: task.agentId,
+    void action
+      .run(async () => {
+        const saved = await call('tasks.save', {
+          id: task.id,
+          title: task.title,
+          description: task.description,
+          acceptanceCriteria: task.acceptanceCriteria,
+          status: task.status,
+          columnId,
+          boardIndex: at,
+          labels: task.labels,
+          projectId: task.projectId,
+          workflowId: task.workflowId,
+          executionKind: task.executionKind,
+          agentId: task.agentId,
+        });
+        if (columnChanged) {
+          if (saved.columnId !== task.columnId && saved.statusResetAt) noteStatusReset(task.id, saved.statusResetAt);
+          else clearStatusReset(task.id);
+        }
+        tasks.reload();
+        return true;
+      })
+      .then((saved) => {
+        if (!saved && columnChanged) clearStatusReset(task.id);
       });
-      if (columnChanged) {
-        if (saved.columnId !== task.columnId && saved.statusResetAt) noteStatusReset(task.id, saved.statusResetAt);
-        else clearStatusReset(task.id);
-      }
-      tasks.reload();
-      return true;
-    }).then((saved) => {
-      if (!saved && columnChanged) clearStatusReset(task.id);
-    });
   };
 
   const stopTaskDrag = () => {
@@ -275,9 +267,7 @@ export function BoardPage() {
     if (cardEl && hitId) {
       const found = without.findIndex((item) => item.id === hitId);
       const body = cardEl.parentElement;
-      const after =
-        body instanceof HTMLElement &&
-        event.clientY > body.getBoundingClientRect().top - body.scrollTop + cardEl.offsetTop + cardEl.offsetHeight / 2;
+      const after = body instanceof HTMLElement && event.clientY > body.getBoundingClientRect().top - body.scrollTop + cardEl.offsetTop + cardEl.offsetHeight / 2;
       index = (found < 0 ? without.length : found) + (after ? 1 : 0);
     } else {
       const first = columnEl.querySelector<HTMLElement>('[data-task-id]');
@@ -316,12 +306,7 @@ export function BoardPage() {
   taskHandlers.current.up = finishTaskDrag;
   taskHandlers.current.cancel = cancelTaskDrag;
 
-  const beginTaskDrag = (
-    task: Task,
-    columnId: string,
-    index: number,
-    origin: { left: number; top: number; offsetX: number; offsetY: number; width: number },
-  ) => {
+  const beginTaskDrag = (task: Task, columnId: string, index: number, origin: { left: number; top: number; offsetX: number; offsetY: number; width: number }) => {
     stopTaskDrag();
     ghostBox.current = { x: origin.left, y: origin.top, offsetX: origin.offsetX, offsetY: origin.offsetY, width: origin.width };
     taskListeners.current = true;
@@ -472,15 +457,13 @@ export function BoardPage() {
               key={column.id}
               data-column-id={column.id}
               className={`board-col ${over === column.id && !draggingId ? 'drop-target' : ''} ${draggingId === column.id ? 'is-dragging' : ''}`}
-              style={{ borderTopColor: column.color, ['--col-tint' as string]: column.color, order: visualIds.indexOf(column.id) }}
-            >
+              style={{ borderTopColor: column.color, ['--col-tint' as string]: column.color, order: visualIds.indexOf(column.id) }}>
               <header
                 className="board-col-head"
                 onDoubleClick={(event) => {
                   if (event.target instanceof Element && event.target.closest('button')) return;
                   setManagingId(column.id);
-                }}
-              >
+                }}>
                 {backlog ? null : (
                   <button
                     type="button"
@@ -501,8 +484,7 @@ export function BoardPage() {
                       columnShift.current.clear();
                       setDragOrder(null);
                       finishColumnDrag();
-                    }}
-                  >
+                    }}>
                     <GripIcon />
                   </button>
                 )}
@@ -525,7 +507,10 @@ export function BoardPage() {
                       if (event.target instanceof Element && event.target.closest('a, button')) return;
                       event.preventDefault();
                       releaseArm();
-                      const index = boardTasks.filter((item) => item.columnId === column.id).sort(byBoardPosition).findIndex((item) => item.id === task.id);
+                      const index = boardTasks
+                        .filter((item) => item.columnId === column.id)
+                        .sort(byBoardPosition)
+                        .findIndex((item) => item.id === task.id);
                       const rect = event.currentTarget.getBoundingClientRect();
                       armRef.current = {
                         taskId: task.id,
@@ -542,8 +527,7 @@ export function BoardPage() {
                         },
                       };
                       armListen.current.add();
-                    }}
-                  >
+                    }}>
                     <CardFace task={task} activity={activity.tasks.get(task.id) ?? null} />
                   </article>
                 ))}
@@ -634,8 +618,7 @@ function TaskIdentity({ task }: { task: Task }) {
       title={`Abrir no ${label}`}
       aria-label={`Abrir ${number} no ${label}`}
       onDragStart={(event) => event.preventDefault()}
-      onPointerDown={(event) => event.stopPropagation()}
-    >
+      onPointerDown={(event) => event.stopPropagation()}>
       {number}
     </a>
   ) : (
@@ -657,21 +640,14 @@ function BoardSearch({ value, onChange }: { value: string; onChange(value: strin
   }, [open]);
   return (
     <div className={`theme-segment theme-segment-icons board-search${open ? ' is-open' : ''}${value ? ' has-text' : ''}`}>
-      <button
-        type="button"
-        className={!open && value.trim() ? 'on' : ''}
-        aria-label="Pesquisar"
-        aria-expanded={open}
-        title="Pesquisar"
-        onClick={() => setOpen((current) => !current)}
-      >
+      <button type="button" className={!open && value.trim() ? 'on' : ''} aria-label="Pesquisar" aria-expanded={open} title="Pesquisar" onClick={() => setOpen((current) => !current)}>
         <SearchIcon />
       </button>
       <div className="board-search-field">
         <input
           ref={inputRef}
           value={value}
-          placeholder="Buscar por título, descrição ou id"
+          placeholder="Buscar por id, título ou descrição"
           aria-label="Pesquisar tarefas"
           tabIndex={open ? 0 : -1}
           onChange={(event) => onChange(event.target.value)}
@@ -695,8 +671,7 @@ function BoardSearch({ value, onChange }: { value: string; onChange(value: strin
             onClick={() => {
               onChange('');
               inputRef.current?.focus();
-            }}
-          >
+            }}>
             <CloseIcon />
           </button>
         ) : null}
@@ -742,5 +717,3 @@ function ListIcon() {
     </svg>
   );
 }
-
-

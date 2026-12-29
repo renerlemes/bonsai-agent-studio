@@ -764,27 +764,30 @@ nav.theme-segment.theme-segment-icons {
   background: var(--bg-hover);
   color: var(--text);
 }
+/* Altura fixa: a barra de rolagem das abas ou a falta de abas não pode mover os botões. */
 .chat-tabbar {
-  align-items: flex-end;
+  align-items: center;
   border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
   display: flex;
   flex: none;
   gap: 8px;
+  height: 41px;
   min-width: 0;
   padding: 0 16px 0 12px;
-}
-.chat-tabbar .chat-icon-btn {
-  margin-bottom: 4px;
 }
 .chat-tabbar .chat-icon-btn:first-of-type {
   margin-left: auto;
 }
 .chat-tabs {
+  align-self: stretch;
   display: flex;
   flex: 1;
   gap: 2px;
   min-width: 0;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 .chat-tab {
   align-items: center;

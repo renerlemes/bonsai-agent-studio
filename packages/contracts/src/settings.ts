@@ -33,6 +33,8 @@ export const GlobalSettingsSchema = z.object({
   introCompleted: z.boolean().default(false),
   /** Notificação do sistema quando o chat termina ou pede atenção. */
   chatNotifications: z.boolean().default(true),
+  /** Um chat novo cria uma tarefa no quadro do projeto. */
+  chatCreatesTask: z.boolean().default(false),
   /** O que o botão X da janela faz. */
   closeAction: z.enum(['quit', 'minimize']).default('quit'),
   security: SecurityPolicySchema.default(SecurityPolicySchema.parse({})),

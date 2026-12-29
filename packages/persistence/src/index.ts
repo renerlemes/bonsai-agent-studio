@@ -10,6 +10,7 @@ export * from './repositories/mcps';
 export * from './repositories/workflows';
 export * from './repositories/tasks';
 export * from './repositories/conversations';
+export * from './repositories/chat-threads';
 export * from './repositories/columns';
 export * from './repositories/runs';
 export * from './repositories/integrations';

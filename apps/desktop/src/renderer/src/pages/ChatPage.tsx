@@ -3,14 +3,16 @@ import { chatTaskTitle, type ChatMode, type ChatToolStatus, type Task, type Task
 import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
 import {
+  attachChatToTask,
+  closeChatsForTask,
   closeChatTab,
   createChatTab,
-  ensureFirstChatTab,
   failTurn,
   hydrateChat,
+  loadChatTabs,
   moveChatTab,
   openChatForTask,
-  rememberChatTask,
+  rememberChat,
   selectChatTab,
   setChatTitle,
   startTurn,
@@ -26,7 +28,7 @@ import { Markdown, visibleProjectText } from '../components/Markdown';
 import { AzureDevOpsIcon, HouseIcon, JiraIcon, LinearIcon } from '../icons';
 import { useAsync } from '../hooks';
 import { accountChoices, adapterModelChoices, AUTO_MODEL_ID } from '../model-options';
-import { ErrorBanner, Loading, MenuSelect } from '../ui';
+import { ErrorBanner, Loading, MenuSelect, confirmAction } from '../ui';
 
 const MODES: { id: ChatMode; label: string; description: string; group: string }[] = [
   { id: 'agente', label: 'Agente', description: 'Planeje, execute e construa qualquer coisa', group: 'Modo' },
@@ -58,19 +60,53 @@ export function ChatPage() {
   const projectId = currentProject?.id ?? null;
   const { tabs, activeId } = useChatTabs(projectId);
   const [importOpen, setImportOpen] = useState(false);
+  const [closeError, setCloseError] = useState<string | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const dragId = useRef<string | null>(null);
   const slotRef = useRef<string | null>(null);
   useEffect(() => setImportOpen(false), [projectId]);
   useEffect(() => {
-    if (projectId) ensureFirstChatTab(projectId);
+    if (projectId) void loadChatTabs(projectId);
   }, [projectId]);
   const openNew = () => {
     if (!projectId) return;
     createChatTab(projectId, 'Novo chat');
   };
-  const closeTab = (paneId: string) => {
+  const activeChatId = tabs.find((tab) => tab.paneId === activeId)?.chatId ?? null;
+  const createTask = async () => {
+    if (!activeId || !activeChatId) return;
+    setCloseError(null);
+    try {
+      const created = await call('chat.createTask', { chatId: activeChatId });
+      attachChatToTask(activeId, created.taskId, created.title);
+    } catch (err) {
+      setCloseError(errorMessage(err));
+    }
+  };
+  const closeTab = async (paneId: string) => {
     if (!projectId) return;
+    const tab = tabs.find((item) => item.paneId === paneId);
+    const chatId = tab?.chatId ?? null;
+    const ownedTaskId = tab?.ownsTask ? tab.taskId : null;
+    setCloseError(null);
+    if (chatId || ownedTaskId) {
+      const message = chatId
+        ? 'Este chat não tem tarefa. Ao fechá-lo, a conversa será excluída e não poderá ser recuperada.'
+        : `Este chat criou a tarefa “${tab?.title ?? ''}”. Ao fechá-lo, a conversa e a tarefa serão excluídas e não poderão ser recuperadas.`;
+      const ok = await confirmAction(message, { title: 'Fechar chat', confirmLabel: 'Excluir' });
+      if (!ok) return;
+      try {
+        if (chatId) await call('chat.delete', { chatId });
+        else if (ownedTaskId) {
+          await call('tasks.delete', { id: ownedTaskId });
+          closeChatsForTask(ownedTaskId);
+          return;
+        }
+      } catch (err) {
+        setCloseError(errorMessage(err));
+        return;
+      }
+    }
     closeChatTab(projectId, paneId);
   };
   const markSlot = (next: string | null) => {
@@ -145,7 +181,7 @@ export function ChatPage() {
                   <button type="button" role="tab" aria-selected={tab.paneId === activeId} title={tab.title} onClick={() => selectChatTab(projectId, tab.paneId)}>
                     <span>{tab.title}</span>
                   </button>
-                  <button type="button" className="chat-tab-close" aria-label={`Fechar ${tab.title}`} title="Fechar" onClick={() => closeTab(tab.paneId)}>
+                  <button type="button" className="chat-tab-close" aria-label={`Fechar ${tab.title}`} title="Fechar" onClick={() => void closeTab(tab.paneId)}>
                     <CloseIcon />
                   </button>
                 </div>
@@ -159,8 +195,14 @@ export function ChatPage() {
           <button type="button" className="btn chat-icon-btn" aria-label="Importar tarefa" title="Importar tarefa" onClick={() => setImportOpen(true)}>
             <ClockIcon />
           </button>
+          {activeChatId ? (
+            <button type="button" className="btn chat-icon-btn" aria-label="Criar tarefa" title="Criar tarefa com esta conversa" onClick={() => void createTask()}>
+              <TaskIcon />
+            </button>
+          ) : null}
         </div>
       ) : null}
+      {closeError ? <ErrorBanner message={closeError} /> : null}
       <div className="chat-stage">{projectId && activeId ? <ChatPane key={activeId} projectId={projectId} paneId={activeId} /> : null}</div>
       {importOpen && projectId ? (
         <ImportChatDialog
@@ -255,18 +297,19 @@ export function ChatPane({
     if (!projectId || !paneId) return;
     if (taskUse) {
       if (!taskId || conversation.taskId !== taskId) return;
-    } else if (paneId !== projectId && !conversation.taskId) {
+    } else if (paneId !== projectId && !conversation.taskId && !conversation.chatId) {
       setSelectionReady(true);
       return;
     }
     let cancelled = false;
     const savedTaskId = conversation.taskId;
+    const savedChatId = conversation.chatId;
     modelTouched.current = false;
-    void call('chat.get', { projectId, taskId: savedTaskId })
+    void call('chat.get', { projectId, taskId: savedTaskId, chatId: savedChatId })
       .then((saved) => {
         if (cancelled || modelTouched.current) return;
         const applied = saved ? hydrateChat(paneId, saved) : false;
-        if (saved && (applied || savedTaskId)) {
+        if (saved && (applied || savedTaskId || savedChatId)) {
           if (saved.model) setModel(saved.model);
           if (saved.accountId) setAccountId(saved.accountId);
           else preferAdapter.current = saved.adapterId || null;
@@ -279,7 +322,7 @@ export function ChatPane({
     return () => {
       cancelled = true;
     };
-  }, [paneId, projectId, conversation.taskId, taskUse, taskId]);
+  }, [paneId, projectId, conversation.taskId, conversation.chatId, taskUse, taskId]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -312,6 +355,7 @@ export function ChatPane({
     }
     const message = text.trim();
     const taskId = conversation.taskId;
+    const chatId = conversation.chatId;
     const hadTitle = conversation.title !== null;
     const turnId = crypto.randomUUID();
     const user: UserChatItem = { role: 'user', id: crypto.randomUUID(), text: message, attachmentNames: attachments.map((file) => file.name) };
@@ -332,8 +376,8 @@ export function ChatPane({
     if (!hadTitle) setChatTitle(paneId, chatTaskTitle(message));
     startTurn(paneId, user, assistant);
     try {
-      const sent = await call('chat.send', { turnId, projectId, adapterId, model: modelId, mode, message, attachments, taskId, accountId: selectedAccount.id });
-      rememberChatTask(paneId, sent.taskId, sent.title);
+      const sent = await call('chat.send', { turnId, projectId, adapterId, model: modelId, mode, message, attachments, taskId, chatId, accountId: selectedAccount.id });
+      rememberChat(paneId, { taskId: sent.taskId, chatId: sent.chatId, createdTask: sent.createdTask }, sent.title);
     } catch (err) {
       if (!hadTitle) setChatTitle(paneId, null);
       failTurn(paneId, turnId, errorMessage(err));
@@ -864,6 +908,15 @@ function PlusIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
       <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function TaskIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <rect x="3" y="2.5" width="10" height="11.5" rx="1.8" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M5.8 8.4l1.6 1.6 2.9-3.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

@@ -1,5 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { AgentDefinition, BoardColumn, IntegrationConnection, NormalizedExternalTask, ProjectIntegrationBinding, SaveTaskInput, Task, TaskExecutionKind, TaskProviderInfo, TaskSource, WorkflowDefinition } from '@agent-studio/contracts';
+import type {
+  AgentDefinition,
+  BoardColumn,
+  IntegrationConnection,
+  NormalizedExternalTask,
+  ProjectIntegrationBinding,
+  SaveTaskInput,
+  Task,
+  TaskExecutionKind,
+  TaskProviderInfo,
+  TaskSource,
+  WorkflowDefinition,
+} from '@agent-studio/contracts';
 import { call, errorMessage, subscribe } from '../api';
 import { JiraIcon, LinearIcon } from '../icons';
 import { useApp } from '../app-context';
@@ -18,6 +30,7 @@ import {
   CloseIcon,
   AzureDevOpsIcon,
   Empty,
+  TableEmpty,
   ErrorBanner,
   Field,
   HouseIcon,
@@ -188,7 +201,7 @@ export function TaskToolbar({
 }) {
   return (
     <div className="toolbar task-toolbar">
-      {showSearch ? <input placeholder="Buscar por título, descrição ou id" value={search} onChange={(event) => onSearch(event.target.value)} /> : null}
+      {showSearch ? <input placeholder="Buscar por id, título ou descrição" value={search} onChange={(event) => onSearch(event.target.value)} /> : null}
       {showColumnFilter ? (
         <MenuSelect
           label="Coluna"
@@ -292,28 +305,13 @@ export function TasksPage({
     setCreating(true);
     setOpened(null);
   };
-  const addMenu = (
-    <AddTaskMenu projectId={currentProject.id} onAdd={openCreate} onImported={() => tasks.reload()} />
-  );
+  const addMenu = <AddTaskMenu projectId={currentProject.id} onAdd={openCreate} onImported={() => tasks.reload()} />;
   const toolbar = (
-    <TaskToolbar
-      search={search}
-      columnId={columnId}
-      columns={boardColumns.data ?? []}
-      onSearch={setSearch}
-      onColumnId={setColumnId}
-      leading={leadingActions}
-      add={leadingActions ? addMenu : null}
-    />
+    <TaskToolbar search={search} columnId={columnId} columns={boardColumns.data ?? []} onSearch={setSearch} onColumnId={setColumnId} leading={leadingActions} add={leadingActions ? addMenu : null} />
   );
   const body = (
     <>
-      <PageHeader
-        title="Tarefas"
-        actions={
-          leadingActions ? undefined : addMenu
-        }
-      />
+      <PageHeader title="Tarefas" actions={leadingActions ? undefined : addMenu} />
       {embedded ? toolbar : null}
       <div className={embedded ? 'board-list task-list' : 'task-list'}>
         {embedded ? null : toolbar}
@@ -330,7 +328,7 @@ export function TasksPage({
           />
         ) : null}
         {tasks.loading && !tasks.data ? <Loading /> : null}
-        {tasks.data && visibleTasks.length === 0 ? <Empty title="Nenhuma tarefa encontrada">Crie ou importe uma tarefa</Empty> : null}
+        {tasks.data && visibleTasks.length === 0 ? <TableEmpty>Nenhuma tarefa encontrada. Crie ou importe uma tarefa</TableEmpty> : null}
         {visibleTasks.length > 0 ? (
           <div className="task-table">
             <div className="task-table-head">
@@ -386,17 +384,7 @@ export function TasksPage({
   return embedded ? body : <div className="page">{body}</div>;
 }
 
-export function TaskDialog({
-  task,
-  columnName,
-  onClose,
-  onSaved,
-}: {
-  task: Task;
-  columnName: string | null;
-  onClose(): void;
-  onSaved(task: Task): void;
-}) {
+export function TaskDialog({ task, columnName, onClose, onSaved }: { task: Task; columnName: string | null; onClose(): void; onSaved(task: Task): void }) {
   const chat = executionKindOf(task) === 'chat';
   const [tab, setTab] = useState<'details' | 'run' | 'chat'>('details');
   const number = taskDisplayId(task);
@@ -450,7 +438,19 @@ export function TaskDialog({
   );
 }
 
-export function TaskEditor({ task, initialColumnId, embedded = false, onSaved, onCancel }: { task: Task | null; initialColumnId?: string | null; embedded?: boolean; onSaved(t: Task): void; onCancel(): void }) {
+export function TaskEditor({
+  task,
+  initialColumnId,
+  embedded = false,
+  onSaved,
+  onCancel,
+}: {
+  task: Task | null;
+  initialColumnId?: string | null;
+  embedded?: boolean;
+  onSaved(t: Task): void;
+  onCancel(): void;
+}) {
   const { currentProject } = useApp();
   const action = useAction();
   const projectId = task?.projectId ?? currentProject?.id ?? null;
@@ -553,117 +553,117 @@ export function TaskEditor({ task, initialColumnId, embedded = false, onSaved, o
   };
   const formBody = (
     <>
-        <div className="form-dialog-body stack">
-          <Field label="Título" required>
-            <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} maxLength={500} autoFocus />
+      <div className="form-dialog-body stack">
+        <Field label="Título" required>
+          <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} maxLength={500} autoFocus />
+        </Field>
+        <Field label="Descrição">
+          <textarea rows={6} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+        </Field>
+        <Field label="Critérios de aceite">
+          <textarea rows={4} value={form.acceptanceCriteria} onChange={(e) => setForm({ ...form, acceptanceCriteria: e.target.value })} />
+        </Field>
+        <div className="grid cols-2">
+          <Field label="Tipo de execução" required>
+            <MenuSelect
+              label="Tipo de execução"
+              value={kind}
+              options={[
+                { id: 'agent', label: 'Agente' },
+                { id: 'chat', label: 'Chat' },
+                { id: 'workflow', label: 'Workflow' },
+              ]}
+              onChange={(next) => chooseKind(next as TaskExecutionKind | '')}
+            />
           </Field>
-          <Field label="Descrição">
-            <textarea rows={6} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </Field>
-          <Field label="Critérios de aceite">
-            <textarea rows={4} value={form.acceptanceCriteria} onChange={(e) => setForm({ ...form, acceptanceCriteria: e.target.value })} />
-          </Field>
-          <div className="grid cols-2">
-            <Field label="Tipo de execução" required>
+          {kind === 'workflow' ? (
+            <Field label="Workflow" required>
               <MenuSelect
-                label="Tipo de execução"
-                value={kind}
+                label="Workflow"
+                value={form.workflowId ?? ''}
                 options={[
-                  { id: 'agent', label: 'Agente' },
-                  { id: 'chat', label: 'Chat' },
-                  { id: 'workflow', label: 'Workflow' },
+                  ...projectWorkflows.map((workflow) => ({ id: workflow.id, label: workflow.name })),
+                  ...(form.workflowId && !projectWorkflows.some((workflow) => workflow.id === form.workflowId) ? [{ id: form.workflowId, label: 'Workflow indisponível' }] : []),
                 ]}
-                onChange={(next) => chooseKind(next as TaskExecutionKind | '')}
+                onChange={(workflowId) => setForm({ ...form, workflowId: workflowId || null })}
               />
             </Field>
-            {kind === 'workflow' ? (
-              <Field label="Workflow" required>
-                <MenuSelect
-                  label="Workflow"
-                  value={form.workflowId ?? ''}
-                  options={[
-                    ...projectWorkflows.map((workflow) => ({ id: workflow.id, label: workflow.name })),
-                    ...(form.workflowId && !projectWorkflows.some((workflow) => workflow.id === form.workflowId) ? [{ id: form.workflowId, label: 'Workflow indisponível' }] : []),
-                  ]}
-                  onChange={(workflowId) => setForm({ ...form, workflowId: workflowId || null })}
-                />
-              </Field>
-            ) : null}
-            {kind === 'agent' ? (
-              <Field label="Agente" required>
-                <MenuSelect
-                  label="Agente"
-                  value={form.agentId ?? ''}
-                  options={[
-                    ...projectAgents.map((agent) => ({ id: agent.id, label: agent.name })),
-                    ...(form.agentId && !projectAgents.some((agent) => agent.id === form.agentId) ? [{ id: form.agentId, label: 'Agente indisponível' }] : []),
-                  ]}
-                  onChange={(agentId) => setForm({ ...form, agentId: agentId || null })}
-                />
-              </Field>
-            ) : null}
-          </div>
-          {kind === 'chat' ? (
-            <div className="grid cols-2">
-              <Field label="Conta" required>
-                <MenuSelect
-                  clearable={false}
-                  label="Conta"
-                  placeholder="Conta"
-                  loading={!listsReady && (assistants.loading || accounts.loading)}
-                  value={form.accountId ?? ''}
-                  options={accountOptions}
-                  onChange={(next) => {
-                    const previous = accounts.data?.find((item) => item.id === form.accountId);
-                    const account = accounts.data?.find((item) => item.id === next);
-                    if (!account) return;
-                    const adapterId = previous?.adapterId || form.adapterId || '';
-                    const sameAssistant = Boolean(adapterId && account.adapterId === adapterId);
-                    const model = sameAssistant && form.model ? form.model : AUTO_MODEL_ID;
-                    setForm({ ...form, accountId: account.id, adapterId: account.adapterId, model });
-                    rememberChat(account.adapterId, model, account.id);
-                  }}
-                />
-              </Field>
-              <Field label="Modelo" required>
-                <MenuSelect
-                  clearable={false}
-                  label="Modelo"
-                  placeholder="Modelo"
-                  disabled={!selectedAccount}
-                  loading={!listsReady && (assistants.loading || accounts.loading)}
-                  value={form.model ?? ''}
-                  options={modelOptions}
-                  onChange={(model) => {
-                    setForm({ ...form, model });
-                    if (selectedAccount) rememberChat(selectedAccount.adapterId, model, selectedAccount.id);
-                  }}
-                />
-              </Field>
-            </div>
           ) : null}
-          <div className="grid cols-2">
-            <Field label="Coluna">
+          {kind === 'agent' ? (
+            <Field label="Agente" required>
               <MenuSelect
-                label="Coluna"
-                value={form.columnId ?? boardColumns.data?.[0]?.id ?? ''}
-                options={(boardColumns.data ?? []).map((column) => ({ id: column.id, label: column.name }))}
-                onChange={(columnId) => setForm({ ...form, columnId: columnId || null })}
+                label="Agente"
+                value={form.agentId ?? ''}
+                options={[
+                  ...projectAgents.map((agent) => ({ id: agent.id, label: agent.name })),
+                  ...(form.agentId && !projectAgents.some((agent) => agent.id === form.agentId) ? [{ id: form.agentId, label: 'Agente indisponível' }] : []),
+                ]}
+                onChange={(agentId) => setForm({ ...form, agentId: agentId || null })}
               />
             </Field>
-            <Field label="Labels">
-              <LabelInput value={form.labels ?? []} onChange={(labels) => setForm({ ...form, labels })} />
+          ) : null}
+        </div>
+        {kind === 'chat' ? (
+          <div className="grid cols-2">
+            <Field label="Conta" required>
+              <MenuSelect
+                clearable={false}
+                label="Conta"
+                placeholder="Conta"
+                loading={!listsReady && (assistants.loading || accounts.loading)}
+                value={form.accountId ?? ''}
+                options={accountOptions}
+                onChange={(next) => {
+                  const previous = accounts.data?.find((item) => item.id === form.accountId);
+                  const account = accounts.data?.find((item) => item.id === next);
+                  if (!account) return;
+                  const adapterId = previous?.adapterId || form.adapterId || '';
+                  const sameAssistant = Boolean(adapterId && account.adapterId === adapterId);
+                  const model = sameAssistant && form.model ? form.model : AUTO_MODEL_ID;
+                  setForm({ ...form, accountId: account.id, adapterId: account.adapterId, model });
+                  rememberChat(account.adapterId, model, account.id);
+                }}
+              />
+            </Field>
+            <Field label="Modelo" required>
+              <MenuSelect
+                clearable={false}
+                label="Modelo"
+                placeholder="Modelo"
+                disabled={!selectedAccount}
+                loading={!listsReady && (assistants.loading || accounts.loading)}
+                value={form.model ?? ''}
+                options={modelOptions}
+                onChange={(model) => {
+                  setForm({ ...form, model });
+                  if (selectedAccount) rememberChat(selectedAccount.adapterId, model, selectedAccount.id);
+                }}
+              />
             </Field>
           </div>
-          <ErrorBanner message={action.error} onClose={action.clear} />
+        ) : null}
+        <div className="grid cols-2">
+          <Field label="Coluna">
+            <MenuSelect
+              label="Coluna"
+              value={form.columnId ?? boardColumns.data?.[0]?.id ?? ''}
+              options={(boardColumns.data ?? []).map((column) => ({ id: column.id, label: column.name }))}
+              onChange={(columnId) => setForm({ ...form, columnId: columnId || null })}
+            />
+          </Field>
+          <Field label="Labels">
+            <LabelInput value={form.labels ?? []} onChange={(labels) => setForm({ ...form, labels })} />
+          </Field>
         </div>
-        <div className="form-dialog-actions">
-          <span className="form-dialog-actions-end">
-            <Button variant="primary" type="submit" disabled={action.busy || !form.title.trim() || !executionReady}>
-              Salvar
-            </Button>
-          </span>
-        </div>
+        <ErrorBanner message={action.error} onClose={action.clear} />
+      </div>
+      <div className="form-dialog-actions">
+        <span className="form-dialog-actions-end">
+          <Button variant="primary" type="submit" disabled={action.busy || !form.title.trim() || !executionReady}>
+            Salvar
+          </Button>
+        </span>
+      </div>
     </>
   );
   const onSubmit = (event: FormEvent) => {
@@ -747,8 +747,7 @@ export function AddTaskMenu({ projectId, onAdd, onImported }: { projectId: strin
           setOpen(false);
           onAdd();
         }}
-        onMenu={() => setOpen((current) => !current)}
-      >
+        onMenu={() => setOpen((current) => !current)}>
         <PlusIcon />
         Adicionar
       </SplitCapsule>
@@ -907,115 +906,113 @@ function LinearImportDialog({
     });
   return (
     <>
-    <div className="confirm-backdrop" onMouseDown={onClose}>
-      <div className="form-dialog import-dialog azure-import" role="dialog" aria-modal="true" aria-labelledby="linear-import-title" aria-busy={viewsLoading || itemsLoading} onMouseDown={(event) => event.stopPropagation()}>
-        <div className="form-dialog-head">
-          <div className="form-dialog-title">
-            <h2 id="linear-import-title">{sourceLabel('linear')}</h2>
-            <p>{connectionName}</p>
+      <div className="confirm-backdrop" onMouseDown={onClose}>
+        <div
+          className="form-dialog import-dialog azure-import"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="linear-import-title"
+          aria-busy={viewsLoading || itemsLoading}
+          onMouseDown={(event) => event.stopPropagation()}>
+          <div className="form-dialog-head">
+            <div className="form-dialog-title">
+              <h2 id="linear-import-title">{sourceLabel('linear')}</h2>
+              <p>{connectionName}</p>
+            </div>
+            <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
+              <CloseIcon />
+            </button>
           </div>
-          <button type="button" className="confirm-close" aria-label="Fechar" onClick={onClose}>
-            <CloseIcon />
-          </button>
-        </div>
-        <div className="form-dialog-body stack">
-          <div className="import-filters">
-            <Field label="View">
-              <MenuSelect
-                searchable
-                label="View"
-                value={viewId}
-                loading={viewsLoading}
-                options={views.map((view) => ({ id: view.id, label: view.name }))}
-                onOpen={loadViews}
-                onChange={(next) => loadItems(next)}
-              />
-            </Field>
-            <Field label="Título">
-              <input value={query} aria-label="Título" onChange={(event) => setQuery(event.target.value)} />
-            </Field>
-            <Field label="Usuário">
-              <MenuSelect
-                searchable
-                label="Usuário"
-                value={assignee}
-                disabled={itemsLoading}
-                loading={itemsLoading}
-                options={people.map((name) => ({ id: name, label: name }))}
-                onChange={setAssignee}
-              />
-            </Field>
-            <Field label="Status">
-              <MenuSelect
-                multiple
-                label="Status"
-                placeholder="Todos"
-                value={status}
-                disabled={itemsLoading}
-                options={statuses.map((state) => ({ id: state, label: state }))}
-                onChange={setStatus}
-              />
-            </Field>
-          </div>
-          <div className="import-work-items">
-            <table className="table import-table">
-              <thead>
-                <tr>
-                  <th className="col-tools" />
-                  <th className="col-id">ID</th>
-                  <th>Título</th>
-                  <th className="col-user">Usuário</th>
-                  <th className="col-status">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {itemsLoading ? (
+          <div className="form-dialog-body stack">
+            <div className="import-filters">
+              <Field label="View">
+                <MenuSelect
+                  searchable
+                  label="View"
+                  value={viewId}
+                  loading={viewsLoading}
+                  options={views.map((view) => ({ id: view.id, label: view.name }))}
+                  onOpen={loadViews}
+                  onChange={(next) => loadItems(next)}
+                />
+              </Field>
+              <Field label="Título">
+                <input value={query} aria-label="Título" onChange={(event) => setQuery(event.target.value)} />
+              </Field>
+              <Field label="Usuário">
+                <MenuSelect
+                  searchable
+                  label="Usuário"
+                  value={assignee}
+                  disabled={itemsLoading}
+                  loading={itemsLoading}
+                  options={people.map((name) => ({ id: name, label: name }))}
+                  onChange={setAssignee}
+                />
+              </Field>
+              <Field label="Status">
+                <MenuSelect multiple label="Status" placeholder="Todos" value={status} disabled={itemsLoading} options={statuses.map((state) => ({ id: state, label: state }))} onChange={setStatus} />
+              </Field>
+            </div>
+            <div className="import-work-items">
+              <table className="table import-table">
+                <thead>
                   <tr>
-                    <td className="muted import-loading" colSpan={5}>
-                      Carregando tarefas…
-                    </td>
+                    <th className="col-tools" />
+                    <th className="col-id">ID</th>
+                    <th>Título</th>
+                    <th className="col-user">Usuário</th>
+                    <th className="col-status">Status</th>
                   </tr>
-                ) : visible.length === 0 ? (
-                  <tr>
-                    <td className="muted table-empty" colSpan={5}>
-                      Nenhuma tarefa encontrada
-                    </td>
-                  </tr>
-                ) : (
-                  visible.map((item) => (
-                    <tr key={item.externalId}>
-                      <td className="col-tools">
-                        <input type="checkbox" aria-label={`Selecionar ${item.title}`} checked={selected.includes(item.externalId)} onChange={() => toggle(item.externalId)} />
+                </thead>
+                <tbody>
+                  {itemsLoading ? (
+                    <tr>
+                      <td className="muted import-loading" colSpan={5}>
+                        Carregando tarefas…
                       </td>
-                      <td className="col-id">
-                        <ImportWorkItemId item={item} label={item.key ?? item.externalId} place="Linear" />
-                      </td>
-                      <td>
-                        <button type="button" className="import-title" onClick={() => setDetail(item)}>
-                          {item.title}
-                        </button>
-                      </td>
-                      <td className="col-user">{item.assignee ?? ''}</td>
-                      <td>{item.state}</td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : visible.length === 0 ? (
+                    <tr>
+                      <td className="muted table-empty" colSpan={5}>
+                        Nenhuma tarefa encontrada
+                      </td>
+                    </tr>
+                  ) : (
+                    visible.map((item) => (
+                      <tr key={item.externalId}>
+                        <td className="col-tools">
+                          <input type="checkbox" aria-label={`Selecionar ${item.title}`} checked={selected.includes(item.externalId)} onChange={() => toggle(item.externalId)} />
+                        </td>
+                        <td className="col-id">
+                          <ImportWorkItemId item={item} label={item.key ?? item.externalId} place="Linear" />
+                        </td>
+                        <td>
+                          <button type="button" className="import-title" onClick={() => setDetail(item)}>
+                            {item.title}
+                          </button>
+                        </td>
+                        <td className="col-user">{item.assignee ?? ''}</td>
+                        <td>{item.state}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {notice ? <InfoBanner>{notice}</InfoBanner> : null}
+            <ErrorBanner message={loadError ?? action.error} onClose={action.clear} />
           </div>
-          {notice ? <InfoBanner>{notice}</InfoBanner> : null}
-          <ErrorBanner message={loadError ?? action.error} onClose={action.clear} />
-        </div>
-        <div className="form-dialog-actions">
-          {!itemsLoading ? (
-            <Button variant="primary" disabled={action.busy || selected.length === 0} onClick={() => void importSelected()}>
-              Importar
-            </Button>
-          ) : null}
+          <div className="form-dialog-actions">
+            {!itemsLoading ? (
+              <Button variant="primary" disabled={action.busy || selected.length === 0} onClick={() => void importSelected()}>
+                Importar
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
-    </div>
-    {detail ? <ImportDetailDialog item={detail} place="Linear" idLabel={detail.key ?? detail.externalId} onClose={() => setDetail(null)} /> : null}
+      {detail ? <ImportDetailDialog item={detail} place="Linear" idLabel={detail.key ?? detail.externalId} onClose={() => setDetail(null)} /> : null}
     </>
   );
 }
@@ -1307,7 +1304,14 @@ function ImportDetailDialog({ item, place, idLabel, onClose }: { item: Normalize
 function ExternalLinkIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M6.2 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V9.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M6.2 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V9.8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
       <path d="M9 3.5h3.5V7M12.5 3.5 7.2 8.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );

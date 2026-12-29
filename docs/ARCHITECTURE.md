@@ -34,7 +34,7 @@ Os outros pacotes são peças separadas: banco, workflow, processos, adapters e 
 
 Esse serviço roda dentro do processo principal do Electron e, no CLI, dentro do processo do Node. Não há um processo de runtime separado.
 
-O chat usa o `ChatService` do orchestrator. Ele roda a CLI escolhida na pasta do projeto e manda os eventos para a interface. A primeira mensagem cria uma tarefa local na coluna definida nas configurações do projeto. O texto da conversa fica só na memória da interface; cada mensagem leva o histórico no prompt. Agente pode ler e alterar arquivos do projeto. Plano e Perguntar rodam em somente leitura: Perguntar só responde no chat, e Plano grava a resposta num único markdown em `agent-studio/plans`, sem a CLI alterar os outros arquivos.
+O chat usa o `ChatService` do orchestrator. Ele roda a CLI escolhida na pasta do projeto e manda os eventos para a interface. Ao abrir uma conversa nova, o serviço lê a configuração global `chatCreatesTask`: com `true`, a primeira mensagem cria uma tarefa local na coluna definida nas configurações do projeto (histórico em `task_conversations`/`task_messages`); com `false` (padrão), a conversa fica em `chat_threads`/`chat_thread_messages`, sem tarefa. As abas dessas conversas são reabertas ao iniciar o chat do projeto e fechar a aba (após confirmação) apaga a conversa. Cada mensagem leva o histórico no prompt, ou retoma a sessão da CLI quando possível. Agente pode ler e alterar arquivos do projeto. Plano e Perguntar rodam em somente leitura: Perguntar só responde no chat, e Plano grava a resposta num único markdown em `agent-studio/plans`, sem a CLI alterar os outros arquivos.
 
 ## Banco e segredos
 
