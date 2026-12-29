@@ -62,7 +62,13 @@ export const ChatDeleteInputSchema = z.object({ chatId: IdSchema });
 export interface ChatThreadSummary {
   id: string;
   title: string;
+  /** Aba aberta no chat. Fechada, a conversa só aparece no histórico. */
+  open: boolean;
+  updatedAt: string;
 }
+
+export const ChatRenameInputSchema = z.object({ chatId: IdSchema, title: z.string().trim().min(1).max(200) });
+export const ChatSetOpenInputSchema = z.object({ chatId: IdSchema, open: z.boolean() });
 
 export interface ChatTranscript {
   taskId: string | null;

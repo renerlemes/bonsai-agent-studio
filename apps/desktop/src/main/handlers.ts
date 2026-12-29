@@ -6,11 +6,20 @@ import {
   RuntimeError,
   acceptFile,
   changedFiles,
+  commitStaged,
+  discardFile,
   fileDiff,
   findRepositories,
   installTemplate,
+  listBranches,
   listTemplates,
+  pushCurrent,
+  switchBranch,
   rejectFile,
+  sideDiff,
+  stageFile,
+  unstageFile,
+  workingChanges,
   type ChatService,
   type RuntimeService,
   type TaskSyncService,
@@ -114,6 +123,22 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     try {
       const entry = await apply(runtime.supervisor, project.path, file);
       db.audit.record({ action, projectId, target: file, outcome: 'ok', details: { status: entry.status, fromPath: entry.fromPath } });
+      return { path: entry.path };
+    } catch (err) {
+      db.audit.record({ action, projectId, target: file, outcome: 'error', details: { message: err instanceof Error ? err.message : String(err) } });
+      throw err;
+    }
+  };
+
+  const gitAction = async (action: 'git.stage' | 'git.unstage' | 'git.discard', projectId: string, file: string): Promise<{ path: string }> => {
+    const project = db.projects.get(projectId);
+    if (action === 'git.discard' && hasActiveRuns(projectId)) {
+      throw new RuntimeError('Há execuções ativas neste projeto. Aguarde ou cancele antes de desfazer alterações.', 'PROJECT_BUSY');
+    }
+    const apply = action === 'git.stage' ? stageFile : action === 'git.unstage' ? unstageFile : discardFile;
+    try {
+      const entry = await apply(runtime.supervisor, project.path, file);
+      db.audit.record({ action, projectId, target: file, outcome: 'ok', details: { status: entry.status } });
       return { path: entry.path };
     } catch (err) {
       db.audit.record({ action, projectId, target: file, outcome: 'error', details: { message: err instanceof Error ? err.message : String(err) } });
@@ -226,6 +251,47 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     'projects.fileDiff': ({ id, path }) => fileDiff(runtime.supervisor, db.projects.get(id).path, path),
     'projects.acceptFile': ({ id, path }) => reviewAction('review.accept', id, path),
     'projects.rejectFile': ({ id, path }) => reviewAction('review.reject', id, path),
+    'git.changes': ({ id }) => workingChanges(runtime.supervisor, db.projects.get(id).path),
+    'git.diff': ({ id, path, side }) => sideDiff(runtime.supervisor, db.projects.get(id).path, path, side),
+    'git.stage': ({ id, path }) => gitAction('git.stage', id, path),
+    'git.unstage': ({ id, path }) => gitAction('git.unstage', id, path),
+    'git.discard': ({ id, path }) => gitAction('git.discard', id, path),
+    'git.branches': ({ id }) => listBranches(runtime.supervisor, db.projects.get(id).path),
+    'git.checkout': async ({ id, branch, create }) => {
+      const project = db.projects.get(id);
+      if (hasActiveRuns(id)) {
+        throw new RuntimeError('Há execuções ativas neste projeto. Aguarde ou cancele antes de trocar de branch.', 'PROJECT_BUSY');
+      }
+      try {
+        const result = await switchBranch(runtime.supervisor, project.path, branch, create);
+        db.audit.record({ action: create ? 'git.branch.create' : 'git.checkout', projectId: id, target: result.branch, outcome: 'ok', details: {} });
+        return result;
+      } catch (err) {
+        db.audit.record({ action: create ? 'git.branch.create' : 'git.checkout', projectId: id, target: branch, outcome: 'error', details: { message: err instanceof Error ? err.message : String(err) } });
+        throw err;
+      }
+    },
+    'git.commit': async ({ id, subject, description, push }) => {
+      const project = db.projects.get(id);
+      let committed: { hash: string | null };
+      try {
+        committed = await commitStaged(runtime.supervisor, project.path, subject, description);
+        db.audit.record({ action: 'git.commit', projectId: id, target: subject, outcome: 'ok', details: { hash: committed.hash } });
+      } catch (err) {
+        db.audit.record({ action: 'git.commit', projectId: id, target: subject, outcome: 'error', details: { message: err instanceof Error ? err.message : String(err) } });
+        throw err;
+      }
+      if (!push) return { hash: committed.hash, pushError: null };
+      try {
+        await pushCurrent(runtime.supervisor, project.path);
+        db.audit.record({ action: 'git.push', projectId: id, target: subject, outcome: 'ok', details: { hash: committed.hash } });
+        return { hash: committed.hash, pushError: null };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        db.audit.record({ action: 'git.push', projectId: id, target: subject, outcome: 'error', details: { message } });
+        return { hash: committed.hash, pushError: message };
+      }
+    },
     'projects.audit': ({ id, limit }) => db.audit.list(id, limit),
     'groups.list': () => db.groups.list(),
     'groups.save': (input) => db.groups.save(input),
@@ -328,6 +394,8 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     'adapters.install': ({ adapterId }) => runtime.manageAdapter(adapterId, 'install'),
     'adapters.remove': ({ adapterId }) => runtime.manageAdapter(adapterId, 'remove'),
     'adapters.login': ({ adapterId }) => runtime.loginAdapter(adapterId),
+    'apps.status': ({ refresh }) => runtime.appToolStatuses(refresh),
+    'apps.install': ({ appId }) => runtime.installAppTool(appId),
     'accounts.list': ({ adapterId }) => runtime.listAccounts(adapterId),
     'accounts.save': (input) => runtime.saveAccount(input),
     'accounts.login': ({ id }) => runtime.loginAccount(id),
@@ -341,6 +409,8 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     'chat.list': ({ projectId }) => chat.list(projectId),
     'chat.delete': async ({ chatId }) => ({ deleted: await chat.deleteThread(chatId) }),
     'chat.createTask': ({ chatId }) => chat.createTaskFromThread(chatId),
+    'chat.setOpen': ({ chatId, open }) => ({ updated: chat.setOpen(chatId, open) }),
+    'chat.rename': ({ chatId, title }) => chat.rename(chatId, title),
     'usage.summary': ({ adapterId, period }) => db.usage.summary(adapterId, period),
 
     'integrations.providers': () =>

@@ -48,6 +48,28 @@ export const AdapterStatusSchema = z.object({
 export type AdapterStatus = z.infer<typeof AdapterStatusSchema>;
 
 // ---------------------------------------------------------------------------
+// Aplicativos de apoio (programas do computador que o Agent Studio usa, como o Git)
+// ---------------------------------------------------------------------------
+
+export const AppToolIdSchema = z.enum(['git']);
+export type AppToolId = z.infer<typeof AppToolIdSchema>;
+
+export const AppToolStatusSchema = z.object({
+  appId: AppToolIdSchema,
+  displayName: z.string(),
+  description: z.string(),
+  installed: z.boolean(),
+  executablePath: z.string().nullable(),
+  version: z.string().nullable(),
+  /** O aplicativo consegue instalar este programa neste computador. */
+  manageable: z.boolean(),
+  /** Explica como instalar quando a instalação automática não está disponível. */
+  installHint: z.string().nullable(),
+  docsUrl: z.string(),
+});
+export type AppToolStatus = z.infer<typeof AppToolStatusSchema>;
+
+// ---------------------------------------------------------------------------
 // Plataformas de tarefas
 // ---------------------------------------------------------------------------
 

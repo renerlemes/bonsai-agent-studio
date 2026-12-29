@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Project, ProjectGroup } from '@agent-studio/contracts';
 import { call, errorMessage, subscribe } from './api';
 import { AppContext, type AppContextValue, type BoardView, type NavTarget, type PageId } from './app-context';
@@ -7,6 +7,7 @@ import { ConfirmDialogHost, ErrorBanner } from './ui';
 import { DashboardPage } from './pages/DashboardPage';
 import { BoardPage } from './pages/BoardPage';
 import { ChatPage } from './pages/ChatPage';
+import { FilesPage } from './pages/FilesPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { PluginsPage } from './pages/PluginsPage';
 import { TasksPage } from './pages/TasksPage';
@@ -20,19 +21,21 @@ import { FolderIcon } from './icons';
 const NAV: { id: PageId; label: string; description: string }[] = [
   { id: 'board', label: 'Tarefas', description: 'Board e lista das tarefas deste projeto' },
   { id: 'chat', label: 'Chat', description: 'Chat deste projeto' },
+  { id: 'files', label: 'Arquivos', description: 'Arquivos alterados deste projeto' },
   { id: 'runs', label: 'Execuções', description: 'Histórico e aprovações' },
   { id: 'plugins', label: 'Plugins', description: 'Agentes, integrações, MCP, skills e workflows deste projeto' },
   { id: 'projects', label: 'Configurações', description: 'Nome, pasta e opções deste projeto' },
 ];
 
 /** Só entram no menu depois que um projeto é escolhido. */
-const PROJECT_NAV = new Set<PageId>(['board', 'chat', 'tasks', 'integrations', 'agents', 'skills', 'mcp', 'plugins', 'workflows', 'runs', 'projects']);
+const PROJECT_NAV = new Set<PageId>(['board', 'chat', 'files', 'tasks', 'integrations', 'agents', 'skills', 'mcp', 'plugins', 'workflows', 'runs', 'projects']);
 const PLUGIN_PAGES = new Set<PageId>(['plugins', 'agents', 'skills', 'mcp', 'integrations', 'workflows']);
 
 const PAGES: Record<PageId, () => ReactNode> = {
   dashboard: () => <DashboardPage />,
   board: () => <BoardPage />,
   chat: () => <ChatPage />,
+  files: () => <FilesPage />,
   projects: () => <ProjectsPage />,
   tasks: () => <TasksPage />,
   agents: () => <PluginsPage />,
@@ -56,8 +59,6 @@ export function App() {
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [boardView, setBoardView] = useState<BoardView>('board');
   const [introOpen, setIntroOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const cornerRef = useRef<HTMLDivElement>(null);
 
   const reloadProjects = useCallback(async () => {
     try {
@@ -98,23 +99,6 @@ export function App() {
   }, [reloadProjects, reloadGroups, refreshApprovals]);
 
   useEffect(() => {
-    if (!menuOpen) return;
-    const close = (event: MouseEvent) => {
-      if (cornerRef.current?.contains(event.target as Node)) return;
-      setMenuOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [menuOpen]);
-
-  useEffect(() => {
     if (currentId) return;
     setTarget((current) => (PROJECT_NAV.has(current.page) ? { page: 'dashboard' } : current));
   }, [currentId]);
@@ -141,18 +125,15 @@ export function App() {
   }, []);
 
   const openDashboard = useCallback(() => {
-    setMenuOpen(false);
     setCurrentId(null);
     setTarget({ page: 'dashboard' });
   }, []);
 
   const openSettings = useCallback(() => {
-    setMenuOpen(false);
     navigate({ page: 'settings' });
   }, [navigate]);
 
   const openUsage = useCallback(() => {
-    setMenuOpen(false);
     navigate({ page: 'settings', id: 'usage' });
   }, [navigate]);
 
@@ -219,65 +200,34 @@ export function App() {
   const greetingWhen = greetingDate(now);
 
   const appSettings = target.page === 'settings';
-  const appMenu = (
-    <div className="workspace-corner" ref={cornerRef}>
-      <div className="theme-segment theme-segment-icons">
+  const sidebarFooter = (
+    <nav className="sidebar-footer" aria-label="Aplicativo">
       <button
         type="button"
-        className="workspace-corner-btn"
-        data-testid="app-menu"
-        aria-label="Configurações"
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        onClick={() => setMenuOpen((open) => !open)}
+        className="sidebar-footer-btn"
+        title="Dashboard (Ctrl+Home)"
+        aria-label="Dashboard"
+        aria-keyshortcuts="Control+Home"
+        onClick={openDashboard}
       >
-        <DotsIcon />
+        <DashboardIcon />
       </button>
-      </div>
-      {menuOpen ? (
-        <ul className="workspace-corner-menu" role="menu" aria-label="Configurações">
-          <li className="workspace-corner-label" role="presentation">
-            Visões
-          </li>
-          <li>
-            <button
-              type="button"
-              role="menuitem"
-              data-label="Dashboard"
-              aria-keyshortcuts="Control+Home"
-              onClick={openDashboard}
-            >
-              <DashboardIcon />
-              <span>Dashboard</span>
-              <span className="workspace-corner-shortcut">Ctrl+Home</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" role="menuitem" data-label="Consumo" aria-keyshortcuts="Control+/" onClick={openUsage}>
-              <UsageMenuIcon />
-              <span>Consumo</span>
-              <span className="workspace-corner-shortcut">Ctrl+/</span>
-            </button>
-          </li>
-          <li className="workspace-corner-label" role="presentation">
-            Aplicativo
-          </li>
-          <li>
-            <button
-              type="button"
-              role="menuitem"
-              data-label="Configurações"
-              aria-keyshortcuts="Control+,"
-              onClick={openSettings}
-            >
-              <SettingsIcon />
-              <span>Configurações</span>
-              <span className="workspace-corner-shortcut">Ctrl+,</span>
-            </button>
-          </li>
-        </ul>
-      ) : null}
-    </div>
+      <button type="button" className="sidebar-footer-btn" title="Consumo (Ctrl+/)" aria-label="Consumo" aria-keyshortcuts="Control+/" onClick={openUsage}>
+        <UsageMenuIcon />
+      </button>
+      <span className="sidebar-footer-spacer" />
+      <button
+        type="button"
+        className="sidebar-footer-btn"
+        data-testid="app-menu"
+        title="Configurações (Ctrl+,)"
+        aria-label="Configurações"
+        aria-keyshortcuts="Control+,"
+        onClick={openSettings}
+      >
+        <SettingsIcon />
+      </button>
+    </nav>
   );
 
   return (
@@ -303,7 +253,10 @@ export function App() {
       <div className={appSettings ? 'shell shell-settings' : 'shell'}>
         {appSettings ? null : (
         <aside className="sidebar">
-          <ProjectTree />
+          <div className="sidebar-scroll">
+            <ProjectTree />
+          </div>
+          {sidebarFooter}
         </aside>
         )}
         <div className="workspace">
@@ -388,7 +341,6 @@ export function App() {
                 })}
               </nav>
               )}
-              {appMenu}
             </div>
           </header>
           )}
@@ -466,6 +418,14 @@ function NavIcon({ id }: { id: PageId }) {
       </svg>
     );
   }
+  if (id === 'files') {
+    return (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M4 1.9h5.3L12.6 5.2v8.9H4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M8.3 6.6v4.2M6.2 8.7h4.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      </svg>
+    );
+  }
   if (id === 'runs') {
     return (
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -478,16 +438,6 @@ function NavIcon({ id }: { id: PageId }) {
     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
       <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
       <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  );
-}
-
-function DotsIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <circle cx="3.1" cy="8" r="1.15" fill="currentColor" />
-      <circle cx="8" cy="8" r="1.15" fill="currentColor" />
-      <circle cx="12.9" cy="8" r="1.15" fill="currentColor" />
     </svg>
   );
 }
@@ -514,7 +464,7 @@ function DashboardIcon() {
 
 function SettingsIcon() {
   return (
-    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
       <path
         fill="none"
         stroke="currentColor"

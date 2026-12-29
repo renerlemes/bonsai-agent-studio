@@ -855,6 +855,11 @@ export function confirmAction(message: string, options?: { title?: string; confi
   });
 }
 
+/** O trecho entre aspas curvas (“…”) é o item afetado: aparece em negrito e sem as aspas. */
+function boldQuoted(message: string): ReactNode[] {
+  return message.split(/“([^”]*)”/).map((part, index) => (index % 2 === 1 ? <strong key={index}>{part}</strong> : part));
+}
+
 export function ConfirmDialogHost() {
   const [request, setRequest] = useState<ConfirmRequest | null>(null);
   const setRequestRef = useRef(setRequest);
@@ -909,7 +914,7 @@ export function ConfirmDialogHost() {
           </button>
         </div>
         <div className="confirm-body">
-          <p>{request.message}</p>
+          <p>{boldQuoted(request.message)}</p>
           {request.items ? (
             <ul className="confirm-projects">
               {request.items.map((item) => (

@@ -34,9 +34,9 @@ const EMPTY: readonly ChatItem[] = [];
 export interface ChatConversation {
   items: readonly ChatItem[];
   taskId: string | null;
-  /** Conversa sem tarefa. Fechar a aba apaga essa conversa. */
+  /** Conversa sem tarefa. Fechar a aba a move para o histórico. */
   chatId: string | null;
-  /** A tarefa foi criada por este chat. Só então fechar a aba a exclui. */
+  /** A tarefa foi criada por este chat. */
   ownsTask: boolean;
   title: string | null;
 }
@@ -285,7 +285,7 @@ export async function loadChatTabs(projectId: string): Promise<void> {
   const order = [...(tabOrders.get(projectId) ?? [])];
   const open = new Set(order.map((paneId) => conversations.get(paneId)?.chatId).filter((id): id is string => Boolean(id)));
   for (const thread of threads) {
-    if (open.has(thread.id)) continue;
+    if (!thread.open || open.has(thread.id)) continue;
     const paneId = `${projectId}:${crypto.randomUUID()}`;
     conversations.set(paneId, { items: EMPTY, taskId: null, chatId: thread.id, ownsTask: false, title: thread.title });
     order.push(paneId);
@@ -307,6 +307,31 @@ export function createChatTab(projectId: string, title: string): string {
   activePane.set(projectId, paneId);
   notify();
   return paneId;
+}
+
+/** Reabre no chat uma conversa do histórico. Se ela já tem aba, só a seleciona. */
+export function openChatThread(projectId: string, chatId: string, title: string): string {
+  for (const paneId of tabOrders.get(projectId) ?? []) {
+    if (conversations.get(paneId)?.chatId === chatId) {
+      activePane.set(projectId, paneId);
+      notify();
+      return paneId;
+    }
+  }
+  const paneId = `${projectId}:${crypto.randomUUID()}`;
+  conversations.set(paneId, { items: EMPTY, taskId: null, chatId, ownsTask: false, title });
+  tabOrders.set(projectId, [...(tabOrders.get(projectId) ?? []), paneId]);
+  activePane.set(projectId, paneId);
+  notify();
+  return paneId;
+}
+
+/** Atualiza o título da aba que mostra esta conversa, se houver. */
+export function renameChatThread(chatId: string, title: string): void {
+  for (const [paneId, conversation] of conversations) {
+    if (conversation.chatId === chatId) conversations.set(paneId, { ...conversation, title });
+  }
+  notify();
 }
 
 export function selectChatTab(projectId: string, paneId: string): void {

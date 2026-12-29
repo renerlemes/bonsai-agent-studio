@@ -27,6 +27,7 @@ import {
   Approval,
   AuditEntry,
   ChangedFile,
+  GitFileChange,
   ResolveApprovalInputSchema,
   RunDetails,
   RunEvent,
@@ -35,6 +36,8 @@ import {
 } from './execution';
 import {
   AdapterStatus,
+  AppToolIdSchema,
+  AppToolStatus,
   ConnectionTestResult,
   ExternalProject,
   ImportSelectedTasksInputSchema,
@@ -58,6 +61,8 @@ import {
   ChatDeleteInputSchema,
   ChatGetInputSchema,
   ChatListInputSchema,
+  ChatRenameInputSchema,
+  ChatSetOpenInputSchema,
   ChatSendInputSchema,
   type ChatEventPayload,
   type ChatThreadSummary,
@@ -137,6 +142,14 @@ export const ipcContract = {
   'projects.fileDiff': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
   'projects.acceptFile': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
   'projects.rejectFile': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
+  'git.changes': ById,
+  'git.diff': z.object({ id: IdSchema, path: z.string().min(1).max(4096), side: z.enum(['staged', 'unstaged']) }),
+  'git.stage': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
+  'git.unstage': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
+  'git.discard': z.object({ id: IdSchema, path: z.string().min(1).max(4096) }),
+  'git.branches': ById,
+  'git.checkout': z.object({ id: IdSchema, branch: z.string().trim().min(1).max(250), create: z.boolean().default(false) }),
+  'git.commit': z.object({ id: IdSchema, subject: z.string().trim().min(1).max(500), description: z.string().max(20000).default(''), push: z.boolean().default(false) }),
   'projects.audit': z.object({ id: IdSchema, limit: z.number().int().min(1).max(500).default(50) }),
   'groups.list': Empty,
   'groups.save': SaveProjectGroupInputSchema,
@@ -195,6 +208,8 @@ export const ipcContract = {
   'adapters.install': z.object({ adapterId: z.string().trim().min(1).max(80) }),
   'adapters.remove': z.object({ adapterId: z.string().trim().min(1).max(80) }),
   'adapters.login': z.object({ adapterId: z.string().trim().min(1).max(80) }),
+  'apps.status': z.object({ refresh: z.boolean().default(false) }).default({ refresh: false }),
+  'apps.install': z.object({ appId: AppToolIdSchema }),
   'accounts.list': z.object({ adapterId: z.string().trim().min(1).max(80).optional() }).default({}),
   'accounts.save': z.object({
     id: IdSchema.optional(),
@@ -212,6 +227,8 @@ export const ipcContract = {
   'chat.list': ChatListInputSchema,
   'chat.delete': ChatDeleteInputSchema,
   'chat.createTask': ChatDeleteInputSchema,
+  'chat.setOpen': ChatSetOpenInputSchema,
+  'chat.rename': ChatRenameInputSchema,
   'usage.summary': z.object({ adapterId: z.string().trim().min(1).max(80), period: z.union([z.literal(7), z.literal(30)]) }),
 
   'integrations.providers': Empty,
@@ -286,6 +303,15 @@ export interface IpcOutputs {
   'projects.fileDiff': { diff: string; truncated: boolean };
   'projects.acceptFile': { path: string };
   'projects.rejectFile': { path: string };
+  'git.changes': { isGitRepo: boolean; staged: GitFileChange[]; unstaged: GitFileChange[] };
+  'git.diff': { diff: string; truncated: boolean };
+  'git.stage': { path: string };
+  'git.unstage': { path: string };
+  'git.discard': { path: string };
+  'git.branches': { current: string | null; branches: string[] };
+  'git.checkout': { branch: string };
+  /** `pushError` só vem preenchido quando o commit foi criado e o push falhou. */
+  'git.commit': { hash: string | null; pushError: string | null };
   'projects.audit': AuditEntry[];
   'groups.list': ProjectGroup[];
   'groups.save': ProjectGroup;
@@ -333,6 +359,8 @@ export interface IpcOutputs {
   'adapters.install': { ok: boolean; message: string };
   'adapters.remove': { ok: boolean; message: string };
   'adapters.login': { ok: boolean; message: string };
+  'apps.status': AppToolStatus[];
+  'apps.install': { ok: boolean; message: string };
   'accounts.list': AssistantAccount[];
   'accounts.save': AssistantAccount;
   'accounts.login': { account: AssistantAccount; ok: boolean; cancelled: boolean; message: string };
@@ -345,6 +373,8 @@ export interface IpcOutputs {
   'chat.list': ChatThreadSummary[];
   'chat.delete': { deleted: boolean };
   'chat.createTask': { taskId: string; title: string };
+  'chat.setOpen': { updated: boolean };
+  'chat.rename': { title: string } | null;
   'usage.summary': UsageSummary;
   'integrations.providers': TaskProviderInfo[];
   'integrations.list': IntegrationConnection[];

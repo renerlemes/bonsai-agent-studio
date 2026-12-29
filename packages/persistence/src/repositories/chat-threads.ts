@@ -9,10 +9,15 @@ export interface ChatThread {
   adapterId: string;
   model: string;
   accountId: string | null;
+  /** Aba aberta no chat. Fechada, a conversa continua no histórico. */
+  open: boolean;
+  updatedAt: string;
 }
 
 function toThread(r: Record<string, unknown>): ChatThread {
   return {
+    open: Number(r.is_open) !== 0,
+    updatedAt: String(r.updated_at),
     id: String(r.id),
     projectId: String(r.project_id),
     title: String(r.title),
@@ -22,7 +27,7 @@ function toThread(r: Record<string, unknown>): ChatThread {
   };
 }
 
-/** Conversas do chat sem tarefa. Só existem enquanto o usuário não as fecha. */
+/** Conversas do chat sem tarefa. Ficam no histórico até o usuário excluí-las. */
 export class ChatThreadsRepository {
   constructor(private readonly sql: Sql) {}
 
@@ -41,7 +46,7 @@ export class ChatThreadsRepository {
       now,
       now,
     );
-    return { id, projectId: input.projectId, title: input.title, adapterId: input.adapterId, model: input.model, accountId: input.accountId };
+    return { id, projectId: input.projectId, title: input.title, adapterId: input.adapterId, model: input.model, accountId: input.accountId, open: true, updatedAt: now };
   }
 
   find(id: string): ChatThread | null {
@@ -51,6 +56,15 @@ export class ChatThreadsRepository {
 
   list(projectId: string): ChatThread[] {
     return this.sql.all('SELECT * FROM chat_threads WHERE project_id = ? ORDER BY created_at, rowid', projectId).map(toThread);
+  }
+
+  /** Não mexe em `updated_at`: abrir ou fechar a aba não muda a ordem do histórico. */
+  setOpen(id: string, open: boolean): boolean {
+    return this.sql.run('UPDATE chat_threads SET is_open = ? WHERE id = ?', open ? 1 : 0, id).changes > 0;
+  }
+
+  rename(id: string, title: string): boolean {
+    return this.sql.run('UPDATE chat_threads SET title = ? WHERE id = ?', title, id).changes > 0;
   }
 
   setChoice(id: string, adapterId: string, model: string, accountId: string | null): void {

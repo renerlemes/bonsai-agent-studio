@@ -175,6 +175,13 @@ export const ChangedFileSchema = z.object({
 });
 export type ChangedFile = z.infer<typeof ChangedFileSchema>;
 
+/** Arquivo em um dos lados do Git (staged ou unstaged). `status` é a letra do `git status --porcelain`; `?` é não rastreado. */
+export interface GitFileChange {
+  path: string;
+  fromPath: string | null;
+  status: string;
+}
+
 export type AgentReportOutcome = 'ok' | 'error' | 'approval';
 
 const REPORTED_ERROR = /(ocorreu um erro|deu( um)? erro|erro durante a execução|execução falhou|a execução falhou|falha na execução|não foi possível (concluir|executar)|não está disponível nesta sessão|execution failed)/i;

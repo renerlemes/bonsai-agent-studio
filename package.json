@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
-    "turbo": "2.11.10",
-    "typescript": "6.0.3"
+    "turbo": "2.11.18",
+    "typescript": "7.1.2"
   }
 }

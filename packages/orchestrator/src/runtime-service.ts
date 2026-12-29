@@ -35,6 +35,8 @@ import {
   classifyAgentReport,
   NEXT_COLUMN_TARGET,
   type AdapterStatus,
+  type AppToolId,
+  type AppToolStatus,
   type AssistantAccount,
   type ColumnAutomation,
   type ColumnAutomationStatus,
@@ -65,6 +67,7 @@ import {
   type RunStore,
 } from '@agent-studio/workflow-engine';
 import { changedFiles, gitRecognizesWorkTree, isGitRepo } from './git';
+import { detectAppTools, installAppTool } from './app-tools';
 
 export interface RuntimeServiceOptions {
   db: AgentStudioDatabase;
@@ -108,6 +111,7 @@ export class RuntimeService {
   private readonly messageRuns = new Set<string>();
   private readonly runSlots: Semaphore;
   private adapterCache: AdapterStatus[] | null = null;
+  private appToolCache: AppToolStatus[] | null = null;
   private claudePathReady: Promise<void> | null = null;
   private loginAbort: AbortController | null = null;
 
@@ -156,6 +160,18 @@ export class RuntimeService {
       ADAPTERS.map((a) => detectAdapter(a, this.supervisor, { executableOverride: overrides[a.id] ?? null, env: this.opts.baseEnv })),
     );
     return this.adapterCache;
+  }
+
+  async appToolStatuses(refresh = false): Promise<AppToolStatus[]> {
+    if (this.appToolCache && !refresh) return this.appToolCache;
+    this.appToolCache = await detectAppTools(this.supervisor, this.opts.baseEnv);
+    return this.appToolCache;
+  }
+
+  async installAppTool(appId: AppToolId): Promise<{ ok: boolean; message: string }> {
+    const result = await installAppTool(appId, this.supervisor, this.opts.baseEnv);
+    this.appToolCache = null;
+    return result;
   }
 
   /** Instala ou remove o pacote npm da CLI e esquece o cache de detecção. */

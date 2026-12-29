@@ -119,7 +119,17 @@ export class ChatService {
 
   /** Conversas sem tarefa do projeto, para reabrir as abas depois de reiniciar. */
   list(projectId: string): ChatThreadSummary[] {
-    return this.db.chatThreads.list(projectId).map((thread) => ({ id: thread.id, title: thread.title }));
+    return this.db.chatThreads.list(projectId).map((thread) => ({ id: thread.id, title: thread.title, open: thread.open, updatedAt: thread.updatedAt }));
+  }
+
+  rename(chatId: string, title: string): { title: string } | null {
+    const clean = title.trim();
+    if (!clean) throw new RuntimeError('O nome da conversa não pode ficar vazio.', 'CHAT_TITLE_EMPTY');
+    return this.db.chatThreads.rename(chatId, clean) ? { title: clean } : null;
+  }
+
+  setOpen(chatId: string, open: boolean): boolean {
+    return this.db.chatThreads.setOpen(chatId, open);
   }
 
   /** Cancela os turnos em andamento e apaga a conversa. Antes de apagar, espera o turno terminar de gravar. */

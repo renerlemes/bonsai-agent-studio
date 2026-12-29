@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { chatTaskTitle, type ChatMode, type ChatToolStatus, type Task, type TaskSource } from '@agent-studio/contracts';
+import { chatTaskTitle, type ChatMode, type ChatThreadSummary, type ChatToolStatus, type Task, type TaskSource } from '@agent-studio/contracts';
 import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
 import {
   attachChatToTask,
-  closeChatsForTask,
   closeChatTab,
   createChatTab,
   failTurn,
@@ -12,7 +11,9 @@ import {
   loadChatTabs,
   moveChatTab,
   openChatForTask,
+  openChatThread,
   rememberChat,
+  renameChatThread,
   selectChatTab,
   setChatTitle,
   startTurn,
@@ -25,10 +26,10 @@ import {
   type UserChatItem,
 } from '../chat-store';
 import { Markdown, visibleProjectText } from '../components/Markdown';
-import { AzureDevOpsIcon, HouseIcon, JiraIcon, LinearIcon } from '../icons';
+import { AzureDevOpsIcon, HouseIcon, JiraIcon, LinearIcon, PencilIcon, TrashIcon } from '../icons';
 import { useAsync } from '../hooks';
 import { accountChoices, adapterModelChoices, AUTO_MODEL_ID } from '../model-options';
-import { ErrorBanner, Loading, MenuSelect, confirmAction } from '../ui';
+import { ErrorBanner, Loading, MenuOptionList, MenuSelect, confirmAction, formatRelative } from '../ui';
 
 const MODES: { id: ChatMode; label: string; description: string; group: string }[] = [
   { id: 'agente', label: 'Agente', description: 'Planeje, execute e construa qualquer coisa', group: 'Modo' },
@@ -60,11 +61,34 @@ export function ChatPage() {
   const projectId = currentProject?.id ?? null;
   const { tabs, activeId } = useChatTabs(projectId);
   const [importOpen, setImportOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [closeError, setCloseError] = useState<string | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const dragId = useRef<string | null>(null);
   const slotRef = useRef<string | null>(null);
-  useEffect(() => setImportOpen(false), [projectId]);
+  useEffect(() => {
+    setImportOpen(false);
+    setMenuOpen(false);
+  }, [projectId]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: MouseEvent) => {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      setMenuOpen(false);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
   useEffect(() => {
     if (projectId) void loadChatTabs(projectId);
   }, [projectId]);
@@ -85,29 +109,41 @@ export function ChatPage() {
   };
   const closeTab = async (paneId: string) => {
     if (!projectId) return;
-    const tab = tabs.find((item) => item.paneId === paneId);
-    const chatId = tab?.chatId ?? null;
-    const ownedTaskId = tab?.ownsTask ? tab.taskId : null;
+    const chatId = tabs.find((item) => item.paneId === paneId)?.chatId ?? null;
     setCloseError(null);
-    if (chatId || ownedTaskId) {
-      const message = chatId
-        ? 'Este chat não tem tarefa. Ao fechá-lo, a conversa será excluída e não poderá ser recuperada.'
-        : `Este chat criou a tarefa “${tab?.title ?? ''}”. Ao fechá-lo, a conversa e a tarefa serão excluídas e não poderão ser recuperadas.`;
-      const ok = await confirmAction(message, { title: 'Fechar chat', confirmLabel: 'Excluir' });
-      if (!ok) return;
+    if (chatId) {
       try {
-        if (chatId) await call('chat.delete', { chatId });
-        else if (ownedTaskId) {
-          await call('tasks.delete', { id: ownedTaskId });
-          closeChatsForTask(ownedTaskId);
-          return;
-        }
+        await call('chat.setOpen', { chatId, open: false });
       } catch (err) {
         setCloseError(errorMessage(err));
         return;
       }
     }
     closeChatTab(projectId, paneId);
+  };
+  const reopenThread = async (thread: ChatThreadSummary) => {
+    if (!projectId) return;
+    setCloseError(null);
+    try {
+      if (!thread.open) await call('chat.setOpen', { chatId: thread.id, open: true });
+      openChatThread(projectId, thread.id, thread.title);
+    } catch (err) {
+      setCloseError(errorMessage(err));
+    }
+  };
+  const deleteThread = async (thread: ChatThreadSummary) => {
+    if (!projectId) return;
+    const ok = await confirmAction(`Excluir a conversa “${thread.title}”? Ela não poderá ser recuperada.`, { title: 'Excluir conversa', confirmLabel: 'Excluir' });
+    if (!ok) return;
+    setCloseError(null);
+    try {
+      await call('chat.delete', { chatId: thread.id });
+      const pane = tabs.find((tab) => tab.chatId === thread.id);
+      if (pane) closeChatTab(projectId, pane.paneId);
+      setHistoryVersion((current) => current + 1);
+    } catch (err) {
+      setCloseError(errorMessage(err));
+    }
   };
   const markSlot = (next: string | null) => {
     if (slotRef.current === next) return;
@@ -192,18 +228,65 @@ export function ChatPage() {
           <button type="button" className="btn chat-icon-btn" aria-label="Nova conversa" title="Nova conversa" onClick={openNew}>
             <PlusIcon />
           </button>
-          <button type="button" className="btn chat-icon-btn" aria-label="Importar tarefa" title="Importar tarefa" onClick={() => setImportOpen(true)}>
-            <ClockIcon />
-          </button>
-          {activeChatId ? (
-            <button type="button" className="btn chat-icon-btn" aria-label="Criar tarefa" title="Criar tarefa com esta conversa" onClick={() => void createTask()}>
-              <TaskIcon />
+          <div className="task-add-menu" ref={menuRef}>
+            <button
+              type="button"
+              className="btn chat-icon-btn"
+              aria-label="Mais opções"
+              title="Mais opções"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((current) => !current)}>
+              <DotsIcon />
             </button>
-          ) : null}
+            {menuOpen ? (
+              <ul className="workspace-corner-menu menu-select-menu" role="menu" aria-label="Mais opções">
+                <MenuOptionList
+                  optionRole="menuitem"
+                  options={[
+                    {
+                      id: 'create',
+                      label: 'Criar tarefa com essa conversa',
+                      icon: <TaskIcon />,
+                      disabled: !activeChatId,
+                      title: activeChatId ? undefined : 'Esta conversa já tem tarefa ou ainda não foi iniciada',
+                    },
+                    { id: 'import', label: 'Importar tarefa', icon: <ClockIcon /> },
+                  ]}
+                  onPick={(id) => {
+                    setMenuOpen(false);
+                    if (id === 'create') void createTask();
+                    else setImportOpen(true);
+                  }}
+                />
+              </ul>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className={historyOpen ? 'btn chat-icon-btn on' : 'btn chat-icon-btn'}
+            aria-label="Histórico de chats"
+            title="Histórico de chats"
+            aria-pressed={historyOpen}
+            onClick={() => setHistoryOpen((current) => !current)}>
+            <PanelRightIcon />
+          </button>
         </div>
       ) : null}
       {closeError ? <ErrorBanner message={closeError} /> : null}
-      <div className="chat-stage">{projectId && activeId ? <ChatPane key={activeId} projectId={projectId} paneId={activeId} /> : null}</div>
+      <div className="chat-body">
+        <div className="chat-stage">{projectId && activeId ? <ChatPane key={activeId} projectId={projectId} paneId={activeId} /> : null}</div>
+        {historyOpen && projectId ? (
+          <ChatHistoryPanel
+            projectId={projectId}
+            version={historyVersion}
+            tabsKey={tabs.map((tab) => `${tab.chatId ?? ''}:${tab.title}`).join('|')}
+            activeChatId={activeChatId}
+            onPick={(thread) => void reopenThread(thread)}
+            onDelete={(thread) => void deleteThread(thread)}
+          />
+        ) : null}
+      </div>
       {importOpen && projectId ? (
         <ImportChatDialog
           projectId={projectId}
@@ -908,6 +991,119 @@ function PlusIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
       <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ChatHistoryPanel({
+  projectId,
+  version,
+  tabsKey,
+  activeChatId,
+  onPick,
+  onDelete,
+}: {
+  projectId: string;
+  version: number;
+  /** Muda quando uma aba é criada, fechada ou renomeada, para a lista acompanhar. */
+  tabsKey: string;
+  activeChatId: string | null;
+  onPick(thread: ChatThreadSummary): void;
+  onDelete(thread: ChatThreadSummary): void;
+}) {
+  const threads = useAsync(() => call('chat.list', { projectId }), [projectId, version, tabsKey]);
+  const sorted = useMemo(() => [...(threads.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [threads.data]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!editingId) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [editingId]);
+  const startRename = (thread: ChatThreadSummary) => {
+    setRenameError(null);
+    setDraft(thread.title);
+    setEditingId(thread.id);
+  };
+  const saveRename = async (thread: ChatThreadSummary) => {
+    const title = draft.trim();
+    setEditingId(null);
+    if (!title || title === thread.title) return;
+    try {
+      const saved = await call('chat.rename', { chatId: thread.id, title });
+      if (saved) renameChatThread(thread.id, saved.title);
+      threads.reload();
+    } catch (err) {
+      setRenameError(errorMessage(err));
+    }
+  };
+  return (
+    <aside className="chat-history" aria-label="Histórico de chats">
+      <div className="chat-history-title">Histórico</div>
+      {threads.error ? <ErrorBanner message={threads.error} /> : null}
+      {renameError ? <ErrorBanner message={renameError} /> : null}
+      {threads.loading && !threads.data ? <Loading /> : null}
+      {threads.data && sorted.length === 0 ? <div className="chat-history-empty">Nenhuma conversa no histórico</div> : null}
+      <ul className="chat-history-list">
+        {sorted.map((thread) => (
+          <li key={thread.id} className={thread.id === activeChatId ? 'chat-history-item on' : 'chat-history-item'}>
+            {editingId === thread.id ? (
+              <input
+                ref={inputRef}
+                className="chat-history-input"
+                aria-label="Novo nome da conversa"
+                value={draft}
+                maxLength={200}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    void saveRename(thread);
+                  } else if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    setEditingId(null);
+                  }
+                }}
+                onBlur={() => setEditingId(null)}
+              />
+            ) : (
+              <>
+                <button type="button" className="chat-history-open" title={thread.title} onClick={() => onPick(thread)}>
+                  <span className="chat-history-name">{thread.title}</span>
+                  <span className="chat-history-time">{formatRelative(thread.updatedAt)}</span>
+                </button>
+                <button type="button" className="chat-history-action" aria-label={`Renomear ${thread.title}`} title="Renomear conversa" onClick={() => startRename(thread)}>
+                  <PencilIcon />
+                </button>
+                <button type="button" className="chat-history-action" aria-label={`Excluir ${thread.title}`} title="Excluir conversa" onClick={() => onDelete(thread)}>
+                  <TrashIcon />
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+function PanelRightIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <rect x="2.5" y="3" width="11" height="10" rx="1.8" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M9.5 3.4v9.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function DotsIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <circle cx="3.1" cy="8" r="1.15" fill="currentColor" />
+      <circle cx="8" cy="8" r="1.15" fill="currentColor" />
+      <circle cx="12.9" cy="8" r="1.15" fill="currentColor" />
     </svg>
   );
 }

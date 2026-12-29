@@ -808,6 +808,13 @@ CREATE TABLE chat_thread_messages (
 CREATE INDEX idx_chat_thread_messages_thread ON chat_thread_messages(thread_id, created_at);
 `,
   },
+  {
+    version: 42,
+    name: 'chat_threads_open',
+    sql: `
+ALTER TABLE chat_threads ADD COLUMN is_open INTEGER NOT NULL DEFAULT 1;
+`,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): number[] {

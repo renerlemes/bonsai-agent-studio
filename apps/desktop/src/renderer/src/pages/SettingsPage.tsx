@@ -5,6 +5,7 @@ import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { AgentsPage } from './AgentsPage';
 import { AssistantsPage } from './AssistantsPage';
+import { AppsPage } from './AppsPage';
 import { SkillsPage } from './SkillsPage';
 import { McpPage } from './McpPage';
 import { AppIntegrationsSection } from './IntegrationsPage';
@@ -34,9 +35,9 @@ export const applyTheme = (theme: GlobalSettings['theme'], color: GlobalSettings
   stopWatchingSystemTheme = () => media.removeEventListener('change', paint);
 };
 
-type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'integrations' | 'agents' | 'skills' | 'mcp' | 'chat' | 'usage';
+type SettingsSection = 'appearance' | 'security' | 'assistants' | 'about' | 'database' | 'integrations' | 'agents' | 'skills' | 'mcp' | 'apps' | 'chat' | 'usage';
 
-const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'integrations', 'agents', 'skills', 'mcp', 'chat', 'usage'];
+const SETTINGS_SECTIONS: readonly SettingsSection[] = ['appearance', 'security', 'assistants', 'about', 'database', 'integrations', 'agents', 'skills', 'mcp', 'apps', 'chat', 'usage'];
 
 function settingsSection(id: string | undefined): SettingsSection {
   return SETTINGS_SECTIONS.find((section) => section === id) ?? 'about';
@@ -58,6 +59,7 @@ const LIBRARY_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[
   { id: 'skills', label: 'Skills', icon: <SkillIcon /> },
   { id: 'mcp', label: 'MCP', icon: <McpIcon /> },
   { id: 'integrations', label: 'Integrações', icon: <IntegrationsIcon /> },
+  { id: 'apps', label: 'Aplicativos', icon: <AppsIcon /> },
 ];
 
 const SUBTITLE: Record<'security' | 'about' | 'database', string> = {
@@ -88,7 +90,7 @@ export function SettingsPage() {
   }, [settings.data]);
 
   const sectionLabel = [...SYSTEM_SECTIONS, ...VISION_SECTIONS, ...LIBRARY_SECTIONS].find((item) => item.id === section)?.label ?? 'Geral';
-  const embedded = section === 'agents' || section === 'skills' || section === 'mcp' || section === 'assistants' || section === 'integrations';
+  const embedded = section === 'agents' || section === 'skills' || section === 'mcp' || section === 'assistants' || section === 'integrations' || section === 'apps';
   const library = LIBRARY_SECTIONS.some((item) => item.id === section);
 
   const persistSettings = (next: GlobalSettings) => {
@@ -171,6 +173,8 @@ export function SettingsPage() {
             <SkillsPage globalOnly />
           ) : section === 'mcp' ? (
             <McpPage globalOnly />
+          ) : section === 'apps' ? (
+            <AppsPage embedded />
           ) : (
             <AssistantsPage
               embedded
@@ -855,6 +859,17 @@ function AgentIcon() {
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="5.2" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
       <path d="M3.4 12.6c.8-2.1 2.4-3.1 4.6-3.1s3.8 1 4.6 3.1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function AppsIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
     </svg>
   );
 }

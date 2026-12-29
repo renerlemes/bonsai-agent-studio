@@ -34,7 +34,7 @@ export function AssistantsPage({
   const manage = async (status: AdapterStatus, action: 'install' | 'remove') => {
     if (managingRef.current) return;
     if (action === 'remove') {
-      const accepted = await confirmAction(`Remover ${status.displayName} deste computador?`, {
+      const accepted = await confirmAction(`Remover “${status.displayName}” deste computador?`, {
         title: 'Remover assistente',
         confirmLabel: 'Remover',
       });
@@ -104,7 +104,7 @@ export function AssistantsPage({
   };
 
   const removeAccount = async (account: AssistantAccount) => {
-    const accepted = await confirmAction(`Excluir a conta ${account.name}? A pasta dela também é apagada.`, {
+    const accepted = await confirmAction(`Excluir a conta “${account.name}”? A pasta dela também é apagada.`, {
       title: 'Excluir conta',
       confirmLabel: 'Excluir',
     });
@@ -187,7 +187,7 @@ function AdapterCard({
       <div className="assistant-card-head">
         <div className="assistant-card-text">
           <h2>{a.displayName}</h2>
-          <p className="assistant-version">{a.version ?? '—'}</p>
+          {a.version ? <p className="assistant-version">{a.version}</p> : null}
         </div>
         {a.manageable ? (
           <div className="assistant-card-actions">

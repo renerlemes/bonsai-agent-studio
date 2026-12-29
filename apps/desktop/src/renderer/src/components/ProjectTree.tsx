@@ -1,13 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type DragEvent, type ReactNode, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Project, ProjectGroup } from '@agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction } from '../hooks';
 import { useTaskActivity, type TaskActivity } from '../running-tasks';
-import { FolderIcon } from '../icons';
 import { Empty, ErrorBanner, TaskActivityMark, confirmAction } from '../ui';
-import { PROJECT_MENU_ACTIONS, projectMenuHasMove, projectMoveTargets } from './ProjectMenu';
 import { filterProjectTree } from './ProjectTreeFilter';
 
 const baseName = (p: string): string =>
@@ -17,56 +15,11 @@ const baseName = (p: string): string =>
     .pop() ?? p;
 const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name, 'pt-BR');
 
-/** O quadro também arrasta com text/plain. Este tipo evita soltar uma tarefa em um grupo. */
-const PROJECT_DRAG = 'application/x-agent-studio-project';
-
-interface DraggedProject {
-  id: string;
-  groupId: string | null;
-}
-
 type MenuEntry =
   | { kind: 'action'; id: string; label: string; icon: ReactNode; danger?: boolean; onSelect(): void }
   | { kind: 'label'; id: string; label: string }
   | { kind: 'note'; id: string; label: string }
   | { kind: 'separator'; id: string };
-
-function isProjectDrag(event: DragEvent): boolean {
-  return [...event.dataTransfer.types].includes(PROJECT_DRAG);
-}
-
-function groupDropHandlers(
-  groupId: string | null,
-  dropKey: string,
-  draggingRef: { current: DraggedProject | null },
-  setDropTarget: Dispatch<SetStateAction<string | null>>,
-  onDropProject: (projectId: string, groupId: string | null) => void,
-) {
-  const accepts = (event: DragEvent) => {
-    const current = draggingRef.current;
-    return current != null && current.groupId !== groupId && isProjectDrag(event);
-  };
-  return {
-    onDragOver(event: DragEvent<HTMLElement>) {
-      if (!accepts(event)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'move';
-      setDropTarget((value) => (value === dropKey ? value : dropKey));
-    },
-    onDragLeave(event: DragEvent<HTMLElement>) {
-      const next = event.relatedTarget;
-      if (next instanceof Node && event.currentTarget.contains(next)) return;
-      setDropTarget((value) => (value === dropKey ? null : value));
-    },
-    onDrop(event: DragEvent<HTMLElement>) {
-      if (!accepts(event)) return;
-      event.preventDefault();
-      const id = event.dataTransfer.getData(PROJECT_DRAG);
-      setDropTarget(null);
-      if (id) onDropProject(id, groupId);
-    },
-  };
-}
 
 interface EditTarget {
   kind: 'group' | 'project';
@@ -84,10 +37,6 @@ export function ProjectTree() {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<EditTarget | null>(null);
-  const draggingRef = useRef<DraggedProject | null>(null);
-  const ignoreClickRef = useRef(false);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   const closeEdit = () => {
     setEditing(null);
@@ -166,54 +115,6 @@ export function ProjectTree() {
     })();
   };
 
-  const deleteProject = (project: Project) => {
-    setMenu(null);
-    void (async () => {
-      const ok = await confirmAction(`O projeto “${project.name}” será removido do Agent Studio. A pasta no disco não será apagada.`, {
-        title: 'Excluir projeto',
-      });
-      if (!ok) return;
-      await action.run(async () => {
-        await call('projects.delete', { id: project.id });
-        if (currentProject?.id === project.id) await selectProject(null);
-        await reloadProjects();
-      });
-    })();
-  };
-
-  const openFolder = (project: Project) => {
-    setMenu(null);
-    void action.run(async () => {
-      await call('projects.openFolder', { id: project.id });
-    });
-  };
-
-  const moveProject = (projectId: string, groupId: string | null) => {
-    const project = projects.find((item) => item.id === projectId);
-    if (!groupId || !project || project.groupId === groupId) return;
-    void action.run(async () => {
-      await call('projects.update', { id: project.id, groupId });
-      if (groupId) setCollapsed((current) => ({ ...current, [groupId]: false }));
-      await reloadProjects();
-    });
-  };
-
-  const beginProjectDrag = (project: Project) => {
-    draggingRef.current = { id: project.id, groupId: project.groupId };
-    setDraggingId(project.id);
-    setMenu(null);
-    ignoreClickRef.current = true;
-  };
-
-  const endProjectDrag = () => {
-    draggingRef.current = null;
-    setDraggingId(null);
-    setDropTarget(null);
-    window.setTimeout(() => {
-      ignoreClickRef.current = false;
-    }, 50);
-  };
-
   const searching = query.trim().length > 0;
   const filtered = filterProjectTree([...groups].sort(byName), [...projects].sort(byName), query);
   const naming = projects.find((p) => p.id === namingId) ?? null;
@@ -255,7 +156,6 @@ export function ProjectTree() {
           <GroupNode
             key={group.id}
             group={group}
-            groups={groups}
             projects={listed}
             pinnedId={inGroup?.id ?? null}
             collapsed={searching ? false : (collapsed[group.id] ?? false)}
@@ -265,27 +165,15 @@ export function ProjectTree() {
             menuOpen={menu?.kind === 'group' && menu.id === group.id}
             editingProjectId={editing?.kind === 'project' ? editing.id : null}
             freshProjectId={namingId}
-            menuProjectId={menu?.kind === 'project' ? menu.id : null}
-            dropActive={dropTarget === group.id}
-            draggingId={draggingId}
             projectActivity={projectActivity}
-            ignoreClickRef={ignoreClickRef}
-            dropHandlers={groupDropHandlers(group.id, group.id, draggingRef, setDropTarget, moveProject)}
             onToggle={() => setCollapsed((c) => ({ ...c, [group.id]: !c[group.id] }))}
             onOpen={(id) => void openProject(id)}
             onAdd={() => void addProject(group.id)}
             onEdit={() => beginEdit({ kind: 'group', id: group.id })}
-            onEditProject={(project) => beginEdit({ kind: 'project', id: project.id })}
             onRename={commitEdit}
             onCancelEdit={closeEdit}
             onDelete={() => deleteGroup(group)}
-            onOpenFolder={(project) => void openFolder(project)}
-            onDeleteProject={(project) => deleteProject(project)}
-            onMoveProject={(project, groupId) => moveProject(project.id, groupId)}
-            onProjectDragStart={beginProjectDrag}
-            onProjectDragEnd={endProjectDrag}
             onMenu={(open) => setMenu(open ? { kind: 'group', id: group.id } : null)}
-            onProjectMenu={(project, open) => setMenu(open ? { kind: 'project', id: project.id } : null)}
           />
         );
       })}
@@ -302,27 +190,15 @@ export function ProjectTree() {
             </div>
           </div>
           <ProjectNodes
-            groups={groups}
             projects={filtered.ungrouped}
             pinnedId={null}
             currentId={currentProject?.id ?? null}
-            busy={action.busy}
             editingProjectId={editing?.kind === 'project' ? editing.id : null}
             freshProjectId={namingId}
-            menuProjectId={menu?.kind === 'project' ? menu.id : null}
-            draggingId={draggingId}
             projectActivity={projectActivity}
-            ignoreClickRef={ignoreClickRef}
             onOpen={(id) => void openProject(id)}
-            onEditProject={(project) => beginEdit({ kind: 'project', id: project.id })}
             onRename={commitEdit}
             onCancelEdit={closeEdit}
-            onOpenFolder={(project) => void openFolder(project)}
-            onDeleteProject={(project) => deleteProject(project)}
-            onMoveProject={(project, groupId) => moveProject(project.id, groupId)}
-            onProjectDragStart={beginProjectDrag}
-            onProjectDragEnd={endProjectDrag}
-            onProjectMenu={(project, open) => setMenu(open ? { kind: 'project', id: project.id } : null)}
           />
         </section>
       ) : null}
@@ -332,7 +208,6 @@ export function ProjectTree() {
 
 function GroupNode({
   group,
-  groups,
   projects,
   pinnedId,
   collapsed,
@@ -342,30 +217,17 @@ function GroupNode({
   menuOpen,
   editingProjectId,
   freshProjectId,
-  menuProjectId,
-  dropActive,
-  draggingId,
   projectActivity,
-  ignoreClickRef,
-  dropHandlers,
   onToggle,
   onOpen,
   onAdd,
   onEdit,
-  onEditProject,
   onRename,
   onCancelEdit,
   onDelete,
-  onOpenFolder,
-  onDeleteProject,
-  onMoveProject,
-  onProjectDragStart,
-  onProjectDragEnd,
   onMenu,
-  onProjectMenu,
 }: {
   group: ProjectGroup;
-  groups: ProjectGroup[];
   projects: Project[];
   pinnedId: string | null;
   collapsed: boolean;
@@ -375,34 +237,18 @@ function GroupNode({
   menuOpen: boolean;
   editingProjectId: string | null;
   freshProjectId: string | null;
-  menuProjectId: string | null;
-  dropActive: boolean;
-  draggingId: string | null;
   projectActivity: ReadonlyMap<string, readonly TaskActivity[]>;
-  ignoreClickRef: { current: boolean };
-  dropHandlers: {
-    onDragOver(event: DragEvent<HTMLElement>): void;
-    onDragLeave(event: DragEvent<HTMLElement>): void;
-    onDrop(event: DragEvent<HTMLElement>): void;
-  };
   onToggle(): void;
   onOpen(id: string): void;
   onAdd(): void;
   onEdit(): void;
-  onEditProject(project: Project): void;
   onRename(name: string): void;
   onCancelEdit(): void;
   onDelete(): void;
-  onOpenFolder(project: Project): void;
-  onDeleteProject(project: Project): void;
-  onMoveProject(project: Project, groupId: string | null): void;
-  onProjectDragStart(project: Project): void;
-  onProjectDragEnd(): void;
   onMenu(open: boolean): void;
-  onProjectMenu(project: Project, open: boolean): void;
 }) {
   return (
-    <section className={`tree-group ${dropActive ? 'drop-target' : ''}`} {...dropHandlers}>
+    <section className="tree-group">
       <div className="tree-row">
         <div
           className={`tree-label ${editing ? 'editing' : ''}`}
@@ -451,27 +297,15 @@ function GroupNode({
       </div>
       {collapsed ? null : (
         <ProjectNodes
-          groups={groups}
           projects={projects}
           pinnedId={pinnedId}
           currentId={currentId}
-          busy={busy}
           editingProjectId={editingProjectId}
           freshProjectId={freshProjectId}
-          menuProjectId={menuProjectId}
-          draggingId={draggingId}
           projectActivity={projectActivity}
-          ignoreClickRef={ignoreClickRef}
           onOpen={onOpen}
-          onEditProject={onEditProject}
           onRename={onRename}
           onCancelEdit={onCancelEdit}
-          onOpenFolder={onOpenFolder}
-          onDeleteProject={onDeleteProject}
-          onMoveProject={onMoveProject}
-          onProjectDragStart={onProjectDragStart}
-          onProjectDragEnd={onProjectDragEnd}
-          onProjectMenu={onProjectMenu}
         />
       )}
     </section>
@@ -479,51 +313,26 @@ function GroupNode({
 }
 
 function ProjectNodes({
-  groups,
   projects,
   pinnedId,
   currentId,
-  busy,
   editingProjectId,
   freshProjectId,
-  menuProjectId,
-  draggingId,
   projectActivity,
-  ignoreClickRef,
   onOpen,
-  onEditProject,
   onRename,
   onCancelEdit,
-  onOpenFolder,
-  onDeleteProject,
-  onMoveProject,
-  onProjectDragStart,
-  onProjectDragEnd,
-  onProjectMenu,
 }: {
-  groups: ProjectGroup[];
   projects: Project[];
   pinnedId: string | null;
   currentId: string | null;
-  busy: boolean;
   editingProjectId: string | null;
   freshProjectId: string | null;
-  menuProjectId: string | null;
-  draggingId: string | null;
   projectActivity: ReadonlyMap<string, readonly TaskActivity[]>;
-  ignoreClickRef: { current: boolean };
   onOpen(id: string): void;
-  onEditProject(project: Project): void;
   onRename(name: string): void;
   onCancelEdit(): void;
-  onOpenFolder(project: Project): void;
-  onDeleteProject(project: Project): void;
-  onMoveProject(project: Project, groupId: string | null): void;
-  onProjectDragStart(project: Project): void;
-  onProjectDragEnd(): void;
-  onProjectMenu(project: Project, open: boolean): void;
 }) {
-  const { navigate, selectProject } = useApp();
   const pinned = pinnedId ? projects.find((p) => p.id === pinnedId) : undefined;
   const rows = pinned ? [...projects.filter((p) => p.id !== pinned.id), pinned] : projects;
   if (rows.length === 0) return <div className="tree-empty">Nenhum projeto neste grupo</div>;
@@ -531,66 +340,17 @@ function ProjectNodes({
     <ul className="tree-children">
       {rows.map((project) => {
         const selected = project.id === currentId;
-        const menuOpen = menuProjectId === project.id;
         const renaming = editingProjectId === project.id;
-        const dragging = draggingId === project.id;
         const activities = projectActivity.get(project.id) ?? [];
-        const destinations = projectMoveTargets(groups, project.groupId);
-        const showMove = projectMenuHasMove(project.groupId, destinations);
-        const items: MenuEntry[] = [];
-        for (const action of PROJECT_MENU_ACTIONS) {
-          if (action.id === 'delete') items.push({ kind: 'separator', id: 'delete-sep' });
-          items.push({
-            kind: 'action',
-            id: action.id,
-            label: action.label,
-            danger: action.danger,
-            icon: action.id === 'rename' ? <IconPencil /> : action.id === 'open' ? <FolderIcon /> : action.id === 'settings' ? <IconGear /> : <IconTrash />,
-            onSelect: () => {
-              if (action.id === 'rename') onEditProject(project);
-              else if (action.id === 'open') onOpenFolder(project);
-              else if (action.id === 'settings') {
-                void selectProject(project.id);
-                navigate({ page: 'projects', id: project.id });
-              } else onDeleteProject(project);
-            },
-          });
-        }
-        if (showMove) {
-          items.push({ kind: 'separator', id: 'move-sep' }, { kind: 'label', id: 'move-label', label: 'Mover para' });
-          for (const destination of destinations) {
-            items.push({
-              kind: 'action',
-              id: `move-${destination.id}`,
-              label: destination.name,
-              icon: <FolderIcon />,
-              onSelect: () => onMoveProject(project, destination.id),
-            });
-          }
-          if (destinations.length === 0) {
-            items.push({ kind: 'note', id: 'move-empty', label: 'Nenhum outro grupo disponível' });
-          }
-        }
         return (
-          <li key={project.id} className={`tree-item ${selected ? 'active' : ''} ${menuOpen ? 'menu-open' : ''} ${renaming ? 'renaming' : ''} ${dragging ? 'dragging' : ''}`}>
+          <li key={project.id} className={`tree-item ${selected ? 'active' : ''} ${renaming ? 'renaming' : ''}`}>
             <div
               className="tree-project"
               role="button"
               tabIndex={renaming ? -1 : 0}
-              draggable={!renaming}
               data-testid="tree-project"
               data-name={project.name}
               title={project.path}
-              onDragStart={(event) => {
-                if (renaming) {
-                  event.preventDefault();
-                  return;
-                }
-                event.dataTransfer.setData(PROJECT_DRAG, project.id);
-                event.dataTransfer.effectAllowed = 'move';
-                onProjectDragStart(project);
-              }}
-              onDragEnd={onProjectDragEnd}
               onMouseDown={(event) => {
                 if (!renaming) return;
                 const target = event.target;
@@ -598,7 +358,7 @@ function ProjectNodes({
                 event.preventDefault();
               }}
               onClick={() => {
-                if (renaming || ignoreClickRef.current) return;
+                if (renaming) return;
                 onOpen(project.id);
               }}
               onKeyDown={(event) => {
@@ -623,15 +383,6 @@ function ProjectNodes({
                 ))}
               </span>
             ) : null}
-            <KebabMenu
-              label={`Opções de ${project.name}`}
-              open={menuOpen}
-              busy={busy}
-              className="tree-menu-button"
-              onOpen={() => onProjectMenu(project, true)}
-              onClose={() => onProjectMenu(project, false)}
-              items={items}
-            />
           </li>
         );
       })}
@@ -892,22 +643,6 @@ function IconPencil() {
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <path d="M9.2 3.3 12.7 6.8 6.1 13.4 2.4 13.6 2.6 9.9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
       <path d="M8.2 4.3 11.7 7.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
-function IconGear() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
-      />
-      <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
     </svg>
   );
 }

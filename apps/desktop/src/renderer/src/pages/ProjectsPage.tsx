@@ -30,7 +30,7 @@ export function ProjectsPage() {
               <ProjectDetail key={selected.id} project={selected} />
             </div>
           ) : (
-            <Empty title="Nenhum projeto selecionado">Use Configurações no menu do projeto na árvore.</Empty>
+            <Empty title="Nenhum projeto selecionado">Clique em um projeto na árvore para ver as configurações dele.</Empty>
           )}
         </div>
       ) : (
@@ -43,7 +43,7 @@ export function ProjectsPage() {
 }
 
 function ProjectDetail({ project }: { project: Project }) {
-  const { reloadProjects, groups } = useApp();
+  const { reloadProjects, groups, selectProject, navigate } = useApp();
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [groupId, setGroupId] = useState(project.groupId ?? '');
@@ -68,6 +68,22 @@ function ProjectDetail({ project }: { project: Project }) {
       });
       await reloadProjects();
     });
+  };
+
+  const deleteProject = () => {
+    void (async () => {
+      const ok = await confirmAction(`O projeto “${project.name}” será removido do grupo de projetos, mas permanecerá no disco e não será apagado.`, {
+        title: 'Excluir projeto',
+        confirmLabel: 'Excluir',
+      });
+      if (!ok) return;
+      await action.run(async () => {
+        await call('projects.delete', { id: project.id });
+        await selectProject(null);
+        await reloadProjects();
+        navigate({ page: 'board' });
+      });
+    })();
   };
 
   return (
@@ -112,6 +128,15 @@ function ProjectDetail({ project }: { project: Project }) {
                 }}
               />
             </div>
+            <div className="settings-row">
+              <div>
+                <span className="settings-row-label">Excluir projeto</span>
+                <p className="about-note">Remove o projeto, as tarefas e o histórico. A pasta no disco não é apagada</p>
+              </div>
+              <button type="button" className="about-action danger" disabled={action.busy} onClick={deleteProject}>
+                Excluir
+              </button>
+            </div>
           </div>
         </section>
         <section className="about-group">
@@ -134,7 +159,7 @@ function ProjectDetail({ project }: { project: Project }) {
 function WorkspaceLockSetting({ projectId }: { projectId: string }) {
   const settings = useAsync(() => call('projects.getSettings', { id: projectId }), [projectId]);
   const action = useAction();
-  const exclusive = settings.data?.exclusiveWorkspace !== false;
+  const exclusive = settings.data?.exclusiveWorkspace === true;
 
   return (
     <>
@@ -158,8 +183,7 @@ function WorkspaceLockSetting({ projectId }: { projectId: string }) {
                 await call('projects.saveSettings', { id: projectId, settings: { ...current, exclusiveWorkspace: true } });
                 settings.reload();
               });
-            }}
-          >
+            }}>
             Aguardar
           </button>
           <button
@@ -175,8 +199,7 @@ function WorkspaceLockSetting({ projectId }: { projectId: string }) {
                 await call('projects.saveSettings', { id: projectId, settings: { ...current, exclusiveWorkspace: false } });
                 settings.reload();
               });
-            }}
-          >
+            }}>
             Não aguardar
           </button>
         </div>
@@ -199,7 +222,7 @@ function ChatColumnSetting({ projectId }: { projectId: string }) {
       <div className="settings-row">
         <div>
           <span className="settings-row-label">Coluna dos novos chats</span>
-          <p className="about-note">A tarefa criada ao enviar a primeira mensagem entra nesta coluna</p>
+          <p className="about-note">A tarefa criada a partir de um chat entra nesta coluna</p>
         </div>
         <MenuSelect
           label="Coluna"
