@@ -99,6 +99,8 @@ export const UpdateStatusSchema = z.object({
   version: z.string().nullable(),
   /** Data (ISO) da release disponível, vinda do `releaseDate` do latest.yml. */
   releaseDate: z.string().nullable(),
+  /** Verdadeiro depois que uma verificação terminou com resposta do feed (com ou sem versão nova). */
+  checked: z.boolean(),
   progress: z.number().nullable(),
   busy: z.boolean(),
   /** Falha da última verificação ou download pedidos pelo usuário. */

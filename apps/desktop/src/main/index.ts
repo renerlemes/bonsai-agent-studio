@@ -112,6 +112,7 @@ function createWindow(): BrowserWindow {
   const startMinimized = Boolean(DEV_URL) && process.env.BONSAI_AGENT_STUDIO_START_MINIMIZED === '1';
   win.once('ready-to-show', () => {
     if (!startMinimized) {
+      win.maximize();
       win.show();
       return;
     }
@@ -142,8 +143,16 @@ function showMainWindow(): void {
   applyWindowsTaskbarIcon(mainWindow);
 }
 
+/** Mesmo valor de `scripts/dev.mjs`: em dev o Electron é filho desse script, que mantém o servidor Vite. */
+const DEV_RESTART_EXIT_CODE = 75;
+
 function restartApp(): void {
   quitting = true;
+  // Em dev, app.relaunch() cria um processo fora do script de dev, que encerra o Vite ao ver o filho sair (tela preta).
+  if (DEV_URL) {
+    app.exit(DEV_RESTART_EXIT_CODE);
+    return;
+  }
   app.relaunch();
   app.exit(0);
 }
@@ -239,8 +248,7 @@ async function bootstrap(): Promise<void> {
     chat,
     platform: {
       appInfo: () => ({
-        // Fora de um build empacotado o package.json não foi reescrito pelo workflow; mostrar a versão dele enganaria.
-        version: app.isPackaged ? app.getVersion() : 'dev',
+        version: app.getVersion(),
         buildDate: app.isPackaged ? readBuildDate(path.join(app.getAppPath(), 'build-stamp.json')) : null,
         electron: process.versions.electron,
         node: process.versions.node,

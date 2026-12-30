@@ -226,8 +226,8 @@ export function App() {
         type="button"
         className="sidebar-footer-btn"
         data-testid="app-menu"
-        title={updateVersion ? `Configurações (Ctrl+,). Atualização ${updateVersion} disponível` : 'Configurações (Ctrl+,)'}
-        aria-label={updateVersion ? `Configurações. Atualização ${updateVersion} disponível` : 'Configurações'}
+        title={updateVersion ? `Configurações (Ctrl+,) · Atualização v${updateVersion} disponível` : 'Configurações (Ctrl+,)'}
+        aria-label={updateVersion ? `Configurações. Atualização v${updateVersion} disponível` : 'Configurações'}
         aria-keyshortcuts="Control+,"
         onClick={openSettings}
       >

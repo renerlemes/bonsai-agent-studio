@@ -15,6 +15,9 @@ const url = server.resolvedUrls?.local[0];
 if (!url) throw new Error('Servidor Vite sem URL local');
 console.log(`[dev] renderer em ${url}`);
 
+// Mesmo valor de DEV_RESTART_EXIT_CODE em src/main/index.ts (botão Reiniciar do app).
+const RESTART_EXIT_CODE = 75;
+
 let child = null;
 let restarting = false;
 let reload = false;
@@ -24,6 +27,12 @@ function startElectron() {
   child = spawn(electronPath, [root], { stdio: 'inherit', env });
   child.on('exit', (code) => {
     if (restarting) return;
+    if (code === RESTART_EXIT_CODE) {
+      console.log('[dev] Reiniciando o Electron a pedido do app.');
+      reload = false;
+      startElectron();
+      return;
+    }
     console.log(`[dev] Electron encerrado (código ${code}).`);
     void server.close().then(() => process.exit(code ?? 0));
   });

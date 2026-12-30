@@ -1,3 +1,5 @@
+import { writeFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { app } from 'electron';
 import { autoUpdater, type UpdateInfo } from 'electron-updater';
 import type { UpdateStatus } from '@bonsai-agent-studio/contracts';
@@ -10,6 +12,19 @@ import type { UpdateStatus } from '@bonsai-agent-studio/contracts';
  */
 const GITHUB_FEED = { provider: 'github' as const, owner: 'renerlemes', repo: 'bonsai-agent-studio' };
 
+/**
+ * Em dev o electron-updater lê `dev-app-update.yml` para baixar (a checagem usa só o feed acima).
+ * Gera esse arquivo a partir do mesmo feed, na pasta de dados do app, para não manter cópia no repositório.
+ */
+function useGithubFeedInDev(): void {
+  if (app.isPackaged) return;
+  const dir = path.join(app.getPath('userData'), 'updater');
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'dev-app-update.yml');
+  writeFileSync(file, `provider: ${GITHUB_FEED.provider}\nowner: ${GITHUB_FEED.owner}\nrepo: ${GITHUB_FEED.repo}\nupdaterCacheDirName: bonsai-agent-studio-updater\n`, 'utf8');
+  autoUpdater.updateConfigPath = file;
+}
+
 type Phase = 'idle' | 'checking' | 'downloading';
 
 export function createUpdater(
@@ -21,7 +36,7 @@ export function createUpdater(
   check: (options?: { silent?: boolean }) => Promise<UpdateStatus>;
   download: () => Promise<UpdateStatus>;
 } {
-  const state: UpdateStatus = { version: null, releaseDate: null, progress: null, busy: false, error: null };
+  const state: UpdateStatus = { version: null, releaseDate: null, checked: false, progress: null, busy: false, error: null };
   const publish = (): void => onChange({ ...state });
   let phase: Phase = 'idle';
   /** Verificação automática: uma falha de rede não deve aparecer como erro para quem não pediu. */
@@ -31,6 +46,7 @@ export function createUpdater(
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.forceDevUpdateConfig = !app.isPackaged;
+  useGithubFeedInDev();
   autoUpdater.setFeedURL(GITHUB_FEED);
 
   const settle = (): void => {
@@ -43,8 +59,10 @@ export function createUpdater(
   };
 
   // O electron-updater avisa por evento e também rejeita a promise. Só a primeira falha conta.
-  const fail = (): void => {
+  const fail = (cause?: unknown): void => {
     if (phase === 'idle') return;
+    // A mensagem da tela é genérica; o motivo real fica no log do processo principal.
+    console.error('[updater]', phase, cause instanceof Error ? cause.message : cause);
     const checking = phase === 'checking';
     settle();
     state.progress = null;
@@ -55,6 +73,7 @@ export function createUpdater(
 
   autoUpdater.on('update-available', (info: UpdateInfo) => {
     settle();
+    state.checked = true;
     state.progress = null;
     if (!isNewer(info.version, app.getVersion())) {
       clearVersion();
@@ -71,6 +90,7 @@ export function createUpdater(
   });
   autoUpdater.on('update-not-available', () => {
     settle();
+    state.checked = true;
     clearVersion();
     state.progress = null;
     publish();
@@ -101,11 +121,12 @@ export function createUpdater(
         const result = await autoUpdater.checkForUpdates();
         if (!result && phase === 'checking') {
           settle();
+          state.checked = true;
           clearVersion();
           publish();
         }
-      } catch {
-        fail();
+      } catch (error) {
+        fail(error);
       }
       return { ...state };
     },
@@ -119,8 +140,8 @@ export function createUpdater(
       publish();
       try {
         await autoUpdater.downloadUpdate();
-      } catch {
-        fail();
+      } catch (error) {
+        fail(error);
       }
       return { ...state };
     },

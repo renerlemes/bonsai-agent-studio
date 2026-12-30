@@ -619,19 +619,27 @@ function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings
   );
 }
 
+const RELEASES_URL = 'https://github.com/renerlemes/bonsai-agent-studio/releases';
+
+function formatVersion(version: string | undefined): string {
+  return version ? `v${version}` : '—';
+}
+
 function formatReleaseDate(iso: string): string {
-  return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  const date = new Date(iso);
+  return `${date.toLocaleDateString('pt-BR')} ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loading: boolean; error: string | null }) {
   const restart = useAction();
   const { openIntro } = useApp();
   const relaunch = () => restart.run(() => call('app.relaunch', {}));
-  const [update, setUpdate] = useState<UpdateStatus>({ version: null, releaseDate: null, progress: null, busy: false, error: null });
+  const [update, setUpdate] = useState<UpdateStatus>({ version: null, releaseDate: null, checked: false, progress: null, busy: false, error: null });
   useEffect(() => subscribe('update.status', setUpdate), []);
   useEffect(() => {
+    // Ao entrar na tela o botão volta a ser "Verificar"; só uma operação em andamento é mantida.
     void call('update.status', {})
-      .then(setUpdate)
+      .then((status) => setUpdate(status.busy ? status : { ...status, version: null, releaseDate: null, checked: false, error: null }))
       .catch(() => undefined);
   }, []);
   const checkOrDownload = () => {
@@ -645,8 +653,10 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
     : update.busy && update.progress === null
       ? 'Verificando…'
       : update.version
-        ? `Disponível: ${update.version}${update.releaseDate ? ` (lançada em ${formatReleaseDate(update.releaseDate)})` : ''}`
-        : 'Nenhuma atualização encontrada';
+        ? `Disponível: v${update.version}${update.releaseDate ? ` (lançada em ${formatReleaseDate(update.releaseDate)})` : ''}`
+        : update.checked
+          ? 'Nenhuma atualização encontrada'
+          : '';
   return (
     <div className="about-groups">
       <ErrorBanner message={error ?? restart.error} />
@@ -656,8 +666,8 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
           <div className="settings-row">
             <span className="settings-row-label">Versão</span>
             <span className="about-value">
-              {loading ? '…' : (info?.version ?? '—')}
-              {info?.buildDate ? ` · gerada em ${formatReleaseDate(info.buildDate)}` : ''}
+              {loading ? '…' : formatVersion(info?.version)}
+              {info?.buildDate ? ` (${formatReleaseDate(info.buildDate)})` : ''}
             </span>
           </div>
           <div className="settings-row">
@@ -686,10 +696,11 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
           </div>
           <div className="settings-row">
             <span className="settings-row-label">Novidades</span>
-            <span className="about-link is-disabled">
+            {/* O processo principal abre links https de target="_blank" no navegador do sistema. */}
+            <a className="about-link" href={RELEASES_URL} target="_blank" rel="noreferrer">
               Ver todas as novidades
               <ExternalIcon />
-            </span>
+            </a>
           </div>
         </div>
       </section>
