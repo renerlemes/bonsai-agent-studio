@@ -56,10 +56,10 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Pnpm - Setup
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Node - Setup
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -134,18 +134,17 @@ jobs:
           VERSION_APP: ${{ needs.version.outputs.version }}
         shell: pwsh
         run: |
-          $required = @(
-            'artifacts/build-Windows/latest.yml'
-            # 'artifacts/build-Linux/latest-linux.yml',
-            # 'artifacts/build-macOS/latest-mac.yml'
-          )
-          foreach ($file in $required) {
-            if (-not (Test-Path $file)) { throw "Arquivo de publicação ausente: $file" }
-          }
-          $setup = @(Get-ChildItem 'artifacts/build-Windows' -Filter '*.exe' -File)
-          $blockmap = @(Get-ChildItem 'artifacts/build-Windows' -Filter '*.blockmap' -File)
+          # A estrutura de pastas dentro do artefato varia conforme o ancestral comum calculado no upload;
+          # por isso a busca é recursiva em vez de assumir artifacts/build-Windows/<arquivo>.
+          Write-Host 'Conteúdo baixado:'
+          Get-ChildItem 'artifacts' -Recurse -File | ForEach-Object { Write-Host $_.FullName }
+          $all = @(Get-ChildItem 'artifacts' -Recurse -File)
+          $latest = @($all | Where-Object { $_.Name -eq 'latest.yml' })
+          $setup = @($all | Where-Object { $_.Extension -eq '.exe' })
+          $blockmap = @($all | Where-Object { $_.Extension -eq '.blockmap' })
+          if ($latest.Count -eq 0) { throw 'Arquivo de publicação ausente: latest.yml' }
           if ($setup.Count -eq 0 -or $blockmap.Count -eq 0) { throw 'Arquivo de publicação ausente: instalador Windows ou .blockmap' }
-          $assets = @(Get-ChildItem 'artifacts' -Recurse -File | ForEach-Object { $_.FullName })
+          $assets = @($all | ForEach-Object { $_.FullName })
           gh release create "v$env:VERSION_APP" @assets `
             --repo '${{ github.repository }}' `
             --title "Bonsai Agent Studio $env:VERSION_APP" `
