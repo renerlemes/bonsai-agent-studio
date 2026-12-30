@@ -1,8 +1,8 @@
-import type { AgentStudioBridge } from '@agent-studio/contracts';
+import type { BonsaiAgentStudioBridge } from '@bonsai-agent-studio/contracts';
 
 declare global {
   interface Window {
-    agentStudio: AgentStudioBridge;
+    bonsaiAgentStudio: BonsaiAgentStudioBridge;
   }
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { TERMINAL_RUN_STATUSES, RunStatusSchema, type Approval, type RunEvent, type RunStatus, type Task, type WorkflowRun } from '@agent-studio/contracts';
+import { TERMINAL_RUN_STATUSES, RunStatusSchema, type Approval, type RunEvent, type RunStatus, type Task, type WorkflowRun } from '@bonsai-agent-studio/contracts';
 import { call, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';

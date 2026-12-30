@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
-import type { AppInfo, IpcChannel, IpcOutputs, IpcParsedInput, UpdateStatus } from '@agent-studio/contracts';
-import { TASK_PROVIDERS } from '@agent-studio/integrations';
+import type { AppInfo, IpcChannel, IpcOutputs, IpcParsedInput, UpdateStatus } from '@bonsai-agent-studio/contracts';
+import { TASK_PROVIDERS } from '@bonsai-agent-studio/integrations';
 import {
   RuntimeError,
   acceptFile,
@@ -23,10 +23,10 @@ import {
   type ChatService,
   type RuntimeService,
   type TaskSyncService,
-} from '@agent-studio/orchestrator';
-import type { AgentStudioDatabase } from '@agent-studio/persistence';
-import { authorizeMcp, oauthAccessExpired, probeMcp, refreshMcpGrant, McpOAuthGrants, type McpOAuthGrant } from '@agent-studio/agent-runtime';
-import { validateWorkflow } from '@agent-studio/workflow-engine';
+} from '@bonsai-agent-studio/orchestrator';
+import type { BonsaiAgentStudioDatabase } from '@bonsai-agent-studio/persistence';
+import { authorizeMcp, oauthAccessExpired, probeMcp, refreshMcpGrant, McpOAuthGrants, type McpOAuthGrant } from '@bonsai-agent-studio/agent-runtime';
+import { validateWorkflow } from '@bonsai-agent-studio/workflow-engine';
 
 export interface FileDialogFilter {
   name: string;
@@ -65,7 +65,7 @@ export interface HostPlatform {
 }
 
 export interface HandlerDeps {
-  db: AgentStudioDatabase;
+  db: BonsaiAgentStudioDatabase;
   runtime: RuntimeService;
   sync: TaskSyncService;
   chat: ChatService;
@@ -194,7 +194,7 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
       const day = `${stamp.getFullYear()}-${String(stamp.getMonth() + 1).padStart(2, '0')}-${String(stamp.getDate()).padStart(2, '0')}`;
       const picked = await platform.pickSaveFile({
         title: 'Exportar banco de dados',
-        defaultPath: `agent-studio-${day}.db`,
+        defaultPath: `bonsai-agent-studio-${day}.db`,
         filters: [{ name: 'Banco SQLite', extensions: ['db'] }],
       });
       if (!picked) return { path: null };
@@ -355,7 +355,7 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     },
     'workflows.export': ({ id }) => {
       const wf = db.workflows.get(id);
-      return { kind: 'agent-studio/workflow', schemaVersion: 1, name: wf.name, description: wf.description, graph: wf.graph };
+      return { kind: 'bonsai-agent-studio/workflow', schemaVersion: 1, name: wf.name, description: wf.description, graph: wf.graph };
     },
     'workflows.import': ({ data, projectId }) =>
       db.workflows.save({ name: data.name, description: data.description, projectId, graph: data.graph }),
@@ -394,6 +394,8 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     'adapters.install': ({ adapterId }) => runtime.manageAdapter(adapterId, 'install'),
     'adapters.remove': ({ adapterId }) => runtime.manageAdapter(adapterId, 'remove'),
     'adapters.login': ({ adapterId }) => runtime.loginAdapter(adapterId),
+    'adapters.latestVersions': ({ refresh }) => runtime.latestAdapterVersions(refresh),
+    'adapters.setEnabled': ({ adapterId, enabled }) => runtime.setAdapterEnabled(adapterId, enabled),
     'apps.status': ({ refresh }) => runtime.appToolStatuses(refresh),
     'apps.install': ({ appId }) => runtime.installAppTool(appId),
     'accounts.list': ({ adapterId }) => runtime.listAccounts(adapterId),

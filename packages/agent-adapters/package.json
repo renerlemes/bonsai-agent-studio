@@ -1,5 +1,5 @@
 {
-  "name": "@agent-studio/agent-adapters",
+  "name": "@bonsai-agent-studio/agent-adapters",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,10 +10,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@agent-studio/agent-runtime": "workspace:*",
-    "@agent-studio/contracts": "workspace:*"
+    "@bonsai-agent-studio/agent-runtime": "workspace:*",
+    "@bonsai-agent-studio/contracts": "workspace:*"
   },
   "devDependencies": {
-    "@agent-studio/testing": "workspace:*"
+    "@bonsai-agent-studio/testing": "workspace:*"
   }
 }

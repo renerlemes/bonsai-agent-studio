@@ -1,5 +1,5 @@
 {
-  "name": "@agent-studio/contracts",
+  "name": "@bonsai-agent-studio/contracts",
   "version": "0.1.0",
   "private": true,
   "type": "module",

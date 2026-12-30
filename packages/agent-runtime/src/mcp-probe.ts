@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
-import type { McpTestInput, McpTestResult, McpToolInfo } from '@agent-studio/contracts';
+import type { McpTestInput, McpTestResult, McpToolInfo } from '@bonsai-agent-studio/contracts';
 import { toSpawnTarget } from './executables';
 import { killProcessTree } from './process-supervisor';
 import { buildChildEnv, SecretRedactor } from './redact';
@@ -314,7 +314,7 @@ class RpcSession {
 }
 
 function initParams() {
-  return { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'Agent Studio', version: '0.1.0' } };
+  return { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'Bonsai Agent Studio', version: '0.1.0' } };
 }
 
 function serverNameFrom(message: RpcMessage): string {

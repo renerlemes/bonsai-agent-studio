@@ -8,7 +8,7 @@ export interface PromptParts {
 
 /**
  * Monta o prompt enviado à CLI. As instruções do agente NÃO concedem permissões:
- * permissões efetivas são aplicadas pelas flags da CLI e pela política do Agent Studio.
+ * permissões efetivas são aplicadas pelas flags da CLI e pela política do Bonsai Agent Studio.
  */
 export function composePrompt(p: PromptParts): string {
   const sections: string[] = [];

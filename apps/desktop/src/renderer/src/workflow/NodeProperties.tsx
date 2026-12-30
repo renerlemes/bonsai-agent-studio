@@ -1,4 +1,4 @@
-import type { AgentDefinition, ConditionOperator } from '@agent-studio/contracts';
+import type { AgentDefinition, ConditionOperator } from '@bonsai-agent-studio/contracts';
 import { Field, InfoBanner, MenuSelect } from '../ui';
 import { NODE_META, type StudioNode } from './Graph';
 

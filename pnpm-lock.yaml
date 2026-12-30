@@ -178,31 +178,31 @@ importers:
 
   apps/desktop:
     devDependencies:
-      '@agent-studio/agent-adapters':
+      '@bonsai-agent-studio/agent-adapters':
         specifier: workspace:*
         version: link:../../packages/agent-adapters
-      '@agent-studio/agent-runtime':
+      '@bonsai-agent-studio/agent-runtime':
         specifier: workspace:*
         version: link:../../packages/agent-runtime
-      '@agent-studio/config':
+      '@bonsai-agent-studio/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@agent-studio/integrations':
+      '@bonsai-agent-studio/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations
-      '@agent-studio/orchestrator':
+      '@bonsai-agent-studio/orchestrator':
         specifier: workspace:*
         version: link:../../packages/orchestrator
-      '@agent-studio/persistence':
+      '@bonsai-agent-studio/persistence':
         specifier: workspace:*
         version: link:../../packages/persistence
-      '@agent-studio/tool-registry':
+      '@bonsai-agent-studio/tool-registry':
         specifier: workspace:*
         version: link:../../packages/tool-registry
-      '@agent-studio/workflow-engine':
+      '@bonsai-agent-studio/workflow-engine':
         specifier: workspace:*
         version: link:../../packages/workflow-engine
       '@types/react':
@@ -244,19 +244,19 @@ importers:
 
   apps/runtime:
     devDependencies:
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@agent-studio/orchestrator':
+      '@bonsai-agent-studio/orchestrator':
         specifier: workspace:*
         version: link:../../packages/orchestrator
-      '@agent-studio/persistence':
+      '@bonsai-agent-studio/persistence':
         specifier: workspace:*
         version: link:../../packages/persistence
-      '@agent-studio/testing':
+      '@bonsai-agent-studio/testing':
         specifier: workspace:*
         version: link:../../packages/testing
-      '@agent-studio/workflow-engine':
+      '@bonsai-agent-studio/workflow-engine':
         specifier: workspace:*
         version: link:../../packages/workflow-engine
       esbuild:
@@ -265,26 +265,26 @@ importers:
 
   packages/agent-adapters:
     dependencies:
-      '@agent-studio/agent-runtime':
+      '@bonsai-agent-studio/agent-runtime':
         specifier: workspace:*
         version: link:../agent-runtime
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../contracts
     devDependencies:
-      '@agent-studio/testing':
+      '@bonsai-agent-studio/testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/agent-runtime:
     dependencies:
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../contracts
 
   packages/config:
     dependencies:
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../contracts
       zod:
@@ -299,44 +299,44 @@ importers:
 
   packages/integrations:
     dependencies:
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../contracts
 
   packages/orchestrator:
     dependencies:
-      '@agent-studio/agent-adapters':
+      '@bonsai-agent-studio/agent-adapters':
         specifier: workspace:*
         version: link:../agent-adapters
-      '@agent-studio/agent-runtime':
+      '@bonsai-agent-studio/agent-runtime':
         specifier: workspace:*
         version: link:../agent-runtime
-      '@agent-studio/config':
+      '@bonsai-agent-studio/config':
         specifier: workspace:*
         version: link:../config
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@agent-studio/integrations':
+      '@bonsai-agent-studio/integrations':
         specifier: workspace:*
         version: link:../integrations
-      '@agent-studio/persistence':
+      '@bonsai-agent-studio/persistence':
         specifier: workspace:*
         version: link:../persistence
-      '@agent-studio/tool-registry':
+      '@bonsai-agent-studio/tool-registry':
         specifier: workspace:*
         version: link:../tool-registry
-      '@agent-studio/workflow-engine':
+      '@bonsai-agent-studio/workflow-engine':
         specifier: workspace:*
         version: link:../workflow-engine
     devDependencies:
-      '@agent-studio/testing':
+      '@bonsai-agent-studio/testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/persistence:
     dependencies:
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../contracts
       zod:
@@ -347,7 +347,7 @@ importers:
 
   packages/tool-registry:
     dependencies:
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../contracts
       zod:
@@ -356,7 +356,7 @@ importers:
 
   packages/workflow-engine:
     dependencies:
-      '@agent-studio/contracts':
+      '@bonsai-agent-studio/contracts':
         specifier: workspace:*
         version: link:../contracts
       zod:

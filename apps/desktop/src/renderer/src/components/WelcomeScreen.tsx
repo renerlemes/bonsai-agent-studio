@@ -6,11 +6,9 @@ const STEPS = 5;
 export function WelcomeScreen({
   onClose,
   onSkip,
-  onLicense,
 }: {
   onClose(): void;
   onSkip(): void;
-  onLicense(): void;
 }) {
   const [step, setStep] = useState(0);
   const next = () => setStep((current) => Math.min(current + 1, STEPS - 1));
@@ -38,14 +36,9 @@ export function WelcomeScreen({
             Continuar
           </button>
         ) : (
-          <div className="welcome-actions">
-            <button type="button" className="welcome-next" onClick={onLicense}>
-              Vincular licença
-            </button>
-            <button type="button" className="welcome-next ghost" onClick={onClose}>
-              Começar
-            </button>
-          </div>
+          <button type="button" className="welcome-next" onClick={onClose}>
+            Começar
+          </button>
         )}
       </div>
       <div className="welcome-dots" aria-hidden="true">
@@ -61,7 +54,7 @@ function WelcomeHome() {
   return (
     <>
       <img className="welcome-mark" src={logoUrl} alt="" />
-      <h1>Boas-vindas ao Agent Studio</h1>
+      <h1>Boas-vindas ao Bonsai Agent Studio</h1>
       <p className="welcome-lead">Agentes, skills e workflows no mesmo lugar.</p>
       <p className="welcome-text">
         Crie os agentes, acompanhe cada execução
@@ -187,7 +180,7 @@ function ReadyStep() {
         <li>
           <span className="ok">✓</span>
           <span>
-            <strong>Agent Studio</strong>
+            <strong>Bonsai Agent Studio</strong>
             <small>Neste computador</small>
           </span>
           <em>Pronto</em>
@@ -200,18 +193,10 @@ function ReadyStep() {
           </span>
           <em>Pendente</em>
         </li>
-        <li>
-          <span className="wait">○</span>
-          <span>
-            <strong>Licença</strong>
-            <small>Sem licença neste computador</small>
-          </span>
-          <em>Pendente</em>
-        </li>
       </ul>
       <h1>Tudo pronto para começar?</h1>
       <p className="welcome-text">
-        O Agent Studio organiza projetos, agentes e workflows neste computador.
+        O Bonsai Agent Studio organiza projetos, agentes e workflows neste computador.
         <br />
         Os assistentes são instalados e autenticados por você.
       </p>

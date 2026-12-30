@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { TERMINAL_RUN_STATUSES, type RunStatus, type Task } from '@agent-studio/contracts';
+import { TERMINAL_RUN_STATUSES, type RunStatus, type Task } from '@bonsai-agent-studio/contracts';
 import { call, subscribe } from './api';
 import { useAsync } from './hooks';
 

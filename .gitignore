@@ -8,5 +8,5 @@ out/
 *.tsbuildinfo
 .DS_Store
 coverage/
-.agent-studio-data/
+.bonsai-agent-studio-data/
 .tmp/

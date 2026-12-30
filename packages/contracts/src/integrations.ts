@@ -44,11 +44,13 @@ export const AdapterStatusSchema = z.object({
     description: z.string().max(300).optional(),
   })).default([]),
   checkedAt: IsoDateSchema,
+  /** Ligado em Configurações > Assistentes. Desligado, o assistente some das escolhas e não executa. */
+  enabled: z.boolean().default(true),
 });
 export type AdapterStatus = z.infer<typeof AdapterStatusSchema>;
 
 // ---------------------------------------------------------------------------
-// Aplicativos de apoio (programas do computador que o Agent Studio usa, como o Git)
+// Aplicativos de apoio (programas do computador que o Bonsai Agent Studio usa, como o Git)
 // ---------------------------------------------------------------------------
 
 export const AppToolIdSchema = z.enum(['git']);

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { UsageProjectPoint, UsageSourcePoint, UsageSummary } from '@agent-studio/contracts';
+import type { UsageProjectPoint, UsageSourcePoint, UsageSummary } from '@bonsai-agent-studio/contracts';
 import type { Sql } from '../sql';
 
 export type UsageSource = 'chat' | 'workflow' | 'agent';

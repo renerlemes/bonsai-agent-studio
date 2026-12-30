@@ -1,5 +1,5 @@
 {
-  "name": "@agent-studio/integrations",
+  "name": "@bonsai-agent-studio/integrations",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,6 +10,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@agent-studio/contracts": "workspace:*"
+    "@bonsai-agent-studio/contracts": "workspace:*"
   }
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { SaveProjectGroupInputSchema, type ProjectGroup, type SaveProjectGroupInput } from '@agent-studio/contracts';
+import { SaveProjectGroupInputSchema, type ProjectGroup, type SaveProjectGroupInput } from '@bonsai-agent-studio/contracts';
 import { NotFoundError, nowIso, type Sql } from '../sql';
 
 function toGroup(r: Record<string, unknown>): ProjectGroup {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { Project, ProjectGroup } from '@agent-studio/contracts';
+import type { Project, ProjectGroup } from '@bonsai-agent-studio/contracts';
 import { call, errorMessage, subscribe } from './api';
 import { AppContext, type AppContextValue, type BoardView, type NavTarget, type PageId } from './app-context';
 import { ProjectTree } from './components/ProjectTree';
@@ -59,6 +59,12 @@ export function App() {
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [boardView, setBoardView] = useState<BoardView>('board');
   const [introOpen, setIntroOpen] = useState(false);
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    void call('update.status', {}).then((status) => setUpdateVersion(status.version), () => undefined);
+    return subscribe('update.status', (status) => setUpdateVersion(status.version));
+  }, []);
 
   const reloadProjects = useCallback(async () => {
     try {
@@ -108,8 +114,8 @@ export function App() {
     const reload = () => {
       void reloadProjects();
     };
-    window.addEventListener('agent-studio:reload-projects', reload);
-    return () => window.removeEventListener('agent-studio:reload-projects', reload);
+    window.addEventListener('bonsai-agent-studio:reload-projects', reload);
+    return () => window.removeEventListener('bonsai-agent-studio:reload-projects', reload);
   }, [reloadProjects]);
 
   const finishIntro = useCallback(() => {
@@ -220,12 +226,13 @@ export function App() {
         type="button"
         className="sidebar-footer-btn"
         data-testid="app-menu"
-        title="Configurações (Ctrl+,)"
-        aria-label="Configurações"
+        title={updateVersion ? `Configurações (Ctrl+,). Atualização ${updateVersion} disponível` : 'Configurações (Ctrl+,)'}
+        aria-label={updateVersion ? `Configurações. Atualização ${updateVersion} disponível` : 'Configurações'}
         aria-keyshortcuts="Control+,"
         onClick={openSettings}
       >
         <SettingsIcon />
+        {updateVersion ? <span className="sidebar-footer-dot" aria-hidden="true" /> : null}
       </button>
     </nav>
   );
@@ -243,10 +250,6 @@ export function App() {
             finishIntro();
             setCurrentId(null);
             setTarget({ page: 'dashboard' });
-          }}
-          onLicense={() => {
-            finishIntro();
-            navigate({ page: 'settings', id: 'about' });
           }}
         />
       ) : null}

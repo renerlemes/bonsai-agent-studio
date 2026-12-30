@@ -1531,6 +1531,18 @@ nav.sidebar-footer {
   justify-content: center;
   width: 28px;
 }
+.sidebar-footer-btn {
+  position: relative;
+}
+.sidebar-footer-dot {
+  background: var(--warn);
+  border-radius: 50%;
+  height: 7px;
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 7px;
+}
 .sidebar-footer-btn:hover {
   color: var(--text);
 }
@@ -4158,7 +4170,6 @@ button.board-card-key:hover {
   border-radius: 10px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
   padding: 14px 18px;
 }
 .assistant-card-head {
@@ -4168,7 +4179,69 @@ button.board-card-key:hover {
   justify-content: space-between;
 }
 .assistant-card-text {
+  flex: 1;
   min-width: 0;
+}
+.assistant-icon {
+  color: var(--text);
+  flex: none;
+  height: 28px;
+  width: 28px;
+}
+.assistant-card.is-disabled .assistant-icon,
+.assistant-card.is-disabled .assistant-card-head h2 {
+  opacity: 0.55;
+}
+.assistant-version-inline {
+  color: #8d949e;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: 6px;
+}
+[data-theme='dark'] .assistant-version-inline {
+  color: #9aa3ad;
+}
+.assistant-update {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  color: #8d949e;
+  cursor: pointer;
+  display: inline-flex;
+  margin-left: 6px;
+  padding: 0;
+  vertical-align: middle;
+}
+.assistant-update:hover:not(:disabled) {
+  color: var(--text);
+}
+.assistant-update:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.assistant-status {
+  align-items: center;
+  color: #8d949e;
+  display: flex;
+  font-size: 13px;
+  gap: 6px;
+  line-height: 1.3;
+  margin: 2px 0 0;
+}
+[data-theme='dark'] .assistant-status {
+  color: #9aa3ad;
+}
+.assistant-status-dot {
+  background: var(--danger);
+  border-radius: 50%;
+  flex: none;
+  height: 7px;
+  width: 7px;
+}
+.assistant-card-actions {
+  align-items: center;
 }
 .assistant-card h2 {
   color: var(--text);
@@ -4190,16 +4263,93 @@ button.board-card-key:hover {
   flex: none;
   gap: 8px;
 }
-.assistant-accounts {
-  border-top: 1px solid var(--border);
+.assistant-card-head.is-expandable {
+  cursor: pointer;
+}
+.assistant-chevron {
+  color: var(--muted);
+  display: inline-flex;
+  flex: none;
+  transition: transform 140ms ease;
+}
+.assistant-chevron.is-open {
+  transform: rotate(180deg);
+}
+.assistant-card-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  gap: 14px;
+  margin-top: 14px;
+  padding-top: 14px;
 }
-.assistant-accounts-bar {
+.assistant-card-body > .about-group + .about-group {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.assistant-card .assistant-card-body h2 {
+  margin: 0 0 8px;
+}
+/* Dentro do cartão as seções ficam sem moldura própria; só as divisões entre linhas continuam. */
+.assistant-card .settings-sheet {
+  background: transparent;
+  border: 0;
+}
+.assistant-card .settings-row {
+  padding: 12px 0;
+}
+.assistant-card .settings-sheet .settings-row + .settings-row::before {
+  left: 0;
+  right: 0;
+}
+.assistant-section-head {
+  align-items: center;
   display: flex;
-  justify-content: flex-end;
+  gap: 16px;
+  justify-content: space-between;
+}
+.assistant-count {
+  color: var(--muted);
+  font-size: 13px;
+}
+.assistant-add {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 13px;
+  gap: 6px;
+  padding: 0;
+}
+.assistant-add svg {
+  height: 12px;
+  width: 12px;
+}
+.assistant-add:hover:not(:disabled) {
+  color: var(--text);
+}
+.assistant-add:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.assistant-section-head + .settings-sheet {
+  margin-top: 2px;
+}
+.assistant-card .assistant-models .settings-row + .settings-row::before {
+  display: none;
+}
+.assistant-models-note {
+  margin: -4px 0 4px;
+}
+.assistant-model-id {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: 8px;
 }
 .task-table.assistant-account-table .task-table-head,
 .task-table.assistant-account-table .task-row {
@@ -4254,6 +4404,18 @@ button.board-card-key:hover {
 .card.inset {
   background: var(--bg-elev-2);
   box-shadow: none;
+}
+.loading-card {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: center;
+  padding: 40px 14px;
+}
+.loading-card-spinner {
+  animation: running-spin 0.8s linear infinite;
 }
 
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent } from 'react';
-import type { GitFileChange } from '@agent-studio/contracts';
+import type { GitFileChange } from '@bonsai-agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
@@ -18,7 +18,7 @@ interface Selection {
 
 const single = (side: Side, path: string): Selection => ({ side, paths: [path], active: path });
 
-const LIST_WIDTH_KEY = 'agent-studio.files.listWidth';
+const LIST_WIDTH_KEY = 'bonsai-agent-studio.files.listWidth';
 const LIST_WIDTH_DEFAULT = 300;
 
 function clampListWidth(width: number): number {

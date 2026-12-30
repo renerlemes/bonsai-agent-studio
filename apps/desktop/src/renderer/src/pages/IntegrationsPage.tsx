@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { SaveConnectionInputSchema, type BoardColumn, type IntegrationConnection, type ProjectIntegrationBinding, type TaskProviderInfo } from '@agent-studio/contracts';
+import { SaveConnectionInputSchema, type BoardColumn, type IntegrationConnection, type ProjectIntegrationBinding, type TaskProviderInfo } from '@bonsai-agent-studio/contracts';
 import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
@@ -133,7 +133,7 @@ const INVALID_INTEGRATION_JSON = 'O JSON não é válido.';
 function parseIntegrationFile(text: string) {
   try {
     const parsed: unknown = JSON.parse(text);
-    const data = parsed && typeof parsed === 'object' && 'kind' in parsed && parsed.kind === 'agent-studio/integration' && 'connection' in parsed ? parsed.connection : parsed;
+    const data = parsed && typeof parsed === 'object' && 'kind' in parsed && parsed.kind === 'bonsai-agent-studio/integration' && 'connection' in parsed ? parsed.connection : parsed;
     if (!data || typeof data !== 'object') throw new Error(INVALID_INTEGRATION_JSON);
     const record = data as Record<string, unknown>;
     return SaveConnectionInputSchema.parse({

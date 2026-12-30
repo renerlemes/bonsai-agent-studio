@@ -7,7 +7,7 @@ import {
   type ValidationResult,
   type WorkflowGraph,
   type WorkflowNode,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 
 export interface ValidationContext {
   /** IDs de agentes existentes; se informado, nós `agent` precisam referenciar um deles. */

@@ -10,14 +10,13 @@ export interface UsageSlice {
 }
 
 /**
- * Lê o objeto final do turno. Não soma eventos intermediários: Codex, Claude e Gemini
+ * Lê o objeto final do turno. Não soma eventos intermediários: Codex e Claude
  * mandam o total acumulado nesse objeto.
  * Cache do Codex já vem dentro de `input_tokens`. No Claude, cache de leitura e de criação é à parte.
  */
 export function usageSlices(raw: Record<string, unknown> | null | undefined): UsageSlice[] {
   if (!raw) return [];
-  const nested = geminiSlices(raw);
-  const slices = nested.length > 0 ? nested : modelSlices(raw);
+  const slices = modelSlices(raw);
   if (slices.length === 0) {
     const flat = flatSlice(raw, null);
     return flat.tokens > 0 || flat.costUsd != null ? [flat] : [];
@@ -38,34 +37,6 @@ function modelSlices(raw: Record<string, unknown>): UsageSlice[] {
     if (!row) continue;
     const slice = flatSlice(row, model.trim() || null);
     if (slice.tokens > 0 || slice.costUsd != null) slices.push(slice);
-  }
-  return slices;
-}
-
-function geminiSlices(raw: Record<string, unknown>): UsageSlice[] {
-  const models = asRecord(raw.models);
-  if (!models) return [];
-  const slices: UsageSlice[] = [];
-  for (const [model, value] of Object.entries(models)) {
-    const tokens = asRecord(asRecord(value)?.tokens);
-    if (!tokens) continue;
-    const prompt = num(tokens.prompt) ?? num(tokens.input) ?? 0;
-    const output = (num(tokens.candidates) ?? num(tokens.output) ?? 0) + (num(tokens.thoughts) ?? 0);
-    const total = num(tokens.total);
-    const summed = prompt + output;
-    const count = total != null && total > 0 ? total : summed;
-    if (count <= 0) continue;
-    // `prompt` já inclui o cache. Se o total da CLI não fecha a soma, guarda o total numa coluna só.
-    const inputTokens = total != null && total > 0 && total !== summed ? count : prompt;
-    const outputTokens = inputTokens === count ? 0 : output;
-    slices.push({
-      model: model.trim() || null,
-      inputTokens,
-      outputTokens,
-      cacheTokens: 0,
-      tokens: inputTokens + outputTokens,
-      costUsd: null,
-    });
   }
   return slices;
 }

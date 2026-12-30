@@ -1,6 +1,6 @@
-# Agent Studio
+# Bonsai Agent Studio
 
-Aplicativo desktop (Windows primeiro; macOS e Linux depois) para criar agentes de IA, organizar skills, montar workflows visuais e executar agentes de linha de comando (Codex CLI, Claude Code, Gemini CLI, OpenCode) sobre projetos locais, com supervisão de processos, aprovações humanas, histórico e revisão de alterações.
+Aplicativo desktop (Windows primeiro; macOS e Linux depois) para criar agentes de IA, organizar skills, montar workflows visuais e executar agentes de linha de comando (Codex CLI, Claude Code, Cursor, OpenCode) sobre projetos locais, com supervisão de processos, aprovações humanas, histórico e revisão de alterações.
 
 > Arquitetura, segurança e distribuição: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -10,13 +10,13 @@ Aplicativo desktop (Windows primeiro; macOS e Linux depois) para criar agentes d
 - Node.js **24** ou superior (`node --version`)
 - pnpm **12** (`npm i -g pnpm`; o projeto declara `packageManager: pnpm@12.15.0`)
 - Git (opcional, necessário para revisão de alterações)
-- Para executar agentes: a CLI correspondente instalada e autenticada por você. Em Assistentes, Codex CLI e Gemini CLI instalam pelo npm, e o Claude Code pelo instalador nativo do Windows ([quickstart](https://code.claude.com/docs/en/quickstart)), que inclui `%USERPROFILE%\.local\bin` no PATH do usuário, sem terminal. No Codex e no Claude Code, Autenticar executa `codex login` e `claude auth login`. A confirmação da conta abre no navegador. O Agent Studio não vê a senha nem grava o token.
+- Para executar agentes: a CLI correspondente instalada e autenticada por você. Em Assistentes, o Codex CLI instala pelo npm, e o Claude Code pelo instalador nativo do Windows ([quickstart](https://code.claude.com/docs/en/quickstart)), que inclui `%USERPROFILE%\.local\bin` no PATH do usuário, sem terminal. No Codex e no Claude Code, Autenticar executa `codex login` e `claude auth login`. A confirmação da conta abre no navegador. O Bonsai Agent Studio não vê a senha nem grava o token.
 
 ## Instalação
 
 ```powershell
-git clone <repo> agent-studio
-cd agent-studio
+git clone <repo> bonsai-agent-studio
+cd bonsai-agent-studio
 pnpm install
 ```
 
@@ -39,7 +39,7 @@ pnpm build      # gera apps/desktop/dist
 pnpm start      # abre o Electron com o build
 ```
 
-Os dados ficam em `%APPDATA%\Agent Studio\agent-studio.db` (SQLite). Para usar outro diretório: `$env:AGENT_STUDIO_DATA_DIR = "C:\caminho"`.
+Os dados ficam em `%APPDATA%\Bonsai Agent Studio\bonsai-agent-studio.db` (SQLite). Para usar outro diretório: `$env:BONSAI_AGENT_STUDIO_DATA_DIR = "C:\caminho"`.
 
 ### Runtime headless (CLI)
 
@@ -61,7 +61,7 @@ pnpm check      # o mesmo que typecheck
 ## Gerar o instalador Windows
 
 ```powershell
-pnpm dist:win   # apps/desktop/release/Agent-Studio-Setup-<versão>-x64.exe (NSIS, não assinado)
+pnpm dist:win   # apps/desktop/release/Bonsai-Agent-Studio-Setup-<versão>-x64.exe (NSIS, não assinado)
 ```
 
 Assinatura de código ainda não está configurada. O instalador e a atualização estão em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

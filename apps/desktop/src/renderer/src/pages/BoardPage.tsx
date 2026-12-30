@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import type { BoardColumn, Task, TaskSource } from '@agent-studio/contracts';
+import type { BoardColumn, Task, TaskSource } from '@bonsai-agent-studio/contracts';
 import { call, subscribe } from '../api';
 import { ColumnManager } from '../components/ColumnManager';
 import { ColumnGlyph, GripIcon } from '../components/ColumnIcons';

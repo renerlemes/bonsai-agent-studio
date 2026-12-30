@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { SaveMcpInputSchema, type McpAuth, type McpServer, type SaveMcpInput } from '@agent-studio/contracts';
+import { SaveMcpInputSchema, type McpAuth, type McpServer, type SaveMcpInput } from '@bonsai-agent-studio/contracts';
 import type { SecretStore } from './secrets';
 import { NotFoundError, json, nowIso, strOrNull, type Row, type Sql } from '../sql';
 

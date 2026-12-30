@@ -1,5 +1,5 @@
 {
-  "name": "@agent-studio/persistence",
+  "name": "@bonsai-agent-studio/persistence",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@agent-studio/contracts": "workspace:*",
+    "@bonsai-agent-studio/contracts": "workspace:*",
     "zod": "4.6.7"
   }
 }

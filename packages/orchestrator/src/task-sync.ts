@@ -15,10 +15,10 @@ import {
   type ProjectIntegrationBinding,
   type SaveConnectionInput,
   type SaveProjectIntegrationBinding,
-} from '@agent-studio/contracts';
-import { TASK_PROVIDERS, azureProjectName, azureSprintBacklog, azureTeamSprints, azureTeams, azureUpdateWorkItemState, azureWorkItemStates, azureWorkItemsByIds, linearIssueViews, linearIssuesByIds, linearUpdateIssueState, linearViewIssues, linearWorkflowStates, type FetchLike, type ProviderContext } from '@agent-studio/integrations';
-import type { AgentStudioDatabase } from '@agent-studio/persistence';
-import type { SecretRedactor } from '@agent-studio/agent-runtime';
+} from '@bonsai-agent-studio/contracts';
+import { TASK_PROVIDERS, azureProjectName, azureSprintBacklog, azureTeamSprints, azureTeams, azureUpdateWorkItemState, azureWorkItemStates, azureWorkItemsByIds, linearIssueViews, linearIssuesByIds, linearUpdateIssueState, linearViewIssues, linearWorkflowStates, type FetchLike, type ProviderContext } from '@bonsai-agent-studio/integrations';
+import type { BonsaiAgentStudioDatabase } from '@bonsai-agent-studio/persistence';
+import type { SecretRedactor } from '@bonsai-agent-studio/agent-runtime';
 
 /** Sincronização (somente leitura) com plataformas de tarefas. Segredos ficam no SecretStore cifrado. */
 export class TaskSyncService {
@@ -27,7 +27,7 @@ export class TaskSyncService {
   private readonly cancelledTests = new Set<string>();
 
   constructor(
-    private readonly db: AgentStudioDatabase,
+    private readonly db: BonsaiAgentStudioDatabase,
     private readonly redactor: SecretRedactor,
     private readonly fetchImpl: FetchLike = (url, init) => fetch(url, init),
   ) {}

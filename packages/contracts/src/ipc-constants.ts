@@ -2,8 +2,8 @@
  * Constantes IPC sem dependências (usadas pelo preload em sandbox).
  * `ipc.test.ts` garante que IPC_CHANNELS corresponde exatamente às chaves de `ipcContract`.
  */
-export const IPC_INVOKE_CHANNEL = 'agent-studio:invoke';
-export const IPC_EVENT_CHANNEL_PREFIX = 'agent-studio:event:';
+export const IPC_INVOKE_CHANNEL = 'bonsai-agent-studio:invoke';
+export const IPC_EVENT_CHANNEL_PREFIX = 'bonsai-agent-studio:event:';
 
 export const IPC_EVENT_NAMES = ['run.event', 'run.updated', 'adapter.login', 'update.status', 'chat.event'] as const;
 
@@ -88,6 +88,8 @@ export const IPC_CHANNELS = [
   'adapters.install',
   'adapters.remove',
   'adapters.login',
+  'adapters.latestVersions',
+  'adapters.setEnabled',
   'apps.status',
   'apps.install',
   'accounts.list',

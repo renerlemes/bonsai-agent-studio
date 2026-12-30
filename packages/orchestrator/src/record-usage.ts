@@ -1,9 +1,9 @@
-import { usageSlices } from '@agent-studio/agent-adapters';
-import type { AgentStudioDatabase, UsageEventInput, UsageSource } from '@agent-studio/persistence';
+import { usageSlices } from '@bonsai-agent-studio/agent-adapters';
+import type { BonsaiAgentStudioDatabase, UsageEventInput, UsageSource } from '@bonsai-agent-studio/persistence';
 
 /** Grava o uso final do turno. Falha aqui não interrompe o chat nem o agente. */
 export function recordCliUsage(
-  db: AgentStudioDatabase,
+  db: BonsaiAgentStudioDatabase,
   input: {
     adapterId: string;
     model: string | null;

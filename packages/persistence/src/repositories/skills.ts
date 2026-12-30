@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { SaveSkillInputSchema, type SaveSkillInput, type SkillDefinition } from '@agent-studio/contracts';
+import { SaveSkillInputSchema, type SaveSkillInput, type SkillDefinition } from '@bonsai-agent-studio/contracts';
 import { NotFoundError, nowIso, strOrNull, type Row, type Sql } from '../sql';
 
 function toSkill(r: Row): SkillDefinition {

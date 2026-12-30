@@ -1,4 +1,4 @@
-import type { ConditionNodeConfig } from '@agent-studio/contracts';
+import type { ConditionNodeConfig } from '@bonsai-agent-studio/contracts';
 
 /** Lê um caminho pontilhado apenas em propriedades próprias (sem acesso a protótipos). */
 export function getPath(root: unknown, path: string): unknown {

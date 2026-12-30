@@ -1,5 +1,5 @@
 {
-  "name": "@agent-studio/testing",
+  "name": "@bonsai-agent-studio/testing",
   "version": "0.1.0",
   "private": true,
   "type": "module",

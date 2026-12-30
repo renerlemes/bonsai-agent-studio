@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron';
-import { IPC_EVENT_CHANNEL_PREFIX, IPC_INVOKE_CHANNEL } from '@agent-studio/contracts/ipc-constants';
-import type { IpcEventName, IpcEvents } from '@agent-studio/contracts';
-import { ChatService, RuntimeService, TaskSyncService, ensureDefaultAgents, ensureDefaultSkills } from '@agent-studio/orchestrator';
-import { AgentStudioDatabase, type SecretCipher } from '@agent-studio/persistence';
+import { IPC_EVENT_CHANNEL_PREFIX, IPC_INVOKE_CHANNEL } from '@bonsai-agent-studio/contracts/ipc-constants';
+import type { IpcEventName, IpcEvents } from '@bonsai-agent-studio/contracts';
+import { ChatService, RuntimeService, TaskSyncService, ensureDefaultAgents, ensureDefaultSkills } from '@bonsai-agent-studio/orchestrator';
+import { BonsaiAgentStudioDatabase, type SecretCipher } from '@bonsai-agent-studio/persistence';
 import { dispatch } from './dispatch';
 import { createUpdater } from './updater';
 import { createHandlers } from './handlers';
@@ -16,7 +16,7 @@ const rendererIndex = path.join(__dirname, '..', 'renderer', 'index.html');
 const rendererBase = DEV_URL ?? pathToFileURL(path.dirname(rendererIndex)).href + '/';
 
 // O instalador registra o appId; o desenvolvimento usa outro id para não herdar o ícone do Electron que o Windows guarda por id.
-const APP_USER_MODEL_ID = app.isPackaged ? 'dev.agentstudio.desktop' : 'dev.agentstudio.desktop.dev';
+const APP_USER_MODEL_ID = app.isPackaged ? 'dev.bonsaiagentstudio.desktop' : 'dev.bonsaiagentstudio.desktop.dev';
 
 /** No Windows a barra de tarefas ignora o PNG da janela; só o .ico troca o ícone do Electron. */
 function appIconPath(): string | undefined {
@@ -30,14 +30,14 @@ function appIconPath(): string | undefined {
   return undefined;
 }
 
-if (process.env.AGENT_STUDIO_DATA_DIR) app.setPath('userData', path.resolve(process.env.AGENT_STUDIO_DATA_DIR));
+if (process.env.BONSAI_AGENT_STUDIO_DATA_DIR) app.setPath('userData', path.resolve(process.env.BONSAI_AGENT_STUDIO_DATA_DIR));
 if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 
 /** Desenvolvimento não deixa atalho no Menu Iniciar. O instalador é quem cria o do aplicativo publicado. */
 function removeDevStartMenuShortcuts(): void {
   if (process.platform !== 'win32' || app.isPackaged) return;
   const programs = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
-  for (const name of ['Agent Studio.lnk', 'Electron.lnk']) removeOwnedShortcut(path.join(programs, name));
+  for (const name of ['Bonsai Agent Studio.lnk', 'Electron.lnk']) removeOwnedShortcut(path.join(programs, name));
 }
 
 function removeOwnedShortcut(file: string): void {
@@ -61,7 +61,7 @@ const safeStorageCipher: SecretCipher = {
   },
 };
 
-let db: AgentStudioDatabase | null = null;
+let db: BonsaiAgentStudioDatabase | null = null;
 let runtime: RuntimeService | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -96,7 +96,7 @@ function createWindow(): BrowserWindow {
     minHeight: 680,
     show: false,
     backgroundColor: '#0e1116',
-    title: 'Agent Studio',
+    title: 'Bonsai Agent Studio',
     icon: appIconPath(),
     autoHideMenuBar: true,
     webPreferences: {
@@ -109,7 +109,7 @@ function createWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
-  const startMinimized = Boolean(DEV_URL) && process.env.AGENT_STUDIO_START_MINIMIZED === '1';
+  const startMinimized = Boolean(DEV_URL) && process.env.BONSAI_AGENT_STUDIO_START_MINIMIZED === '1';
   win.once('ready-to-show', () => {
     if (!startMinimized) {
       win.show();
@@ -159,7 +159,7 @@ function createTray(): void {
   const icon = appIconPath();
   if (!icon) return;
   tray = new Tray(icon);
-  tray.setToolTip('Agent Studio');
+  tray.setToolTip('Bonsai Agent Studio');
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Mostrar', click: () => showMainWindow() },
@@ -186,12 +186,12 @@ async function bootstrap(): Promise<void> {
   app.on('web-contents-created', (_e, contents) => hardenWebContents(contents));
 
   const dataDir = app.getPath('userData');
-  const databasePath = path.join(dataDir, 'agent-studio.db');
+  const databasePath = path.join(dataDir, 'bonsai-agent-studio.db');
   mkdirSync(dataDir, { recursive: true });
   if (app.isPackaged) {
     resetDatabaseForNewBuild(databasePath, readBuildStamp(path.join(app.getAppPath(), 'build-stamp.json')), path.join(dataDir, 'installer-build.json'));
   }
-  db = AgentStudioDatabase.open({ filename: databasePath, cipher: safeStorageCipher });
+  db = BonsaiAgentStudioDatabase.open({ filename: databasePath, cipher: safeStorageCipher });
   ensureDefaultSkills(db);
   ensureDefaultAgents(db);
   const rt = new RuntimeService({
@@ -222,9 +222,18 @@ async function bootstrap(): Promise<void> {
     }
   };
   const interrupted = rt.recoverInterrupted();
-  if (interrupted.length > 0) console.warn(`[agent-studio] ${interrupted.length} execução(ões) interrompida(s) aguardando decisão do usuário.`);
+  if (interrupted.length > 0) console.warn(`[bonsai-agent-studio] ${interrupted.length} execução(ões) interrompida(s) aguardando decisão do usuário.`);
 
-  const updater = createUpdater((snapshot) => broadcast('update.status', snapshot));
+  const updater = createUpdater(
+    (snapshot) => broadcast('update.status', snapshot),
+    (version) => showDesktopNotice({ title: 'Bonsai Agent Studio', body: `A versão ${version} está disponível. Atualize em Configurações > Sobre.` }),
+  );
+  if (app.isPackaged) {
+    // Em desenvolvimento não há release instalada para comparar.
+    const checkQuietly = (): void => void updater.check({ silent: true });
+    setTimeout(checkQuietly, 15_000).unref();
+    setInterval(checkQuietly, 6 * 60 * 60 * 1000).unref();
+  }
   const chat = new ChatService(db, rt, (payload) => broadcast('chat.event', payload), undefined, showDesktopNotice);
   const handlers = createHandlers({
     db,
@@ -299,7 +308,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => showMainWindow());
   app.whenReady().then(bootstrap, (err: unknown) => {
-    console.error('[agent-studio] falha ao iniciar', err);
+    console.error('[bonsai-agent-studio] falha ao iniciar', err);
     app.exit(1);
   });
   app.on('window-all-closed', () => {

@@ -8,7 +8,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 /** CSP estrita apenas no build de produção (o dev server do Vite exige scripts inline e websocket). */
 function productionCsp(): Plugin {
   return {
-    name: 'agent-studio-csp',
+    name: 'bonsai-agent-studio-csp',
     apply: 'build',
     transformIndexHtml(html) {
       const csp = [

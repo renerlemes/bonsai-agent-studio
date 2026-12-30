@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Project } from '@agent-studio/contracts';
+import type { Project } from '@bonsai-agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';

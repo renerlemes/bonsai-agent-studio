@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MCP_OAUTH_REDIRECT_URI, SaveMcpInputSchema, type McpAuth, type McpServer, type McpTestResult, type McpTransport, type SaveMcpInput } from '@agent-studio/contracts';
+import { MCP_OAUTH_REDIRECT_URI, SaveMcpInputSchema, type McpAuth, type McpServer, type McpTestResult, type McpTransport, type SaveMcpInput } from '@bonsai-agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
@@ -156,7 +156,7 @@ function serversInFile(text: string) {
   const root = asRecord(parsed);
   if (!root) throw new Error(INVALID_MCP_JSON);
   try {
-    const wrapped = root.kind === 'agent-studio/mcp' ? [oneServer(root.server)] : null;
+    const wrapped = root.kind === 'bonsai-agent-studio/mcp' ? [oneServer(root.server)] : null;
     const map = asRecord(root.mcpServers);
     const found = wrapped ?? (map ? Object.entries(map).map(([name, config]) => oneServer(config, name)) : [oneServer(root)]);
     return found.map((server) => SaveMcpInputSchema.parse(server));
@@ -168,7 +168,7 @@ function serversInFile(text: string) {
 
 function exportServer(server: McpServer) {
   const { id: _id, projectId: _projectId, createdAt: _createdAt, updatedAt: _updatedAt, oauthConnected: _oauthConnected, ...data } = server;
-  downloadJson(exportFileName('MCP', server.name), { kind: 'agent-studio/mcp', schemaVersion: 1, server: data });
+  downloadJson(exportFileName('MCP', server.name), { kind: 'bonsai-agent-studio/mcp', schemaVersion: 1, server: data });
 }
 
 function transportLabel(transport: McpTransport): string {

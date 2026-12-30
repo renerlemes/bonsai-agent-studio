@@ -56,11 +56,11 @@ function schemaVersion(raw: DatabaseSync): number {
   try {
     const row = raw.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as { v: number | bigint | null } | undefined;
     const version = Number(row?.v ?? 0);
-    if (!Number.isInteger(version) || version < 1) throw new Error('O arquivo não é um banco do Agent Studio.');
+    if (!Number.isInteger(version) || version < 1) throw new Error('O arquivo não é um banco do Bonsai Agent Studio.');
     return version;
   } catch (err) {
-    if (err instanceof Error && err.message === 'O arquivo não é um banco do Agent Studio.') throw err;
-    throw new Error('O arquivo não é um banco do Agent Studio.');
+    if (err instanceof Error && err.message === 'O arquivo não é um banco do Bonsai Agent Studio.') throw err;
+    throw new Error('O arquivo não é um banco do Bonsai Agent Studio.');
   }
 }
 
@@ -77,7 +77,7 @@ function moveDatabase(from: string, to: string): void {
   }
 }
 
-export class AgentStudioDatabase {
+export class BonsaiAgentStudioDatabase {
   sql!: Sql;
   projects!: ProjectsRepository;
   groups!: GroupsRepository;
@@ -108,9 +108,9 @@ export class AgentStudioDatabase {
     this.cipher = cipher;
   }
 
-  static open(opts: OpenDatabaseOptions): AgentStudioDatabase {
+  static open(opts: OpenDatabaseOptions): BonsaiAgentStudioDatabase {
     if (opts.filename !== ':memory:') mkdirSync(path.dirname(opts.filename), { recursive: true });
-    const database = new AgentStudioDatabase(opts.filename, opts.cipher ?? null);
+    const database = new BonsaiAgentStudioDatabase(opts.filename, opts.cipher ?? null);
     database.openAt(opts.filename);
     return database;
   }
@@ -174,23 +174,23 @@ export class AgentStudioDatabase {
     if (this.filename === ':memory:') throw new Error('Este banco não pode ser substituído por um arquivo.');
     if (sourcePath.includes('\0')) throw new Error('O caminho do arquivo é inválido.');
     const source = path.resolve(sourcePath);
-    if (!sqliteHeader(source)) throw new Error('O arquivo não é um banco do Agent Studio.');
+    if (!sqliteHeader(source)) throw new Error('O arquivo não é um banco do Bonsai Agent Studio.');
     const live = path.resolve(this.filename);
     const sourceReal = realpathSync(source);
     const liveReal = existsSync(live) ? realpathSync(live) : live;
     if (samePath(sourceReal, liveReal)) throw new Error('Esse arquivo já é o banco em uso.');
     this.assertOutsideLive(sourceReal);
 
-    const staging = path.join(path.dirname(live), `.agent-studio-import-${randomUUID()}.db`);
+    const staging = path.join(path.dirname(live), `.bonsai-agent-studio-import-${randomUUID()}.db`);
     let sourceDb: DatabaseSync | null = null;
     try {
       try {
         sourceDb = new DatabaseSync(sourceReal, { readOnly: true });
       } catch {
-        throw new Error('O arquivo não é um banco do Agent Studio.');
+        throw new Error('O arquivo não é um banco do Bonsai Agent Studio.');
       }
       const version = schemaVersion(sourceDb);
-      if (version > NEWEST_SCHEMA) throw new Error('Esse banco foi criado por uma versão mais nova do Agent Studio.');
+      if (version > NEWEST_SCHEMA) throw new Error('Esse banco foi criado por uma versão mais nova do Bonsai Agent Studio.');
       await backup(sourceDb, staging);
     } finally {
       sourceDb?.close();

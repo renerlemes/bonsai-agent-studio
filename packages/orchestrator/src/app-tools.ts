@@ -1,8 +1,8 @@
 import { existsSync, lstatSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildChildEnv, findExecutable, type ProcessSupervisor } from '@agent-studio/agent-runtime';
-import type { AppToolId, AppToolStatus } from '@agent-studio/contracts';
+import { buildChildEnv, findExecutable, type ProcessSupervisor } from '@bonsai-agent-studio/agent-runtime';
+import type { AppToolId, AppToolStatus } from '@bonsai-agent-studio/contracts';
 
 /** Pastas onde o instalador do Git para Windows grava o `git.exe` (https://git-scm.com/download/win). */
 function windowsGitCandidates(env: NodeJS.ProcessEnv): string[] {

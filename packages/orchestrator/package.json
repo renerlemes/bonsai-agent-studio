@@ -1,5 +1,5 @@
 {
-  "name": "@agent-studio/orchestrator",
+  "name": "@bonsai-agent-studio/orchestrator",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,16 +10,16 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@agent-studio/agent-adapters": "workspace:*",
-    "@agent-studio/agent-runtime": "workspace:*",
-    "@agent-studio/config": "workspace:*",
-    "@agent-studio/contracts": "workspace:*",
-    "@agent-studio/integrations": "workspace:*",
-    "@agent-studio/persistence": "workspace:*",
-    "@agent-studio/tool-registry": "workspace:*",
-    "@agent-studio/workflow-engine": "workspace:*"
+    "@bonsai-agent-studio/agent-adapters": "workspace:*",
+    "@bonsai-agent-studio/agent-runtime": "workspace:*",
+    "@bonsai-agent-studio/config": "workspace:*",
+    "@bonsai-agent-studio/contracts": "workspace:*",
+    "@bonsai-agent-studio/integrations": "workspace:*",
+    "@bonsai-agent-studio/persistence": "workspace:*",
+    "@bonsai-agent-studio/tool-registry": "workspace:*",
+    "@bonsai-agent-studio/workflow-engine": "workspace:*"
   },
   "devDependencies": {
-    "@agent-studio/testing": "workspace:*"
+    "@bonsai-agent-studio/testing": "workspace:*"
   }
 }

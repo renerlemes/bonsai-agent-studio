@@ -14,7 +14,7 @@ import {
   type ColumnIcon,
   type TaskStatus,
   type UpdateBoardColumnInput,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 import { z } from 'zod';
 import { ConflictError, NotFoundError, nowIso, strOrNull, type Row, type Sql } from '../sql';
 

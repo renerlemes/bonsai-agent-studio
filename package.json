@@ -1,5 +1,5 @@
 {
-  "name": "agent-studio",
+  "name": "bonsai-agent-studio",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,12 +9,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --filter @agent-studio/desktop dev",
-    "build": "pnpm --filter @agent-studio/desktop build",
-    "start": "pnpm --filter @agent-studio/desktop start",
-    "dist:win": "pnpm --filter @agent-studio/desktop dist:win",
+    "dev": "pnpm --filter @bonsai-agent-studio/desktop dev",
+    "build": "pnpm --filter @bonsai-agent-studio/desktop build",
+    "start": "pnpm --filter @bonsai-agent-studio/desktop start",
+    "dist:win": "pnpm --filter @bonsai-agent-studio/desktop dist:win",
     "typecheck": "turbo run typecheck",
-    "headless": "pnpm --filter @agent-studio/runtime start",
+    "headless": "pnpm --filter @bonsai-agent-studio/runtime start",
     "check": "pnpm typecheck"
   },
   "devDependencies": {

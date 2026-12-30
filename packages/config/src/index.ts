@@ -5,9 +5,9 @@ import {
   type PermissionMode,
   type ProjectSettings,
   type SecurityPolicy,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 
-export const PROJECT_CONFIG_RELATIVE_PATH = path.join('.agent-studio', 'config.json');
+export const PROJECT_CONFIG_RELATIVE_PATH = path.join('.bonsai-agent-studio', 'config.json');
 
 const PERMISSION_RANK: Record<PermissionMode, number> = { read_only: 0, workspace_write: 1, full_access: 2 };
 
@@ -62,7 +62,7 @@ export function applyProjectLayer(base: SecurityPolicy, layer: ProjectSettings['
 }
 
 /**
- * Precedência: global (aplicativo) → arquivo do repositório (.agent-studio/config.json)
+ * Precedência: global (aplicativo) → arquivo do repositório (.bonsai-agent-studio/config.json)
  * → configuração local do projeto (banco). Cada camada só restringe a anterior.
  */
 export function resolveEffectiveSecurity(global: SecurityPolicy, fileLayer: ProjectSettings | null, localLayer: ProjectSettings | null): EffectiveSecurity {
@@ -81,7 +81,7 @@ export interface ProjectFileConfigResult {
   path: string;
 }
 
-/** Lê `.agent-studio/config.json` do projeto. Arquivo inválido é reportado e ignorado (nunca afrouxa a política). */
+/** Lê `.bonsai-agent-studio/config.json` do projeto. Arquivo inválido é reportado e ignorado (nunca afrouxa a política). */
 export function loadProjectFileConfig(projectPath: string): ProjectFileConfigResult {
   const file = path.join(projectPath, PROJECT_CONFIG_RELATIVE_PATH);
   if (!existsSync(file)) return { settings: null, error: null, path: file };

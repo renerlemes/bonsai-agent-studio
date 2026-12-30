@@ -1,4 +1,4 @@
-import type { AdapterCapabilities, AuthState, PermissionMode } from '@agent-studio/contracts';
+import type { AdapterCapabilities, AuthState, PermissionMode } from '@bonsai-agent-studio/contracts';
 
 /** Servidor MCP já resolvido para uma execução. O token não entra nos argumentos da CLI. */
 export interface AgentMcpServer {
@@ -102,6 +102,11 @@ export interface AgentAdapter {
    * `claude-code` usa o comando do quickstart no Windows: https://code.claude.com/docs/en/quickstart
    */
   nativeInstall: 'claude-code' | null;
+  /**
+   * Pacote publicado no registro npm que acompanha as versões da CLI. Só serve para saber qual é a versão mais nova
+   * (`npm view <pacote> version`); não define como a CLI é instalada.
+   */
+  registryPackage?: string | null;
   /** Argumentos fixos de login já documentados. Null quando o aplicativo não inicia o login. */
   loginArgs: readonly string[] | null;
   buildInvocation(req: AgentInvocationRequest): Invocation;
@@ -123,13 +128,10 @@ export function safeJson(line: string): Record<string, unknown> | null {
 export const str = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v));
 export const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-/**
- * Valor de `--model`. `auto` omite a flag para a CLI escolher, exceto no Gemini, onde `auto` é um modelo real.
- * https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/cli-reference.md
- */
-export function cliModel(adapterId: string, model: string | null | undefined): string | null {
+/** Valor de `--model`. `auto` omite a flag para a CLI escolher. */
+export function cliModel(model: string | null | undefined): string | null {
   const value = model?.trim() ?? '';
-  if (!value || (value === 'auto' && adapterId !== 'gemini-cli')) return null;
+  if (!value || value === 'auto') return null;
   return value;
 }
 

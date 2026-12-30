@@ -1,6 +1,6 @@
 import { ZodError } from 'zod';
-import { ipcContract, type IpcChannel, type IpcResult } from '@agent-studio/contracts';
-import type { SecretRedactor } from '@agent-studio/agent-runtime';
+import { ipcContract, type IpcChannel, type IpcResult } from '@bonsai-agent-studio/contracts';
+import type { SecretRedactor } from '@bonsai-agent-studio/agent-runtime';
 import type { Handlers } from './handlers';
 
 const isChannel = (value: unknown): value is IpcChannel => typeof value === 'string' && Object.hasOwn(ipcContract, value);

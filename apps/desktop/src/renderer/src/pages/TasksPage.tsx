@@ -11,7 +11,7 @@ import type {
   TaskProviderInfo,
   TaskSource,
   WorkflowDefinition,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 import { call, errorMessage, subscribe } from '../api';
 import { JiraIcon, LinearIcon } from '../icons';
 import { useApp } from '../app-context';

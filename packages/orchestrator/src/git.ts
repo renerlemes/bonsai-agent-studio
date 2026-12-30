@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { buildChildEnv, resolveInside, type ProcessSupervisor } from '@agent-studio/agent-runtime';
-import type { ChangedFile, GitFileChange, RepositoryInfo } from '@agent-studio/contracts';
+import { buildChildEnv, resolveInside, type ProcessSupervisor } from '@bonsai-agent-studio/agent-runtime';
+import type { ChangedFile, GitFileChange, RepositoryInfo } from '@bonsai-agent-studio/contracts';
 import { readdirSync } from 'node:fs';
 
 export function isGitRepo(dir: string): boolean {

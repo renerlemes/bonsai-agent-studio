@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { AppInfo, GlobalSettings, UpdateStatus } from '@agent-studio/contracts';
-import { call, subscribe } from '../api';
+import type { AppInfo, GlobalSettings, UpdateStatus } from '@bonsai-agent-studio/contracts';
+import { call, errorMessage, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
 import { AgentsPage } from './AgentsPage';
@@ -64,7 +64,7 @@ const LIBRARY_SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[
 
 const SUBTITLE: Record<'security' | 'about' | 'database', string> = {
   security: 'Política global de permissão, comandos e concorrência',
-  about: 'Versão, atualizações, licença e ajuda',
+  about: 'Versão, atualizações e ajuda',
   database: 'Cópia, restauração e limpeza do banco neste computador',
 };
 
@@ -181,6 +181,10 @@ export function SettingsPage() {
               onExecutables={(adapterExecutables) => {
                 if (!draft) return;
                 setDraft({ ...draft, adapterExecutables });
+              }}
+              onDisabledAdapters={(disabledAdapters) => {
+                if (!draft) return;
+                setDraft({ ...draft, disabledAdapters });
               }}
             />
           )}
@@ -563,7 +567,7 @@ function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings
 
   const clearDatabase = async () => {
     const ok = await confirmAction(
-      'Todos os projetos e grupos serão removidos do Agent Studio, junto com tarefas, colunas, workflows, execuções, agentes, skills e MCP desses projetos. As pastas no disco não serão apagadas.',
+      'Todos os projetos e grupos serão removidos do Bonsai Agent Studio, junto com tarefas, colunas, workflows, execuções, agentes, skills e MCP desses projetos. As pastas no disco não serão apagadas.',
       { title: 'Limpar banco de dados', confirmLabel: 'Limpar dados' },
     );
     if (!ok) return;
@@ -619,7 +623,7 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
   const restart = useAction();
   const { openIntro } = useApp();
   const relaunch = () => restart.run(() => call('app.relaunch', {}));
-  const [update, setUpdate] = useState<UpdateStatus>({ version: null, progress: null, busy: false });
+  const [update, setUpdate] = useState<UpdateStatus>({ version: null, progress: null, busy: false, error: null });
   useEffect(() => subscribe('update.status', setUpdate), []);
   useEffect(() => {
     void call('update.status', {})
@@ -627,12 +631,18 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
       .catch(() => undefined);
   }, []);
   const checkOrDownload = () => {
-    setUpdate((current) => ({ ...current, busy: true, progress: current.version ? 0 : null }));
+    setUpdate((current) => ({ ...current, busy: true, error: null, progress: current.version ? 0 : null }));
     void call(update.version ? 'update.download' : 'update.check', {})
       .then(setUpdate)
-      .catch(() => setUpdate((current) => ({ ...current, busy: false, progress: null })));
+      .catch((err) => setUpdate((current) => ({ ...current, busy: false, progress: null, error: errorMessage(err) })));
   };
-  const updateNote = update.version ? `Disponível: ${update.version}` : 'Nenhuma atualização encontrada';
+  const updateNote = update.error
+    ? update.error
+    : update.busy && update.progress === null
+      ? 'Verificando…'
+      : update.version
+        ? `Disponível: ${update.version}`
+        : 'Nenhuma atualização encontrada';
   return (
     <div className="about-groups">
       <ErrorBanner message={error ?? restart.error} />
@@ -673,26 +683,6 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
               Ver todas as novidades
               <ExternalIcon />
             </span>
-          </div>
-        </div>
-      </section>
-      <section className="about-group">
-        <h2>Licença</h2>
-        <div className="settings-sheet">
-          <div className="settings-row">
-            <span className="settings-row-label">Status</span>
-            <span className="about-value">Sem licença</span>
-          </div>
-          <div className="settings-row about-key-row">
-            <span className="about-key-line">
-              <input aria-label="Licença" placeholder="Cole a chave da licença" disabled />
-              <button type="button" className="about-action" disabled>
-                Ativar
-              </button>
-            </span>
-            <p className="about-note">
-              A licença é individual e pode ser usada em apenas 1 computador ao mesmo tempo. Para gerenciar ou comprar, clique em <span className="about-link is-disabled">Gerenciar licença</span>
-            </p>
           </div>
         </div>
       </section>

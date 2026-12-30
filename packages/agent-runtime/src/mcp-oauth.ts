@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type Server, type ServerResponse } from 'node:http';
-import { MCP_OAUTH_REDIRECT_URI } from '@agent-studio/contracts';
+import { MCP_OAUTH_REDIRECT_URI } from '@bonsai-agent-studio/contracts';
 
 /**
  * OAuth 2.1 de um MCP remoto, com PKCE e o parâmetro resource.
@@ -299,7 +299,7 @@ async function bindCallback(): Promise<{ redirectUri: string; result: Promise<st
 
 async function registerClient(endpoint: string, redirectUri: string, secrets: string[]): Promise<{ clientId: string; clientSecret: string }> {
   const json = await postJson(endpoint, {
-    client_name: 'Agent Studio',
+    client_name: 'Bonsai Agent Studio',
     redirect_uris: [redirectUri],
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
@@ -370,7 +370,7 @@ async function wwwAuthenticate(resource: string): Promise<string | null> {
         jsonrpc: '2.0',
         id: 1,
         method: 'initialize',
-        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Agent Studio', version: '0.1.0' } },
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Bonsai Agent Studio', version: '0.1.0' } },
       }),
     });
     return response.headers.get('www-authenticate');
@@ -522,7 +522,7 @@ function same(left: string, right: string): boolean {
 function html(res: ServerResponse, status: number, message: string): void {
   const safe = message.replace(/[&<>]/g, (char) => (char === '&' ? '&amp;' : char === '<' ? '&lt;' : '&gt;'));
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' });
-  res.end(`<!doctype html><meta charset="utf-8"><title>Agent Studio</title><p>${safe}</p>`);
+  res.end(`<!doctype html><meta charset="utf-8"><title>Bonsai Agent Studio</title><p>${safe}</p>`);
 }
 
 function hideSecrets(message: string, secrets: string[]): string {

@@ -11,7 +11,7 @@ import {
   type RunStatus,
   type WorkflowGraph,
   type WorkflowRun,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 import { NotFoundError, json, nowIso, numOrNull, strOrNull, type Row, type Sql } from '../sql';
 
 function toRun(r: Row): WorkflowRun {

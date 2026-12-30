@@ -1,4 +1,4 @@
-# Regras de desenvolvimento do Agent Studio
+# Regras de desenvolvimento do Bonsai Agent Studio
 
 Regras permanentes para qualquer pessoa ou agente que trabalhe neste repositório.
 

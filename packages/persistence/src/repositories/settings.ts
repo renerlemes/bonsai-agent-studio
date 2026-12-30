@@ -1,4 +1,4 @@
-import { GlobalSettingsSchema, type GlobalSettings } from '@agent-studio/contracts';
+import { GlobalSettingsSchema, type GlobalSettings } from '@bonsai-agent-studio/contracts';
 import { json, nowIso, type Sql } from '../sql';
 
 export class SettingsRepository {

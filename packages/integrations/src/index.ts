@@ -1,4 +1,4 @@
-import type { TaskProviderId } from '@agent-studio/contracts';
+import type { TaskProviderId } from '@bonsai-agent-studio/contracts';
 import { azureDevOpsProvider } from './azure-devops';
 import { jiraProvider } from './jira';
 import { linearProvider } from './linear';

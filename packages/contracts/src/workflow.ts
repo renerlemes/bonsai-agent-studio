@@ -149,7 +149,7 @@ export type SaveWorkflowInput = z.input<typeof SaveWorkflowInputSchema>;
 
 /** Formato de exportação/importação. */
 export const WorkflowExportSchema = z.object({
-  kind: z.literal('agent-studio/workflow'),
+  kind: z.literal('bonsai-agent-studio/workflow'),
   schemaVersion: z.literal(WORKFLOW_SCHEMA_VERSION),
   name: z.string(),
   description: z.string().default(''),

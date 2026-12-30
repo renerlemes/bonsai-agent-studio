@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { Project, ProjectGroup } from '@agent-studio/contracts';
+import type { Project, ProjectGroup } from '@bonsai-agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction } from '../hooks';
@@ -103,7 +103,7 @@ export function ProjectTree() {
   const deleteGroup = (group: ProjectGroup) => {
     setMenu(null);
     void (async () => {
-      const ok = await confirmAction(`O grupo “${group.name}” e os projetos dele serão removidos do Agent Studio. As pastas no disco não serão apagadas.`, {
+      const ok = await confirmAction(`O grupo “${group.name}” e os projetos dele serão removidos do Bonsai Agent Studio. As pastas no disco não serão apagadas.`, {
         title: 'Excluir grupo',
       });
       if (!ok) return;

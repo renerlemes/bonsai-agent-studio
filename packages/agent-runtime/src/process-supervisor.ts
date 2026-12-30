@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import type { ProcessState } from '@agent-studio/contracts';
+import type { ProcessState } from '@bonsai-agent-studio/contracts';
 import { Semaphore } from './concurrency';
 import { toSpawnTarget } from './executables';
 import { SecretRedactor } from './redact';

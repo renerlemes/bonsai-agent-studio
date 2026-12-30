@@ -1,4 +1,4 @@
-import type { AuditEntry } from '@agent-studio/contracts';
+import type { AuditEntry } from '@bonsai-agent-studio/contracts';
 import { json, nowIso, strOrNull, type Sql } from '../sql';
 
 export interface AuditInput {

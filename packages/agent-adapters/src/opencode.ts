@@ -1,4 +1,4 @@
-import type { PermissionMode } from '@agent-studio/contracts';
+import type { PermissionMode } from '@bonsai-agent-studio/contracts';
 import { cliModel, defaultInterpret, obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
 
 /**
@@ -46,7 +46,7 @@ export const opencodeAdapter: AgentAdapter = {
   buildInvocation(req) {
     rejectUnsupportedMcp(this.displayName, req.mcpServers);
     const args = ['run', '--format', 'json', '--dir', req.cwd];
-    const model = cliModel(this.id, req.model);
+    const model = cliModel(req.model);
     if (model) args.push('--model', model);
     args.push(req.prompt);
     return { args, stdin: undefined, env: { OPENCODE_PERMISSION: JSON.stringify(PERMISSIONS[req.permission]) }, envAllow: [] };

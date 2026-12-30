@@ -20,7 +20,7 @@ let restarting = false;
 let reload = false;
 function startElectron() {
   const env = { ...process.env, VITE_DEV_SERVER_URL: url };
-  if (reload) env.AGENT_STUDIO_START_MINIMIZED = '1';
+  if (reload) env.BONSAI_AGENT_STUDIO_START_MINIMIZED = '1';
   child = spawn(electronPath, [root], { stdio: 'inherit', env });
   child.on('exit', (code) => {
     if (restarting) return;

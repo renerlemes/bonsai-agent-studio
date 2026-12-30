@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PermissionMode, SecurityPolicy } from '@agent-studio/contracts';
+import type { PermissionMode, SecurityPolicy } from '@bonsai-agent-studio/contracts';
 
 export type ToolRisk = 'low' | 'medium' | 'high';
 
@@ -11,10 +11,10 @@ export interface ToolDefinition {
   /** Permissão mínima de agente necessária. */
   requires: PermissionMode;
   /**
-   * Como a restrição é aplicada. Para CLIs externas o Agent Studio não intercepta chamadas internas;
+   * Como a restrição é aplicada. Para CLIs externas o Bonsai Agent Studio não intercepta chamadas internas;
    * a restrição é feita via flags/modo de permissão da própria CLI.
    */
-  enforcement: 'cli_permission_mode' | 'agent_studio';
+  enforcement: 'cli_permission_mode' | 'bonsai_agent_studio';
 }
 
 export const TOOL_CATALOG: readonly ToolDefinition[] = [
@@ -22,7 +22,7 @@ export const TOOL_CATALOG: readonly ToolDefinition[] = [
   { id: 'fs.write', name: 'Editar arquivos', description: 'Criar e modificar arquivos no diretório do projeto.', risk: 'medium', requires: 'workspace_write', enforcement: 'cli_permission_mode' },
   { id: 'shell', name: 'Executar comandos', description: 'Executar comandos de terminal gerados pelo modelo (dentro da sandbox da CLI, quando existir).', risk: 'high', requires: 'workspace_write', enforcement: 'cli_permission_mode' },
   { id: 'network', name: 'Acesso à rede', description: 'Acesso à internet a partir de comandos do agente.', risk: 'high', requires: 'full_access', enforcement: 'cli_permission_mode' },
-  { id: 'git.diff', name: 'Diff do Git', description: 'Consultar alterações via git status/diff (executado pelo Agent Studio).', risk: 'low', requires: 'read_only', enforcement: 'agent_studio' },
+  { id: 'git.diff', name: 'Diff do Git', description: 'Consultar alterações via git status/diff (executado pelo Bonsai Agent Studio).', risk: 'low', requires: 'read_only', enforcement: 'bonsai_agent_studio' },
 ];
 
 export function getTool(id: string): ToolDefinition | undefined {

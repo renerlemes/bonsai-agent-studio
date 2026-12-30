@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { NodeStatus, RunStatus } from '@agent-studio/contracts';
+import type { NodeStatus, RunStatus } from '@bonsai-agent-studio/contracts';
 import type { TaskActivity } from './running-tasks';
 import { ApprovalIcon, ChevronIcon, CloseIcon, DotsIcon, ErrorIcon, EyeClosedIcon, EyeOpenIcon, ImportIcon, PlusIcon, RunningIcon, SuccessIcon } from './icons';
 
@@ -697,7 +697,15 @@ export function TableEmpty({ children }: { children: ReactNode }) {
 }
 
 export function Loading() {
-  return <div className="muted pad">Carregando…</div>;
+  return (
+    <div className="card loading-card" role="status">
+      <svg className="loading-card-spinner" viewBox="0 0 16 16" width="28" height="28" aria-hidden="true">
+        <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.7" opacity="0.28" />
+        <path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      </svg>
+      <span>Carregando…</span>
+    </div>
+  );
 }
 
 const ACTIVITY_LABEL = {
@@ -825,7 +833,7 @@ export function projectNames(names: readonly string[]): string[] {
   return [...new Set(names)].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
-const CONFIRM_SLOT = '__agentStudioConfirm';
+const CONFIRM_SLOT = '__bonsaiAgentStudioConfirm';
 
 type ConfirmFn = (request: ConfirmRequest) => void;
 

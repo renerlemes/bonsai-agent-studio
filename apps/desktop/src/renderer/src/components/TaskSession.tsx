@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentDefinition, RunEvent, Task } from '@agent-studio/contracts';
+import type { AgentDefinition, RunEvent, Task } from '@bonsai-agent-studio/contracts';
 import { call, errorMessage, subscribe } from '../api';
 import { useAction, useAsync } from '../hooks';
 import { Button, ErrorBanner, statusLabel, statusTone } from '../ui';
@@ -22,7 +22,7 @@ import {
 const ADAPTER_LABEL: Record<string, string> = {
   'codex-cli': 'Codex',
   'claude-code': 'Claude Code',
-  'gemini-cli': 'Gemini',
+  'cursor-agent': 'Cursor',
   opencode: 'OpenCode',
 };
 

@@ -1,5 +1,5 @@
 {
-  "kind": "agent-studio/agent",
+  "kind": "bonsai-agent-studio/agent",
   "schemaVersion": 2,
   "agents": [
     {

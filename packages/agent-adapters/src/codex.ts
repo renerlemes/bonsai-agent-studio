@@ -1,4 +1,4 @@
-import type { PermissionMode } from '@agent-studio/contracts';
+import type { PermissionMode } from '@bonsai-agent-studio/contracts';
 import { cliModel, defaultInterpret, obj, safeJson, str, type AgentAdapter, type AgentEvent, type AgentMcpServer } from './types';
 
 /**
@@ -51,9 +51,10 @@ export const codexAdapter: AgentAdapter = {
     interpret: (exitCode) => (exitCode === 0 ? 'authenticated' : exitCode === null ? 'unknown' : 'unauthenticated'),
   },
   installGuidance: ['Instale o Codex CLI seguindo https://developers.openai.com/codex/cli (ex.: `npm install -g @openai/codex`).'],
-  authGuidance: ['Autenticar executa `codex login`. A confirmação da conta abre no navegador. O Agent Studio não vê a senha nem grava o token.'],
+  authGuidance: ['Autenticar executa `codex login`. A confirmação da conta abre no navegador. O Bonsai Agent Studio não vê a senha nem grava o token.'],
   npmPackage: '@openai/codex',
   nativeInstall: null,
+  registryPackage: '@openai/codex',
   loginArgs: ['login'],
 
   buildInvocation(req) {
@@ -66,7 +67,7 @@ export const codexAdapter: AgentAdapter = {
     } else {
       args.push('--json', '--color', 'never', '--cd', req.cwd);
     }
-    const model = cliModel(this.id, req.model);
+    const model = cliModel(req.model);
     if (model) args.push('--model', model);
     if (req.skipGitRepoCheck || !req.isGitRepo) args.push('--skip-git-repo-check');
     for (const override of mcp.args) args.push('-c', override);
@@ -170,7 +171,7 @@ export function codexMcpOverrides(servers: AgentMcpServer[]): { args: string[]; 
     const key = mcpConfigKey(server.name, used);
     // O `-c` faz merge com o config.toml. A chave `railway` de um stdio já
     // existente receberia `url` e o Codex recusa: "url is not supported for stdio".
-    const prefix = `mcp_servers.agent_studio_${key}`;
+    const prefix = `mcp_servers.bonsai_agent_studio_${key}`;
     args.push(`${prefix}.enabled=true`, `${prefix}.required=true`);
     if (server.transport === 'sse') throw new Error(`O Codex CLI não aceita o transporte SSE de “${server.name}”. Cadastre esse MCP como HTTP.`);
     if (server.transport === 'stdio') {
@@ -178,7 +179,7 @@ export function codexMcpOverrides(servers: AgentMcpServer[]): { args: string[]; 
       args.push(`${prefix}.command=${tomlString(server.command.trim())}`);
       if (server.args.length > 0) args.push(`${prefix}.args=${tomlArray(server.args)}`);
       const names = Object.entries(server.env).map(([name, value], envIndex) => {
-        const envName = `AGENT_STUDIO_MCP_${index}_ENV_${envIndex}`;
+        const envName = `BONSAI_AGENT_STUDIO_MCP_${index}_ENV_${envIndex}`;
         env[envName] = value;
         return envName;
       });
@@ -188,14 +189,14 @@ export function codexMcpOverrides(servers: AgentMcpServer[]): { args: string[]; 
     if (!/^https?:\/\//i.test(server.url.trim())) throw new Error(`Informe a URL do MCP “${server.name}”.`);
     args.push(`${prefix}.url=${tomlString(server.url.trim())}`);
     if (server.bearerToken) {
-      const envName = `AGENT_STUDIO_MCP_${index}_BEARER`;
+      const envName = `BONSAI_AGENT_STUDIO_MCP_${index}_BEARER`;
       env[envName] = server.bearerToken;
       args.push(`${prefix}.bearer_token_env_var=${tomlString(envName)}`);
     }
     const headers: Record<string, string> = {};
     for (const [header, value] of Object.entries(server.headers)) {
       if (server.bearerToken && header.toLowerCase() === 'authorization') continue;
-      const envName = `AGENT_STUDIO_MCP_${index}_HDR_${Object.keys(headers).length}`;
+      const envName = `BONSAI_AGENT_STUDIO_MCP_${index}_HDR_${Object.keys(headers).length}`;
       env[envName] = value;
       headers[header] = envName;
     }

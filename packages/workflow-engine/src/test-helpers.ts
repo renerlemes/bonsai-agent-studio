@@ -1,4 +1,4 @@
-import type { NodeType, WorkflowEdge, WorkflowGraph, WorkflowNode } from '@agent-studio/contracts';
+import type { NodeType, WorkflowEdge, WorkflowGraph, WorkflowNode } from '@bonsai-agent-studio/contracts';
 
 export function node(id: string, type: NodeType, config: Record<string, unknown> = {}): WorkflowNode {
   return { id, type, label: id, position: { x: 0, y: 0 }, config };

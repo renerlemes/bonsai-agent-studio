@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { getAdapter, runAgentProcess, type AgentEvent } from '@agent-studio/agent-adapters';
-import { resolveInside } from '@agent-studio/agent-runtime';
-import { effectiveAgentPermission } from '@agent-studio/config';
+import { getAdapter, runAgentProcess, type AgentEvent } from '@bonsai-agent-studio/agent-adapters';
+import { resolveInside } from '@bonsai-agent-studio/agent-runtime';
+import { effectiveAgentPermission } from '@bonsai-agent-studio/config';
 import {
   ChatGetInputSchema,
   ChatSendInputSchema,
@@ -15,8 +15,8 @@ import {
   type ChatThreadSummary,
   type ChatTranscript,
   type PermissionMode,
-} from '@agent-studio/contracts';
-import type { AgentStudioDatabase, StoredChatMessage, StoredChatSession } from '@agent-studio/persistence';
+} from '@bonsai-agent-studio/contracts';
+import type { BonsaiAgentStudioDatabase, StoredChatMessage, StoredChatSession } from '@bonsai-agent-studio/persistence';
 import { gitRecognizesWorkTree } from './git';
 import { recordCliUsage } from './record-usage';
 import { RuntimeError, type RuntimeService } from './runtime-service';
@@ -33,7 +33,7 @@ const MODE_PERMISSION: Record<ChatMode, PermissionMode> = {
 const MODE_INSTRUCTION: Record<ChatMode, string> = {
   agente: '',
   plano:
-    'Pode ler o projeto. Não crie, edite, renomeie nem apague arquivo nenhum e não execute comando que altere o projeto. Responda só com o plano de implementação em Markdown, em etapas. O Agent Studio grava essa resposta num único arquivo Markdown.',
+    'Pode ler o projeto. Não crie, edite, renomeie nem apague arquivo nenhum e não execute comando que altere o projeto. Responda só com o plano de implementação em Markdown, em etapas. O Bonsai Agent Studio grava essa resposta num único arquivo Markdown.',
   perguntar: 'Pode ler o projeto e responder neste chat. Não crie, edite, renomeie nem apague arquivo nenhum e não execute comando que altere o projeto.',
 };
 
@@ -57,7 +57,7 @@ export class ChatService {
   private readonly active = new Map<string, ActiveTurn>();
 
   constructor(
-    private readonly db: AgentStudioDatabase,
+    private readonly db: BonsaiAgentStudioDatabase,
     private readonly runtime: RuntimeService,
     private readonly onEvent: (payload: ChatEventPayload) => void,
     private readonly baseEnv?: NodeJS.ProcessEnv,
@@ -357,6 +357,9 @@ export class ChatService {
   ): Promise<{ ok: boolean; cancelled: boolean; error: string | null; text: string }> {
     const adapter = getAdapter(data.adapterId);
     if (!adapter) return { ok: false, cancelled: false, error: 'Assistente desconhecido.', text: '' };
+    if (!this.runtime.isAdapterEnabled(adapter.id)) {
+      return { ok: false, cancelled: false, error: `${adapter.displayName} está desativado em Configurações > Assistentes.`, text: '' };
+    }
     const overrides = this.db.settings.getGlobal().adapterExecutables;
     const accountId = this.accountOf(target);
     const stderr: string[] = [];
@@ -390,7 +393,7 @@ export class ChatService {
             lastMessage = e.text.trim();
             joined += e.text;
           }
-          // O resultado final costuma repetir a última mensagem (ou a soma dos trechos, no Gemini).
+          // O resultado final costuma repetir a última mensagem (ou a soma dos trechos).
           if (e.kind === 'final' && [lastMessage, joined.trim(), ''].includes(e.text.trim())) return;
           const event = toChatEvent(e);
           if (event) emit(event);
@@ -449,7 +452,7 @@ function planFileName(taskId: string, title: string): string {
 }
 
 async function writePlanFile(projectPath: string, taskId: string, title: string, markdown: string): Promise<{ relative: string; created: boolean }> {
-  const relative = path.join('agent-studio', 'plans', planFileName(taskId, title));
+  const relative = path.join('bonsai-agent-studio', 'plans', planFileName(taskId, title));
   const target = resolveInside(projectPath, relative);
   const created = !existsSync(target);
   await mkdir(path.dirname(target), { recursive: true });

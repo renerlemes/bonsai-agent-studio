@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { chatTaskTitle, type ChatMode, type ChatThreadSummary, type ChatToolStatus, type Task, type TaskSource } from '@agent-studio/contracts';
+import { chatTaskTitle, type ChatMode, type ChatThreadSummary, type ChatToolStatus, type Task, type TaskSource } from '@bonsai-agent-studio/contracts';
 import { call, errorMessage } from '../api';
 import { useApp } from '../app-context';
 import {

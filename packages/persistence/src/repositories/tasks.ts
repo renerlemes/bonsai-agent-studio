@@ -8,7 +8,7 @@ import {
   type TaskFilter,
   type TaskProviderId,
   type TaskStatus,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 import { NotFoundError, json, nowIso, strOrNull, type Row, type Sql } from '../sql';
 import { columnForStatus, ensureBoardColumns, statusForColumn } from './columns';
 import type { SQLInputValue } from 'node:sqlite';

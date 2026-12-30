@@ -8,7 +8,7 @@ import {
   type Project,
   type ProjectSettings,
   type UpdateProjectInput,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 import { ConflictError, NotFoundError, json, nowIso, strOrNull, type Row, type Sql } from '../sql';
 import { ensureBoardColumns } from './columns';
 

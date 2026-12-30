@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, rmSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildChildEnv, findExecutable, type ProcessResult, type ProcessSupervisor } from '@agent-studio/agent-runtime';
-import type { AdapterStatus, AuthState } from '@agent-studio/contracts';
+import { buildChildEnv, findExecutable, type ProcessResult, type ProcessSupervisor } from '@bonsai-agent-studio/agent-runtime';
+import type { AdapterStatus, AuthState } from '@bonsai-agent-studio/contracts';
 import { listedCodexModels } from './codex';
 import type { AgentAdapter, AgentEvent, AgentInvocationRequest, ResultInterpretation } from './types';
 
@@ -160,6 +160,7 @@ export async function detectAdapter(
     canLogin: (adapter.loginArgs?.length ?? 0) > 0,
     models: [],
     checkedAt: new Date().toISOString(),
+    enabled: true,
   };
   const found = findExecutable(exe, env);
   if (!found) {
@@ -285,6 +286,46 @@ export async function manageNpmPackage(
     .join(' ');
   const why = detail || result.error || result.reason || `npm terminou com código ${result.exitCode ?? 'desconhecido'}.`;
   return { ok: false, message: why.slice(0, 400) };
+}
+
+/**
+ * Versão mais nova publicada no npm para o pacote do adapter (`npm view <pacote> version`).
+ * https://docs.npmjs.com/cli/v10/commands/npm-view
+ * Devolve null sem registro, sem npm, sem rede ou com saída que não parece versão.
+ */
+export async function latestRegistryVersion(
+  adapter: AgentAdapter,
+  supervisor: ProcessSupervisor,
+  opts: { env?: NodeJS.ProcessEnv } = {},
+): Promise<string | null> {
+  const pkg = adapter.registryPackage;
+  if (!pkg || !NPM_PACKAGE_NAME.test(pkg)) return null;
+  let cwd: string;
+  try {
+    cwd = os.homedir();
+  } catch {
+    cwd = os.tmpdir();
+  }
+  const lines: string[] = [];
+  const result = await supervisor.run(
+    {
+      executable: 'npm',
+      args: ['view', pkg, 'version'],
+      cwd,
+      env: buildChildEnv(opts.env ?? process.env),
+      timeoutMs: 20_000,
+      maxOutputBytes: 64 * 1024,
+      label: `npm view ${pkg}`,
+    },
+    {
+      onLine: (stream, line) => {
+        if (stream === 'stdout') lines.push(line);
+      },
+    },
+  );
+  if (result.state !== 'exited' || result.exitCode !== 0) return null;
+  const version = lines.map((line) => line.trim()).find(Boolean) ?? '';
+  return /^\d+(\.\d+)+([-+][0-9A-Za-z.-]+)?$/.test(version) ? version : null;
 }
 
 /**

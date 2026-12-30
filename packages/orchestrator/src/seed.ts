@@ -1,5 +1,5 @@
-import type { SaveAgentInput, SaveSkillInput, TemplateInfo, WorkflowExport } from '@agent-studio/contracts';
-import type { AgentStudioDatabase } from '@agent-studio/persistence';
+import type { SaveAgentInput, SaveSkillInput, TemplateInfo, WorkflowExport } from '@bonsai-agent-studio/contracts';
+import type { BonsaiAgentStudioDatabase } from '@bonsai-agent-studio/persistence';
 
 /**
  * Templates iniciais (pontos de partida editáveis, não dados reais).
@@ -52,7 +52,7 @@ export const AGENT_TEMPLATES: Record<string, Omit<SaveAgentInput, 'skillIds'> & 
 /** Workflow inicial: implementar → revisar → aprovação humana → saída. `agentId` é preenchido na instalação. */
 export const WORKFLOW_TEMPLATES: Record<string, WorkflowExport & { agentTemplates: Record<string, string> }> = {
   'implement-review-approve': {
-    kind: 'agent-studio/workflow',
+    kind: 'bonsai-agent-studio/workflow',
     schemaVersion: 1,
     name: 'Implementar, revisar e aprovar',
     description: 'Um agente implementa a tarefa, outro revisa em modo somente leitura e uma pessoa aprova o resultado.',
@@ -93,7 +93,7 @@ export function listTemplates(): TemplateInfo[] {
   return [...Object.entries(WORKFLOW_TEMPLATES).map(([id, t]) => ({ id, kind: 'workflow' as const, name: t.name, description: t.description }))];
 }
 
-function installSkill(db: AgentStudioDatabase, id: string): string {
+function installSkill(db: BonsaiAgentStudioDatabase, id: string): string {
   const t = SKILL_TEMPLATES[id];
   if (!t) throw new Error(`Template de skill desconhecido: ${id}`);
   const byId = db.skills.find(id);
@@ -103,7 +103,7 @@ function installSkill(db: AgentStudioDatabase, id: string): string {
   return db.skills.save({ ...t, id, scope: 'global', projectId: null }).id;
 }
 
-function installAgent(db: AgentStudioDatabase, id: string): string {
+function installAgent(db: BonsaiAgentStudioDatabase, id: string): string {
   const t = AGENT_TEMPLATES[id];
   if (!t) throw new Error(`Template de agente desconhecido: ${id}`);
   const byId = db.agents.find(id);
@@ -115,18 +115,18 @@ function installAgent(db: AgentStudioDatabase, id: string): string {
 }
 
 /** Garante as skills globais de partida. Não altera uma skill já existente com o mesmo id ou nome. */
-export function ensureDefaultSkills(db: AgentStudioDatabase): void {
+export function ensureDefaultSkills(db: BonsaiAgentStudioDatabase): void {
   for (const id of Object.keys(SKILL_TEMPLATES)) installSkill(db, id);
 }
 
 /** Garante os agentes globais de partida. Não altera um agente já existente com o mesmo id ou nome. */
-export function ensureDefaultAgents(db: AgentStudioDatabase): void {
+export function ensureDefaultAgents(db: BonsaiAgentStudioDatabase): void {
   ensureDefaultSkills(db);
   for (const id of Object.keys(AGENT_TEMPLATES)) installAgent(db, id);
 }
 
 /** Instala um template (e suas dependências) e retorna o ID criado. */
-export function installTemplate(db: AgentStudioDatabase, kind: TemplateInfo['kind'], id: string, projectId: string | null = null): { id: string } {
+export function installTemplate(db: BonsaiAgentStudioDatabase, kind: TemplateInfo['kind'], id: string, projectId: string | null = null): { id: string } {
   if (kind === 'skill') return { id: installSkill(db, id) };
   if (kind === 'agent') return { id: installAgent(db, id) };
   const t = WORKFLOW_TEMPLATES[id];

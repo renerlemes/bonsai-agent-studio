@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { AppToolStatus } from '@agent-studio/contracts';
+import type { AppToolStatus } from '@bonsai-agent-studio/contracts';
 import { call, errorMessage } from '../api';
 import { useAsync } from '../hooks';
 import { ErrorBanner, Loading, PageHeader } from '../ui';
@@ -29,7 +29,7 @@ export function AppsPage({ embedded = false }: { embedded?: boolean }) {
 
   return (
     <div className={embedded ? 'settings-embed settings-centered' : 'page'}>
-      <PageHeader title="Aplicativos" subtitle="Programas do computador que o Agent Studio usa" />
+      <PageHeader title="Aplicativos" subtitle="Programas do computador que o Bonsai Agent Studio usa" />
       <ErrorBanner message={apps.error ?? issue} onClose={() => setIssue(null)} />
       {apps.loading && !apps.data ? <Loading /> : null}
       <div className="about-groups">

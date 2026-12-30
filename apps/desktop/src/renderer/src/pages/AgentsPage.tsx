@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SaveAgentInputSchema, type AgentDefinition, type PermissionMode, type SaveAgentInput, type SkillDefinition } from '@agent-studio/contracts';
+import { SaveAgentInputSchema, type AgentDefinition, type PermissionMode, type SaveAgentInput, type SkillDefinition } from '@bonsai-agent-studio/contracts';
 import { call } from '../api';
 import { accountChoices, adapterModelChoices, AUTO_MODEL_ID } from '../model-options';
 import { notifySkillsChanged } from './SkillsPage';
@@ -56,7 +56,7 @@ function exportAgent(agent: AgentDefinition, catalog: readonly SkillDefinition[]
   });
   const { id: _id, skillIds: _skills, createdAt: _c, updatedAt: _u, projectId: _project, ...rest } = agent;
   downloadJson(exportFileName('Agente', agent.name), {
-    kind: 'agent-studio/agent',
+    kind: 'bonsai-agent-studio/agent',
     schemaVersion: 2,
     agents: [{ ...rest, skillNames: linked.map((skill) => skill.name) }],
     skills: linked.map(({ name, description, contentMd }) => ({ name, description, contentMd })),

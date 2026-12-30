@@ -77,13 +77,13 @@ jobs:
           Write-Host "package.json version: $env:VERSION_APP"
 
       - name: Electron - Compile
-        run: pnpm --filter @agent-studio/desktop build
+        run: pnpm --filter @bonsai-agent-studio/desktop build
 
       - name: Electron - Build stamp
         run: node apps/desktop/scripts/write-build-stamp.mjs
 
       - name: Electron - Build
-        run: pnpm --filter @agent-studio/desktop exec electron-builder -- ${{ matrix.args }} --publish never --config electron-builder.yml
+        run: pnpm --filter @bonsai-agent-studio/desktop exec electron-builder -- ${{ matrix.args }} --publish never --config electron-builder.yml
 
       - name: Instalador - Verificar
         shell: pwsh
@@ -147,7 +147,7 @@ jobs:
           $assets = @(Get-ChildItem 'artifacts' -Recurse -File | ForEach-Object { $_.FullName })
           gh release create "v$env:VERSION_APP" @assets `
             --repo '${{ github.repository }}' `
-            --title "Agent Studio $env:VERSION_APP" `
+            --title "Bonsai Agent Studio $env:VERSION_APP" `
             --notes "Release manual. Instalador Windows (NSIS, x64 e ARM64) com latest.yml e blockmap, Linux x64 (AppImage e deb) e macOS x64 e ARM64. Instaladores não assinados."
 
       - name: Artifacts - Delete

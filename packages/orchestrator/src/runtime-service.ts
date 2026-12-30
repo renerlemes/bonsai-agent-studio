@@ -10,6 +10,7 @@ import {
   detectAdapter,
   ensureClaudeOnUserPath,
   getAdapter,
+  latestRegistryVersion,
   manageClaudeNative,
   manageNpmPackage,
   loginWithCli,
@@ -17,7 +18,7 @@ import {
   type AgentEvent,
   type AgentMcpServer,
   type AgentRunResult,
-} from '@agent-studio/agent-adapters';
+} from '@bonsai-agent-studio/agent-adapters';
 import {
   ProcessSupervisor,
   SecretRedactor,
@@ -27,8 +28,8 @@ import {
   oauthAccessExpired,
   refreshMcpGrant,
   resolveInside,
-} from '@agent-studio/agent-runtime';
-import { effectiveAgentPermission, loadProjectFileConfig, resolveEffectiveSecurity, type EffectiveSecurity } from '@agent-studio/config';
+} from '@bonsai-agent-studio/agent-runtime';
+import { effectiveAgentPermission, loadProjectFileConfig, resolveEffectiveSecurity, type EffectiveSecurity } from '@bonsai-agent-studio/config';
 import {
   StartRunInputSchema,
   TERMINAL_RUN_STATUSES,
@@ -51,9 +52,9 @@ import {
   type WorkflowRun,
   AUTOMATION_STATUS_TEXT,
   renderAutomationTemplate,
-} from '@agent-studio/contracts';
-import type { AgentStudioDatabase } from '@agent-studio/persistence';
-import { evaluateCommand } from '@agent-studio/tool-registry';
+} from '@bonsai-agent-studio/contracts';
+import type { BonsaiAgentStudioDatabase } from '@bonsai-agent-studio/persistence';
+import { evaluateCommand } from '@bonsai-agent-studio/tool-registry';
 import { recordCliUsage } from './record-usage';
 import {
   NodeExecutionError,
@@ -65,12 +66,12 @@ import {
   type NodeSnapshot,
   type ResumeState,
   type RunStore,
-} from '@agent-studio/workflow-engine';
+} from '@bonsai-agent-studio/workflow-engine';
 import { changedFiles, gitRecognizesWorkTree, isGitRepo } from './git';
 import { detectAppTools, installAppTool } from './app-tools';
 
 export interface RuntimeServiceOptions {
-  db: AgentStudioDatabase;
+  db: BonsaiAgentStudioDatabase;
   onEvent?(event: RunEvent): void;
   onRunUpdated?(runId: string, status: RunStatus, moved?: { taskId: string; columnId: string } | null): void;
   onDesktopNotice?(notice: { title: string; body: string }): void;
@@ -111,6 +112,7 @@ export class RuntimeService {
   private readonly messageRuns = new Set<string>();
   private readonly runSlots: Semaphore;
   private adapterCache: AdapterStatus[] | null = null;
+  private latestCache: { at: number; versions: Record<string, string> } | null = null;
   private appToolCache: AppToolStatus[] | null = null;
   private claudePathReady: Promise<void> | null = null;
   private loginAbort: AbortController | null = null;
@@ -122,7 +124,7 @@ export class RuntimeService {
     this.runSlots = new Semaphore(security.maxConcurrentRuns);
   }
 
-  private get db(): AgentStudioDatabase {
+  private get db(): BonsaiAgentStudioDatabase {
     return this.opts.db;
   }
 
@@ -154,12 +156,41 @@ export class RuntimeService {
       this.claudePathReady = ensureClaudeOnUserPath(os.homedir(), this.supervisor, this.opts.baseEnv).then(() => undefined);
     }
     await this.claudePathReady;
-    if (this.adapterCache && !refresh) return this.adapterCache;
-    const overrides = this.db.settings.getGlobal().adapterExecutables;
-    this.adapterCache = await Promise.all(
-      ADAPTERS.map((a) => detectAdapter(a, this.supervisor, { executableOverride: overrides[a.id] ?? null, env: this.opts.baseEnv })),
+    if (!this.adapterCache || refresh) {
+      const overrides = this.db.settings.getGlobal().adapterExecutables;
+      this.adapterCache = await Promise.all(
+        ADAPTERS.map((a) => detectAdapter(a, this.supervisor, { executableOverride: overrides[a.id] ?? null, env: this.opts.baseEnv })),
+      );
+    }
+    // `enabled` vem das configurações a cada chamada; o cache guarda só o que a detecção encontrou.
+    const disabled = new Set(this.db.settings.getGlobal().disabledAdapters);
+    return this.adapterCache.map((status) => ({ ...status, enabled: !disabled.has(status.adapterId) }));
+  }
+
+  /** Versão mais nova de cada CLI no registro npm. Guarda por 1 hora; assistente sem resposta fica fora do resultado. */
+  async latestAdapterVersions(refresh = false): Promise<Record<string, string>> {
+    const ttl = 60 * 60 * 1000;
+    if (this.latestCache && !refresh && Date.now() - this.latestCache.at < ttl) return this.latestCache.versions;
+    const found = await Promise.all(
+      ADAPTERS.map(async (a) => [a.id, await latestRegistryVersion(a, this.supervisor, { env: this.opts.baseEnv })] as const),
     );
-    return this.adapterCache;
+    const versions: Record<string, string> = {};
+    for (const [id, version] of found) if (version) versions[id] = version;
+    this.latestCache = { at: Date.now(), versions };
+    return versions;
+  }
+
+  isAdapterEnabled(adapterId: string): boolean {
+    return !this.db.settings.getGlobal().disabledAdapters.includes(adapterId);
+  }
+
+  setAdapterEnabled(adapterId: string, enabled: boolean): { disabledAdapters: string[] } {
+    if (!getAdapter(adapterId)) throw new RuntimeError('Assistente desconhecido.', 'ADAPTER_UNKNOWN');
+    const current = this.db.settings.getGlobal();
+    const rest = current.disabledAdapters.filter((id) => id !== adapterId);
+    const disabledAdapters = enabled ? rest : [...rest, adapterId];
+    this.db.settings.saveGlobal({ ...current, disabledAdapters });
+    return { disabledAdapters };
   }
 
   async appToolStatuses(refresh = false): Promise<AppToolStatus[]> {
@@ -886,6 +917,9 @@ export class RuntimeService {
       if (!agent) throw new NodeExecutionError(`Agente não encontrado: ${ctx.config.agentId}`, { retryable: false });
       const adapter = getAdapter(agent.adapterId);
       if (!adapter) throw new NodeExecutionError(`Assistente não suportado: ${agent.adapterId}`, { retryable: false });
+      if (!this.isAdapterEnabled(adapter.id)) {
+        throw new NodeExecutionError(`${adapter.displayName} está desativado em Configurações > Assistentes.`, { retryable: false });
+      }
       const project = this.db.projects.get(ctx.input.project.id);
       const policy = this.effectiveSecurity(project).policy;
       const requestedMode = ctx.config.permissionMode === 'auto' ? agent.permissions.mode : ctx.config.permissionMode;

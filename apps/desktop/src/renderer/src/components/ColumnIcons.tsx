@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { ColumnIcon } from '@agent-studio/contracts';
+import type { ColumnIcon } from '@bonsai-agent-studio/contracts';
 
 export const COLUMN_ICON_LABEL: Record<ColumnIcon, string> = {
   circle: 'Círculo',

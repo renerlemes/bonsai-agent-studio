@@ -1,4 +1,4 @@
-import type { AccountAuth, AssistantAccount } from '@agent-studio/contracts';
+import type { AccountAuth, AssistantAccount } from '@bonsai-agent-studio/contracts';
 import { ConflictError, NotFoundError, nowIso, type Sql } from '../sql';
 
 function toAccount(r: Record<string, unknown>): AssistantAccount {

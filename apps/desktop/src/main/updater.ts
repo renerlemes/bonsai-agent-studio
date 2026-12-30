@@ -1,43 +1,72 @@
 import { app } from 'electron';
 import { autoUpdater, type UpdateInfo } from 'electron-updater';
-import type { UpdateStatus } from '@agent-studio/contracts';
+import type { UpdateStatus } from '@bonsai-agent-studio/contracts';
 
 /**
- * Feed das releases do GitHub. O repositório ainda não tem release publicada:
- * a consulta responde como "nenhuma atualização".
+ * Feed das releases do GitHub. Enquanto o repositório não tiver release publicada,
+ * a consulta falha e a tela mostra que não foi possível verificar.
  * https://www.electron.build/auto-update
  * https://www.electron.build/publish#githuboptions
  */
-const GITHUB_FEED = { provider: 'github' as const, owner: 'renerlemes', repo: 'agent-studio' };
+const GITHUB_FEED = { provider: 'github' as const, owner: 'renerlemes', repo: 'bonsai-agent-studio' };
 
-export function createUpdater(onChange: (snapshot: UpdateStatus) => void): {
+type Phase = 'idle' | 'checking' | 'downloading';
+
+export function createUpdater(
+  onChange: (snapshot: UpdateStatus) => void,
+  /** Chamado uma vez por versão, só quando a verificação foi automática. */
+  onAvailable?: (version: string) => void,
+): {
   snapshot: () => UpdateStatus;
-  check: () => Promise<UpdateStatus>;
+  check: (options?: { silent?: boolean }) => Promise<UpdateStatus>;
   download: () => Promise<UpdateStatus>;
 } {
-  const state: UpdateStatus = { version: null, progress: null, busy: false };
+  const state: UpdateStatus = { version: null, progress: null, busy: false, error: null };
   const publish = (): void => onChange({ ...state });
+  let phase: Phase = 'idle';
+  /** Verificação automática: uma falha de rede não deve aparecer como erro para quem não pediu. */
+  let silent = false;
+  let notified: string | null = null;
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.forceDevUpdateConfig = !app.isPackaged;
   autoUpdater.setFeedURL(GITHUB_FEED);
 
+  const settle = (): void => {
+    phase = 'idle';
+    state.busy = false;
+  };
+
+  // O electron-updater avisa por evento e também rejeita a promise. Só a primeira falha conta.
+  const fail = (): void => {
+    if (phase === 'idle') return;
+    const checking = phase === 'checking';
+    settle();
+    state.progress = null;
+    if (checking) state.version = null;
+    state.error = silent ? null : checking ? 'Não foi possível verificar as atualizações. Confira a conexão e tente de novo' : 'Não foi possível baixar a atualização. Tente de novo';
+    publish();
+  };
+
   autoUpdater.on('update-available', (info: UpdateInfo) => {
+    settle();
+    state.progress = null;
     if (!isNewer(info.version, app.getVersion())) {
       state.version = null;
-      state.busy = false;
-      state.progress = null;
       publish();
       return;
     }
     state.version = info.version.trim().replace(/^[vV]/, '');
-    state.busy = false;
     publish();
+    if (silent && notified !== state.version) {
+      notified = state.version;
+      onAvailable?.(state.version);
+    }
   });
   autoUpdater.on('update-not-available', () => {
+    settle();
     state.version = null;
-    state.busy = false;
     state.progress = null;
     publish();
   });
@@ -46,54 +75,47 @@ export function createUpdater(onChange: (snapshot: UpdateStatus) => void): {
     publish();
   });
   autoUpdater.on('update-downloaded', () => {
-    state.busy = false;
+    settle();
     state.progress = 100;
     publish();
     autoUpdater.quitAndInstall(false, true);
   });
-  autoUpdater.on('error', () => {
-    const checking = state.busy && state.progress === null;
-    state.busy = false;
-    if (checking) {
-      state.version = null;
-      state.progress = null;
-    }
-    publish();
-  });
+  autoUpdater.on('error', fail);
 
   return {
     snapshot: () => ({ ...state }),
-    async check() {
+    async check(options = {}) {
+      if (phase !== 'idle') return { ...state };
+      phase = 'checking';
+      silent = options.silent === true;
       state.busy = true;
       state.progress = null;
+      state.error = null;
       publish();
       try {
         const result = await autoUpdater.checkForUpdates();
-        if (!result) {
+        if (!result && phase === 'checking') {
+          settle();
           state.version = null;
-          state.busy = false;
-          state.progress = null;
           publish();
         }
       } catch {
-        state.version = null;
-        state.busy = false;
-        state.progress = null;
-        publish();
+        fail();
       }
       return { ...state };
     },
     async download() {
-      if (!state.version) return { ...state };
+      if (!state.version || phase !== 'idle') return { ...state };
+      phase = 'downloading';
+      silent = false;
       state.busy = true;
       state.progress = 0;
+      state.error = null;
       publish();
       try {
         await autoUpdater.downloadUpdate();
       } catch {
-        state.busy = false;
-        state.progress = null;
-        publish();
+        fail();
       }
       return { ...state };
     },

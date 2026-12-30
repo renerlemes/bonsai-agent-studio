@@ -9,7 +9,7 @@ import {
   type SaveConnectionInput,
   type SaveProjectIntegrationBinding,
   type TaskProviderId,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 import { NotFoundError, Sql, json, nowIso, strOrNull, type Row } from '../sql';
 
 function toBinding(row: Row): ProjectIntegrationBinding {

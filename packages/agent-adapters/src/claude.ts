@@ -1,4 +1,4 @@
-import type { PermissionMode } from '@agent-studio/contracts';
+import type { PermissionMode } from '@bonsai-agent-studio/contracts';
 import { cliModel, defaultInterpret, obj, rejectUnsupportedMcp, safeJson, str, type AgentAdapter, type AgentEvent } from './types';
 
 /**
@@ -42,9 +42,12 @@ export const claudeAdapter: AgentAdapter = {
   installGuidance: [
     'No Windows, o quickstart recomenda `irm https://claude.ai/install.ps1 | iex` (https://code.claude.com/docs/en/quickstart). A remoção nativa está em https://code.claude.com/docs/en/setup.',
   ],
-  authGuidance: ['Autenticar executa `claude auth login`. A confirmação da conta abre no navegador. O Agent Studio não vê a senha nem grava o token.'],
+  authGuidance: ['Autenticar executa `claude auth login`. A confirmação da conta abre no navegador. O Bonsai Agent Studio não vê a senha nem grava o token.'],
   npmPackage: null,
   nativeInstall: 'claude-code',
+  // O instalador nativo não publica a versão mais nova; o pacote npm oficial segue as mesmas versões.
+  // https://code.claude.com/docs/en/setup
+  registryPackage: '@anthropic-ai/claude-code',
   loginArgs: ['auth', 'login'],
 
   buildInvocation(req) {
@@ -54,7 +57,7 @@ export const claudeAdapter: AgentAdapter = {
     args.push('--output-format', 'stream-json', '--verbose');
     const mode = PERMISSION_MODE[req.permission];
     if (mode) args.push('--permission-mode', mode);
-    const model = cliModel(this.id, req.model);
+    const model = cliModel(req.model);
     if (model) args.push('--model', model);
     return { args, stdin: req.prompt, env: {}, envAllow: ['ANTHROPIC_API_KEY'] };
   },

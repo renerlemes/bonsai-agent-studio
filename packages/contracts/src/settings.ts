@@ -41,10 +41,12 @@ export const GlobalSettingsSchema = z.object({
   defaultAdapterId: z.string().default('codex-cli'),
   /** Caminhos explícitos de executáveis por adapter (opcional). */
   adapterExecutables: z.record(z.string(), z.string()).default({}),
+  /** Assistentes desativados em Configurações. Não aparecem nas escolhas e não executam. */
+  disabledAdapters: z.array(z.string()).default([]),
 });
 export type GlobalSettings = z.infer<typeof GlobalSettingsSchema>;
 
-/** Configuração específica do projeto (arquivo `.agent-studio/config.json` ou banco). */
+/** Configuração específica do projeto (arquivo `.bonsai-agent-studio/config.json` ou banco). */
 export const ProjectSettingsSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   security: z

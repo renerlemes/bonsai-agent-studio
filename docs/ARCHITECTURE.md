@@ -17,7 +17,7 @@ packages/persistence      banco SQLite, migrações e repositórios
 packages/config           política de segurança; cada camada só restringe a anterior
 packages/workflow-engine  executa o grafo de um workflow
 packages/agent-runtime    sobe e controla os processos dos agentes
-packages/agent-adapters   fala com Codex, Claude Code, Gemini CLI e OpenCode
+packages/agent-adapters   fala com Codex, Claude Code, Cursor e OpenCode
 packages/tool-registry    catálogo de ferramentas e checagem de comandos
 packages/integrations     leitura de tarefas no Azure DevOps, Linear e Jira
 packages/orchestrator     junta os pacotes acima em serviços usados pelo desktop e pelo CLI
@@ -34,7 +34,7 @@ Os outros pacotes são peças separadas: banco, workflow, processos, adapters e 
 
 Esse serviço roda dentro do processo principal do Electron e, no CLI, dentro do processo do Node. Não há um processo de runtime separado.
 
-O chat usa o `ChatService` do orchestrator. Ele roda a CLI escolhida na pasta do projeto e manda os eventos para a interface. Ao abrir uma conversa nova, o serviço lê a configuração global `chatCreatesTask`: com `true`, a primeira mensagem cria uma tarefa local na coluna definida nas configurações do projeto (histórico em `task_conversations`/`task_messages`); com `false` (padrão), a conversa fica em `chat_threads`/`chat_thread_messages`, sem tarefa. As abas abertas dessas conversas (`chat_threads.is_open`) são reabertas ao iniciar o chat do projeto. Fechar a aba só marca a conversa como fechada (canal `chat.setOpen`): ela continua no histórico do projeto, de onde pode ser reaberta ou excluída (`chat.delete`). Cada mensagem leva o histórico no prompt, ou retoma a sessão da CLI quando possível. Agente pode ler e alterar arquivos do projeto. Plano e Perguntar rodam em somente leitura: Perguntar só responde no chat, e Plano grava a resposta num único markdown em `agent-studio/plans`, sem a CLI alterar os outros arquivos.
+O chat usa o `ChatService` do orchestrator. Ele roda a CLI escolhida na pasta do projeto e manda os eventos para a interface. Ao abrir uma conversa nova, o serviço lê a configuração global `chatCreatesTask`: com `true`, a primeira mensagem cria uma tarefa local na coluna definida nas configurações do projeto (histórico em `task_conversations`/`task_messages`); com `false` (padrão), a conversa fica em `chat_threads`/`chat_thread_messages`, sem tarefa. As abas abertas dessas conversas (`chat_threads.is_open`) são reabertas ao iniciar o chat do projeto. Fechar a aba só marca a conversa como fechada (canal `chat.setOpen`): ela continua no histórico do projeto, de onde pode ser reaberta ou excluída (`chat.delete`). Cada mensagem leva o histórico no prompt, ou retoma a sessão da CLI quando possível. Agente pode ler e alterar arquivos do projeto. Plano e Perguntar rodam em somente leitura: Perguntar só responde no chat, e Plano grava a resposta num único markdown em `bonsai-agent-studio/plans`, sem a CLI alterar os outros arquivos.
 
 A página Arquivos usa os canais `git.*`, que chamam o `git` do sistema na pasta do projeto (`ProcessSupervisor`, sem shell). Ela separa staged e unstaged pelo `git status --porcelain`, mostra o diff de cada lado e permite `stage`, `unstage` e descartar as alterações unstaged (`git restore --worktree` ou `git clean -f` para não rastreado). Cada ação fica no `audit_log`. Descartar pede confirmação e é recusado enquanto houver execução ativa no projeto. Na área de commit é possível trocar de branch ou criar um novo (`git.branches`, `git.checkout` via `git switch`); a troca também é auditada e recusada com execução ativa.
 
@@ -62,6 +62,8 @@ A interface é empacotada com Vite. O processo principal e o preload são empaco
 
 ## Distribuição
 
-`pnpm dist:win` gera o instalador NSIS em `apps/desktop/release/`. O workflow `.github/workflows/release.yml` é manual e publica Windows (x64 e ARM64), Linux x64 (AppImage e deb) e macOS (x64 e ARM64) numa GitHub Release. Ainda não foi executado.
+`pnpm dist:win` gera o instalador NSIS em `apps/desktop/release/`. O workflow `.github/workflows/release.yml` é manual e publica Windows (x64 e ARM64), Linux x64 (AppImage e deb) e macOS (x64 e ARM64) numa GitHub Release. Ainda não foi executado. O gatilho `push` na `main` está comentado; só o `workflow_dispatch` está ativo.
+
+A versão publicada é gerada no workflow (`timestamp.run_number.run_attempt`) e gravada no `package.json` do desktop antes do build. O aplicativo empacotado consulta as releases do GitHub 15 segundos depois de abrir e a cada 6 horas (`apps/desktop/src/main/updater.ts`). Se há versão mais nova, mostra uma notificação e um ponto no ícone de Configurações. O download e a instalação são feitos em Configurações > Sobre. Em desenvolvimento só a verificação manual funciona.
 
 Não há assinatura nem notarização. No Windows o SmartScreen avisa editor desconhecido. A atualização automática usa electron-updater e, no Windows, depende de build assinado. No macOS falta notarização. No Linux, o cofre de segredos depende de libsecret ou kwallet.

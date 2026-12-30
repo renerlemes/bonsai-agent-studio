@@ -1,5 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
-import { NODE_CONFIG_SCHEMAS, type NodeType, type ValidationIssue, type WorkflowGraph } from '@agent-studio/contracts';
+import { NODE_CONFIG_SCHEMAS, type NodeType, type ValidationIssue, type WorkflowGraph } from '@bonsai-agent-studio/contracts';
 
 export interface StudioNodeData extends Record<string, unknown> {
   nodeType: NodeType;

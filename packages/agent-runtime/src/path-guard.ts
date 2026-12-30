@@ -30,7 +30,7 @@ export function isInside(root: string, candidate: string): boolean {
 
 /**
  * Resolve `relative` dentro de `root`, seguindo symlinks, e falha se escapar.
- * Observação: isto restringe caminhos passados pelo Agent Studio; não é uma sandbox do SO
+ * Observação: isto restringe caminhos passados pelo Bonsai Agent Studio; não é uma sandbox do SO
  * (um processo filho ainda pode acessar outros caminhos por conta própria).
  */
 export function resolveInside(root: string, relative: string): string {

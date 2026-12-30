@@ -1,11 +1,11 @@
 {
-  "name": "@agent-studio/runtime",
+  "name": "@bonsai-agent-studio/runtime",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Host headless do runtime do Agent Studio (CLI)",
+  "description": "Host headless do runtime do Bonsai Agent Studio (CLI)",
   "bin": {
-    "agent-studio-runtime": "dist/cli.cjs"
+    "bonsai-agent-studio-runtime": "dist/cli.cjs"
   },
   "scripts": {
     "build": "node build.mjs",
@@ -13,11 +13,11 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
-    "@agent-studio/contracts": "workspace:*",
-    "@agent-studio/orchestrator": "workspace:*",
-    "@agent-studio/persistence": "workspace:*",
-    "@agent-studio/workflow-engine": "workspace:*",
-    "@agent-studio/testing": "workspace:*",
+    "@bonsai-agent-studio/contracts": "workspace:*",
+    "@bonsai-agent-studio/orchestrator": "workspace:*",
+    "@bonsai-agent-studio/persistence": "workspace:*",
+    "@bonsai-agent-studio/workflow-engine": "workspace:*",
+    "@bonsai-agent-studio/testing": "workspace:*",
     "esbuild": "0.28.2"
   }
 }

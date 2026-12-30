@@ -15,7 +15,7 @@ import {
   type ColumnAutomationStatus,
   type ColumnIcon,
   type Task,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 import { call } from '../api';
 import { layoutCenter, mergeColumnDrafts, rememberEdges, shiftColumn, shiftNeighbor, slide } from '../column-order';
 import { useAction } from '../hooks';

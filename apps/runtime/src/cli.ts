@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { TERMINAL_RUN_STATUSES, WorkflowExportSchema, type RunEvent, type RunStatus } from '@agent-studio/contracts';
-import { RuntimeService, ensureDefaultAgents, ensureDefaultSkills } from '@agent-studio/orchestrator';
-import { AgentStudioDatabase } from '@agent-studio/persistence';
-import { validateWorkflow } from '@agent-studio/workflow-engine';
+import { TERMINAL_RUN_STATUSES, WorkflowExportSchema, type RunEvent, type RunStatus } from '@bonsai-agent-studio/contracts';
+import { RuntimeService, ensureDefaultAgents, ensureDefaultSkills } from '@bonsai-agent-studio/orchestrator';
+import { BonsaiAgentStudioDatabase } from '@bonsai-agent-studio/persistence';
+import { validateWorkflow } from '@bonsai-agent-studio/workflow-engine';
 
 export interface CliIo {
   out(line: string): void;
@@ -15,9 +15,9 @@ export interface CliIo {
   env: NodeJS.ProcessEnv;
 }
 
-export const USAGE = `Agent Studio — runtime headless
+export const USAGE = `Bonsai Agent Studio — runtime headless
 
-Uso: agent-studio-runtime <comando> [opções]
+Uso: bonsai-agent-studio-runtime <comando> [opções]
 
 Comandos:
   status                         Detecta as CLIs de agentes instaladas
@@ -46,7 +46,7 @@ export function defaultDbPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform 
       : platform === 'darwin'
         ? path.join(home, 'Library', 'Application Support')
         : (env.XDG_CONFIG_HOME ?? path.join(home, '.config'));
-  return path.join(base, 'Agent Studio', 'agent-studio.db');
+  return path.join(base, 'Bonsai Agent Studio', 'bonsai-agent-studio.db');
 }
 
 function formatEvent(e: RunEvent): string {
@@ -116,12 +116,12 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     return result.valid ? 0 : 1;
   }
 
-  const dbPath = values.db ?? io.env.AGENT_STUDIO_DB ?? defaultDbPath(io.env);
+  const dbPath = values.db ?? io.env.BONSAI_AGENT_STUDIO_DB ?? defaultDbPath(io.env);
   if (command !== 'status' && !existsSync(dbPath)) {
     io.err(`Banco não encontrado: ${dbPath}. Abra o aplicativo desktop uma vez ou use --db.`);
     return 1;
   }
-  const db = AgentStudioDatabase.open({ filename: command === 'status' ? ':memory:' : dbPath, cipher: null });
+  const db = BonsaiAgentStudioDatabase.open({ filename: command === 'status' ? ':memory:' : dbPath, cipher: null });
   if (command !== 'status') {
     ensureDefaultSkills(db);
     ensureDefaultAgents(db);
@@ -188,7 +188,7 @@ interface RuntimeListeners {
 async function executeRun(
   runtime: RuntimeService,
   listeners: RuntimeListeners,
-  db: AgentStudioDatabase,
+  db: BonsaiAgentStudioDatabase,
   io: CliIo,
   opts: { workflowId?: string; projectId?: string; taskId?: string; rejectApprovals: boolean; json: boolean },
 ): Promise<number> {

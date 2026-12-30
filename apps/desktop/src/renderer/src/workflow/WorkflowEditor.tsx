@@ -14,7 +14,7 @@ import {
   type NodeChange,
   type NodeTypes,
 } from '@xyflow/react';
-import { TERMINAL_RUN_STATUSES, type NodeType, type ValidationIssue, type WorkflowDefinition, type WorkflowGraph } from '@agent-studio/contracts';
+import { TERMINAL_RUN_STATUSES, type NodeType, type ValidationIssue, type WorkflowDefinition, type WorkflowGraph } from '@bonsai-agent-studio/contracts';
 import { call, subscribe } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';

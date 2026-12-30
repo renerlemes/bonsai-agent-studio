@@ -10,7 +10,7 @@ import {
   type WorkflowEdge,
   type WorkflowGraph,
   type WorkflowNode,
-} from '@agent-studio/contracts';
+} from '@bonsai-agent-studio/contracts';
 import { evaluateCondition } from './context';
 import { StateMachine } from './state-machine';
 import { parseNodeConfig, topologicalOrder } from './validate';

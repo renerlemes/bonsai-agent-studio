@@ -1,15 +1,20 @@
-import type { AdapterStatus, AssistantAccount } from '@agent-studio/contracts';
+import type { AdapterStatus, AssistantAccount } from '@bonsai-agent-studio/contracts';
 import { ASSISTANT_MODELS, assistantConfigured, type AssistantModel } from './assistant-models';
-import { listedAssistants } from './listed-assistants';
+import { enabledAssistants } from './listed-assistants';
 import type { MenuSelectOption } from './ui';
 
 const SETUP_LABEL = 'Necessário configuração';
-/** A CLI escolhe o modelo. No Gemini este id é enviado; nas outras a flag `--model` fica de fora. */
+/** A CLI escolhe o modelo. Este id não vai para a flag `--model`. */
 export const AUTO_MODEL_ID = 'auto';
 const AUTO_DESCRIPTION = 'Escolhe conforme o contexto';
 
 function catalog(assistant: AdapterStatus): readonly AssistantModel[] {
   return assistant.models.length > 0 ? assistant.models : (ASSISTANT_MODELS[assistant.adapterId] ?? []);
+}
+
+/** Modelos que o app oferece para o assistente, sem a opção Auto. */
+export function assistantModels(assistant: AdapterStatus): readonly AssistantModel[] {
+  return catalog(assistant);
 }
 
 function withAuto(models: readonly AssistantModel[]): AssistantModel[] {
@@ -19,7 +24,7 @@ function withAuto(models: readonly AssistantModel[]): AssistantModel[] {
 
 /** Mesma lista do chat: assistente e modelo, no formato `adapterId:modelId`. */
 export function modelChoices(statuses: readonly AdapterStatus[] | undefined): MenuSelectOption[] {
-  return listedAssistants(statuses).flatMap((assistant) => {
+  return enabledAssistants(statuses).flatMap((assistant) => {
     if (!assistantConfigured(assistant)) {
       return [{ id: `${assistant.adapterId}:setup`, label: SETUP_LABEL, group: assistant.displayName, disabled: true }];
     }
@@ -36,7 +41,7 @@ export function modelChoices(statuses: readonly AdapterStatus[] | undefined): Me
 /** Contas agrupadas pelo assistente. O id é o da conta. */
 export function accountChoices(statuses: readonly AdapterStatus[] | undefined, accounts: readonly AssistantAccount[] | undefined): MenuSelectOption[] {
   const list = accounts ?? [];
-  return listedAssistants(statuses).flatMap((assistant) => {
+  return enabledAssistants(statuses).flatMap((assistant) => {
     const own = list.filter((account) => account.adapterId === assistant.adapterId).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     if (!assistant.installed || own.length === 0) {
       return [{ id: `${assistant.adapterId}:setup`, label: SETUP_LABEL, group: assistant.displayName, disabled: true }];
@@ -57,7 +62,7 @@ export function accountChoices(statuses: readonly AdapterStatus[] | undefined, a
 
 /** Modelos do assistente da conta escolhida. Auto fica sempre no topo. */
 export function adapterModelChoices(statuses: readonly AdapterStatus[] | undefined, adapterId: string | undefined): MenuSelectOption[] {
-  const assistant = listedAssistants(statuses).find((item) => item.adapterId === adapterId);
+  const assistant = enabledAssistants(statuses).find((item) => item.adapterId === adapterId);
   if (!assistant?.installed) return [];
   return withAuto(catalog(assistant)).map((item) => ({
     id: item.id,

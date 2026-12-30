@@ -1,4 +1,4 @@
-import { TERMINAL_NODE_STATUSES, TERMINAL_RUN_STATUSES, type NodeRun, type RunEvent, type RunStatus, type Task, type WorkflowRun } from '@agent-studio/contracts';
+import { TERMINAL_NODE_STATUSES, TERMINAL_RUN_STATUSES, type NodeRun, type RunEvent, type RunStatus, type Task, type WorkflowRun } from '@bonsai-agent-studio/contracts';
 
 const ACTIVE_RUN: ReadonlySet<RunStatus> = new Set(['PENDING', 'STARTING', 'RUNNING', 'WAITING_INPUT', 'WAITING_APPROVAL']);
 
@@ -342,7 +342,7 @@ export function processCommandLine(command: string | null, args: readonly string
 }
 
 function mcpDisplayName(override: string): string | null {
-  const key = /^mcp_servers\.(?:agent_studio_)?([^.=\s]+)/.exec(override)?.[1];
+  const key = /^mcp_servers\.(?:bonsai_agent_studio_)?([^.=\s]+)/.exec(override)?.[1];
   if (!key) return null;
   const words = key.split('-').filter(Boolean).map((word) => word.charAt(0).toUpperCase() + word.slice(1));
   return words.length > 0 ? words.join(' ') : null;

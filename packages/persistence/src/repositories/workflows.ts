@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { SaveWorkflowInputSchema, WorkflowGraphSchema, type SaveWorkflowInput, type WorkflowDefinition } from '@agent-studio/contracts';
+import { SaveWorkflowInputSchema, WorkflowGraphSchema, type SaveWorkflowInput, type WorkflowDefinition } from '@bonsai-agent-studio/contracts';
 import { NotFoundError, json, nowIso, strOrNull, type Row, type Sql } from '../sql';
 
 export class WorkflowsRepository {

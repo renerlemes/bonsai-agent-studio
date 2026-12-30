@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // DUBLÊ DE TESTE — não é o Codex CLI real.
-// Emula o formato JSONL documentado de `codex exec --json` para testes automatizados do Agent Studio.
+// Emula o formato JSONL documentado de `codex exec --json` para testes automatizados do Bonsai Agent Studio.
 // Palavras-chave no prompt controlam o comportamento:
 //   WRITE_FILE:<nome>  cria o arquivo no diretório --cd e emite file_change
 //   FAIL               emite turn.failed e sai com código 1

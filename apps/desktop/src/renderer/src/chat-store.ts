@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { ChatEvent, ChatThreadSummary, ChatToolStatus, ChatTranscript } from '@agent-studio/contracts';
+import type { ChatEvent, ChatThreadSummary, ChatToolStatus, ChatTranscript } from '@bonsai-agent-studio/contracts';
 import { call, subscribe } from './api';
 
 export type ChatPart =

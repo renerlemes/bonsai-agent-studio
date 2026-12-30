@@ -1,4 +1,4 @@
-import type { Approval, RunEventType, RunStatus, WorkflowNode } from '@agent-studio/contracts';
+import type { Approval, RunEventType, RunStatus, WorkflowNode } from '@bonsai-agent-studio/contracts';
 import type { NodeSnapshot, RunStore } from './executor';
 
 export interface MemoryEvent {

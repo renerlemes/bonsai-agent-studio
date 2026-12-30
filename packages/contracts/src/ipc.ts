@@ -97,6 +97,8 @@ export const UpdateStatusSchema = z.object({
   version: z.string().nullable(),
   progress: z.number().nullable(),
   busy: z.boolean(),
+  /** Falha da última verificação ou download pedidos pelo usuário. */
+  error: z.string().nullable(),
 });
 export type UpdateStatus = z.infer<typeof UpdateStatusSchema>;
 
@@ -208,6 +210,8 @@ export const ipcContract = {
   'adapters.install': z.object({ adapterId: z.string().trim().min(1).max(80) }),
   'adapters.remove': z.object({ adapterId: z.string().trim().min(1).max(80) }),
   'adapters.login': z.object({ adapterId: z.string().trim().min(1).max(80) }),
+  'adapters.latestVersions': z.object({ refresh: z.boolean().default(false) }).default({ refresh: false }),
+  'adapters.setEnabled': z.object({ adapterId: z.string().trim().min(1).max(80), enabled: z.boolean() }),
   'apps.status': z.object({ refresh: z.boolean().default(false) }).default({ refresh: false }),
   'apps.install': z.object({ appId: AppToolIdSchema }),
   'accounts.list': z.object({ adapterId: z.string().trim().min(1).max(80).optional() }).default({}),
@@ -359,6 +363,10 @@ export interface IpcOutputs {
   'adapters.install': { ok: boolean; message: string };
   'adapters.remove': { ok: boolean; message: string };
   'adapters.login': { ok: boolean; message: string };
+  /** Versão mais nova por assistente (`adapterId` → versão). Quem não respondeu não aparece. */
+  'adapters.latestVersions': Record<string, string>;
+  /** Lista completa dos assistentes desativados depois da troca. */
+  'adapters.setEnabled': { disabledAdapters: string[] };
   'apps.status': AppToolStatus[];
   'apps.install': { ok: boolean; message: string };
   'accounts.list': AssistantAccount[];
@@ -412,8 +420,8 @@ export interface IpcEvents {
 }
 export type IpcEventName = keyof IpcEvents;
 
-/** API exposta pelo preload em `window.agentStudio`. */
-export interface AgentStudioBridge {
+/** API exposta pelo preload em `window.bonsaiAgentStudio`. */
+export interface BonsaiAgentStudioBridge {
   invoke<C extends IpcChannel>(channel: C, input?: IpcInput<C>): Promise<IpcResult<IpcOutputs[C]>>;
   on<E extends IpcEventName>(event: E, listener: (payload: IpcEvents[E]) => void): () => void;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { SaveSkillInput, SkillDefinition } from '@agent-studio/contracts';
+import type { SaveSkillInput, SkillDefinition } from '@bonsai-agent-studio/contracts';
 import { call } from '../api';
 import { useApp } from '../app-context';
 import { useAction, useAsync } from '../hooks';
@@ -31,7 +31,7 @@ function parseSkillFile(text: string, fileFallbackName: string): Omit<SaveSkillI
   };
 }
 
-const SKILLS_CHANGED = 'agent-studio:skills-changed';
+const SKILLS_CHANGED = 'bonsai-agent-studio:skills-changed';
 
 export function notifySkillsChanged(): void {
   window.dispatchEvent(new Event(SKILLS_CHANGED));
@@ -39,7 +39,7 @@ export function notifySkillsChanged(): void {
 
 function exportSkill(skill: SkillDefinition) {
   const { id: _id, projectId: _p, createdAt: _c, updatedAt: _u, ...data } = skill;
-  downloadJson(exportFileName('Skill', skill.name), { kind: 'agent-studio/skill', schemaVersion: 1, skill: data });
+  downloadJson(exportFileName('Skill', skill.name), { kind: 'bonsai-agent-studio/skill', schemaVersion: 1, skill: data });
 }
 
 export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnly?: boolean; embedded?: boolean }) {
@@ -67,7 +67,7 @@ export function SkillsPage({ globalOnly = false, embedded = false }: { globalOnl
       const trimmed = text.trimStart();
       if (trimmed.startsWith('{')) {
         const parsed = JSON.parse(trimmed) as { kind?: string; skill?: SaveSkillInput } & SaveSkillInput;
-        const s = parsed.kind === 'agent-studio/skill' && parsed.skill ? parsed.skill : parsed;
+        const s = parsed.kind === 'bonsai-agent-studio/skill' && parsed.skill ? parsed.skill : parsed;
         input = { ...s, id: undefined, ...scope() };
       } else input = { ...parseSkillFile(text, 'Skill importada'), ...scope() };
       await call('skills.save', input);

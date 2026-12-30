@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { Project, ProjectGroup } from '@agent-studio/contracts';
+import type { Project, ProjectGroup } from '@bonsai-agent-studio/contracts';
 
 export type PageId = 'dashboard' | 'board' | 'chat' | 'files' | 'projects' | 'tasks' | 'agents' | 'skills' | 'mcp' | 'workflows' | 'runs' | 'assistants' | 'integrations' | 'plugins' | 'settings';
 

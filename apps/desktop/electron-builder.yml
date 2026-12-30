@@ -1,10 +1,10 @@
 # Configuração do electron-builder (https://www.electron.build/configuration)
 # Todo o código (main, preload, renderer e pacotes do workspace) já está em bundle em dist/,
 # por isso nenhum node_modules é empacotado e não há módulos nativos para recompilar.
-appId: dev.agentstudio.desktop
-productName: Agent Studio
+appId: dev.bonsaiagentstudio.desktop
+productName: Bonsai Agent Studio
 icon: build/icon.png
-copyright: Copyright © 2026 Agent Studio
+copyright: Copyright © 2026 Bonsai Agent Studio
 directories:
   output: release
 files:
@@ -19,31 +19,31 @@ extraResources:
     to: icon.ico
 asar: true
 npmRebuild: false
-# Releases em https://github.com/renerlemes/agent-studio (ainda sem release publicada).
+# Releases em https://github.com/renerlemes/bonsai-agent-studio (ainda sem release publicada).
 publish:
   provider: github
   owner: renerlemes
-  repo: agent-studio
+  repo: bonsai-agent-studio
 win:
   icon: build/icon.ico
   # Sem arch fixa: `electron-builder --win` usa a da máquina. O workflow passa `--x64 --arm64`.
   target: nsis
-  artifactName: Agent-Studio-Setup-${version}-${arch}.${ext}
+  artifactName: Bonsai-Agent-Studio-Setup-${version}-${arch}.${ext}
   # Assinatura de código ainda não configurada (ver docs/ARCHITECTURE.md).
   signAndEditExecutable: true
 linux:
   target:
     - AppImage
     - deb
-  artifactName: Agent-Studio-${version}-linux-${arch}.${ext}
-  executableName: agent-studio
-  maintainer: Agent Studio
+  artifactName: Bonsai-Agent-Studio-${version}-linux-${arch}.${ext}
+  executableName: bonsai-agent-studio
+  maintainer: Bonsai Agent Studio
   category: Development
 mac:
   target:
     - dmg
     - zip
-  artifactName: Agent-Studio-${version}-mac-${arch}.${ext}
+  artifactName: Bonsai-Agent-Studio-${version}-mac-${arch}.${ext}
   category: public.app-category.developer-tools
   # Sem certificado Apple. O workflow também define CSC_IDENTITY_AUTO_DISCOVERY=false.
   identity: null
@@ -54,5 +54,5 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Agent Studio
+  shortcutName: Bonsai Agent Studio
   deleteAppDataOnUninstall: false
