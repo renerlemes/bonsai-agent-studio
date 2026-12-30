@@ -21,7 +21,7 @@ export function createUpdater(
   check: (options?: { silent?: boolean }) => Promise<UpdateStatus>;
   download: () => Promise<UpdateStatus>;
 } {
-  const state: UpdateStatus = { version: null, progress: null, busy: false, error: null };
+  const state: UpdateStatus = { version: null, releaseDate: null, progress: null, busy: false, error: null };
   const publish = (): void => onChange({ ...state });
   let phase: Phase = 'idle';
   /** Verificação automática: uma falha de rede não deve aparecer como erro para quem não pediu. */
@@ -37,6 +37,10 @@ export function createUpdater(
     phase = 'idle';
     state.busy = false;
   };
+  const clearVersion = (): void => {
+    state.version = null;
+    state.releaseDate = null;
+  };
 
   // O electron-updater avisa por evento e também rejeita a promise. Só a primeira falha conta.
   const fail = (): void => {
@@ -44,7 +48,7 @@ export function createUpdater(
     const checking = phase === 'checking';
     settle();
     state.progress = null;
-    if (checking) state.version = null;
+    if (checking) clearVersion();
     state.error = silent ? null : checking ? 'Não foi possível verificar as atualizações. Confira a conexão e tente de novo' : 'Não foi possível baixar a atualização. Tente de novo';
     publish();
   };
@@ -53,11 +57,12 @@ export function createUpdater(
     settle();
     state.progress = null;
     if (!isNewer(info.version, app.getVersion())) {
-      state.version = null;
+      clearVersion();
       publish();
       return;
     }
     state.version = info.version.trim().replace(/^[vV]/, '');
+    state.releaseDate = typeof info.releaseDate === 'string' && !Number.isNaN(Date.parse(info.releaseDate)) ? info.releaseDate : null;
     publish();
     if (silent && notified !== state.version) {
       notified = state.version;
@@ -66,7 +71,7 @@ export function createUpdater(
   });
   autoUpdater.on('update-not-available', () => {
     settle();
-    state.version = null;
+    clearVersion();
     state.progress = null;
     publish();
   });
@@ -96,7 +101,7 @@ export function createUpdater(
         const result = await autoUpdater.checkForUpdates();
         if (!result && phase === 'checking') {
           settle();
-          state.version = null;
+          clearVersion();
           publish();
         }
       } catch {

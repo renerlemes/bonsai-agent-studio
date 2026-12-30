@@ -82,6 +82,8 @@ const Empty = z.object({}).strict().default({});
 
 export const AppInfoSchema = z.object({
   version: z.string(),
+  /** Data (ISO) em que o instalador foi gerado; nula fora de um build empacotado. */
+  buildDate: z.string().nullable(),
   electron: z.string(),
   node: z.string(),
   chrome: z.string(),
@@ -95,6 +97,8 @@ export type AppInfo = z.infer<typeof AppInfoSchema>;
 
 export const UpdateStatusSchema = z.object({
   version: z.string().nullable(),
+  /** Data (ISO) da release disponível, vinda do `releaseDate` do latest.yml. */
+  releaseDate: z.string().nullable(),
   progress: z.number().nullable(),
   busy: z.boolean(),
   /** Falha da última verificação ou download pedidos pelo usuário. */

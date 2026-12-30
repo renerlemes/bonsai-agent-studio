@@ -390,7 +390,7 @@ function AdapterCard({
               </div>
             </section>
           ) : null}
-          {a.manageable ? (
+          {a.manageable && (!installed || a.removable) ? (
             <section className="about-group">
               <h2>Outros</h2>
               <div className="settings-sheet">

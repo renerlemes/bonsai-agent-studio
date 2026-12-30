@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const isWindows = process.platform === 'win32';
@@ -105,7 +105,8 @@ export function toSpawnTarget(executable: string, env: NodeJS.ProcessEnv = proce
     return { command: resolved, prefixArgs: [], resolvedFrom: resolved };
   }
   const shimDir = path.dirname(resolved);
-  const { script, exe } = parseCmdShim(readFileSync(resolved, 'utf8'), shimDir);
+  const content = readFileSync(resolved, 'utf8');
+  const { script, exe } = parseCmdShim(content, shimDir);
   if (exe && existsSync(exe)) return { command: exe, prefixArgs: [], resolvedFrom: resolved };
   if (script && existsSync(script)) {
     const localNode = path.join(shimDir, 'node.exe');
@@ -113,5 +114,38 @@ export function toSpawnTarget(executable: string, env: NodeJS.ProcessEnv = proce
     if (!node) throw new ExecutableNotFoundError('node');
     return { command: node, prefixArgs: [script], resolvedFrom: resolved };
   }
+  const versioned = resolveCursorAgentLauncher(content, shimDir);
+  if (versioned) return { command: versioned.node, prefixArgs: [versioned.index], resolvedFrom: resolved };
   throw new UnsupportedLauncherError(resolved);
+}
+
+const CURSOR_VERSION_DIR = /^\d{4}\.\d{1,2}\.\d{1,2}(-\d{2}-\d{2}-\d{2})?-[a-f0-9]+$/;
+
+/**
+ * Launcher do instalador oficial do Cursor CLI no Windows: `cursor-agent.cmd` chama `cursor-agent.ps1`, que roda
+ * `versions\<versão mais recente>\node.exe index.js`. Vai direto ao node: sem PowerShell e sem reinterpretar os argumentos.
+ * Só vale para launchers que apontam para `cursor-agent.ps1` e têm a pasta `versions` ao lado.
+ */
+function resolveCursorAgentLauncher(content: string, shimDir: string): { node: string; index: string } | null {
+  if (!/cursor-agent\.ps1/i.test(content)) return null;
+  const versionsDir = path.join(shimDir, 'versions');
+  let names: string[];
+  try {
+    names = readdirSync(versionsDir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && CURSOR_VERSION_DIR.test(d.name))
+      .map((d) => d.name);
+  } catch {
+    return null;
+  }
+  const dateKey = (name: string): number => {
+    const [year = 0, month = 0, day = 0] = (name.split('-')[0] ?? '').split('.').map(Number);
+    return year * 10000 + month * 100 + day;
+  };
+  names.sort((a, b) => dateKey(b) - dateKey(a));
+  for (const name of names) {
+    const node = path.join(versionsDir, name, 'node.exe');
+    const index = path.join(versionsDir, name, 'index.js');
+    if (existsSync(node) && existsSync(index)) return { node, index };
+  }
+  return null;
 }

@@ -157,6 +157,7 @@ export async function detectAdapter(
     capabilities: adapter.capabilities,
     docsUrl: adapter.docsUrl,
     manageable: adapter.npmPackage !== null || adapter.nativeInstall !== null,
+    removable: adapter.npmPackage !== null || adapter.nativeInstall === 'claude-code',
     canLogin: (adapter.loginArgs?.length ?? 0) > 0,
     models: [],
     checkedAt: new Date().toISOString(),
@@ -388,15 +389,90 @@ export async function ensureClaudeOnUserPath(home: string, supervisor: ProcessSu
  * Testes não podem dar spawn nessa linha: o Defender classifica o quickstart como Trojan:Win32/Command.A!ml.
  */
 export function claudeNativeInstallArgs(): string[] {
+  return powershellInstallArgs(CLAUDE_NATIVE_INSTALL_COMMAND);
+}
+
+function powershellInstallArgs(installCommand: string): string[] {
   const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
   const modules = path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
   const quoted = `'${modules.replace(/'/g, "''")}'`;
   const command = [
     `$env:PSModulePath = ${quoted} + ';' + $env:PSModulePath`,
     'Import-Module Microsoft.PowerShell.Utility',
-    CLAUDE_NATIVE_INSTALL_COMMAND,
+    installCommand,
   ].join('; ');
   return ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command];
+}
+
+/**
+ * Comando oficial do Cursor CLI no Windows PowerShell: https://cursor.com/docs/cli/overview
+ * O script baixa a versão atual para `%LOCALAPPDATA%\cursor-agent` e põe essa pasta no PATH do usuário.
+ * Mesmo aviso do Claude: testes não podem dar spawn nessa linha.
+ */
+export const CURSOR_NATIVE_INSTALL_COMMAND = "irm 'https://cursor.com/install?win32=true' | iex";
+
+export function cursorNativeInstallArgs(): string[] {
+  return powershellInstallArgs(CURSOR_NATIVE_INSTALL_COMMAND);
+}
+
+/** Launcher que o instalador do Cursor CLI deixa em `%LOCALAPPDATA%\cursor-agent`. */
+export function cursorNativeExecutable(env: NodeJS.ProcessEnv, home: string): string {
+  const localAppData = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local');
+  return path.win32.join(localAppData, 'cursor-agent', 'cursor-agent.cmd');
+}
+
+/**
+ * Instala o Cursor CLI pelo script oficial. Não faz login e não remove: o Cursor não documenta desinstalador,
+ * e a pasta de instalação também guarda dados dos agentes.
+ */
+export async function manageCursorNative(
+  action: 'install' | 'remove',
+  supervisor: ProcessSupervisor,
+  opts: { env?: NodeJS.ProcessEnv; cwd?: string; home?: string } = {},
+): Promise<{ ok: boolean; message: string; executablePath: string | null }> {
+  if (process.platform !== 'win32') {
+    return { ok: false, message: 'A instalação automática do Cursor CLI está disponível no Windows. Nos outros sistemas, siga a documentação oficial.', executablePath: null };
+  }
+  if (action === 'remove') {
+    return { ok: false, message: 'O Cursor CLI não tem desinstalador oficial. Remova a pasta %LOCALAPPDATA%\\cursor-agent manualmente.', executablePath: null };
+  }
+  const home = opts.home ?? os.homedir();
+  const env = opts.env ?? process.env;
+  const lines: string[] = [];
+  const result = await supervisor.run(
+    {
+      executable: 'powershell',
+      args: cursorNativeInstallArgs(),
+      cwd: opts.cwd ?? home,
+      env: buildChildEnv(env),
+      timeoutMs: 5 * 60 * 1000,
+      maxOutputBytes: 1024 * 1024,
+      label: 'powershell cursor-install',
+    },
+    {
+      onLine: (_stream, line) => {
+        lines.push(line);
+        if (lines.length > 30) lines.shift();
+      },
+    },
+  );
+  if (result.state === 'exited' && result.exitCode === 0) {
+    return {
+      ok: true,
+      message: 'Cursor CLI instalado. Falta autenticar a conta.',
+      executablePath: cursorNativeExecutable(env, home),
+    };
+  }
+  if (result.state === 'failed_to_start' && /não encontrado/i.test(result.error ?? '')) {
+    return { ok: false, message: 'PowerShell não encontrado no PATH.', executablePath: null };
+  }
+  const detail = lines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(-4)
+    .join(' ');
+  const why = detail || result.error || result.reason || `A instalação terminou com código ${result.exitCode ?? 'desconhecido'}.`;
+  return { ok: false, message: why.slice(0, 400), executablePath: null };
 }
 
 export interface ClaudeNativePaths {

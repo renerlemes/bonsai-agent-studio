@@ -619,11 +619,15 @@ function DatabaseSection({ onImported }: { onImported: (settings: GlobalSettings
   );
 }
 
+function formatReleaseDate(iso: string): string {
+  return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
 function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loading: boolean; error: string | null }) {
   const restart = useAction();
   const { openIntro } = useApp();
   const relaunch = () => restart.run(() => call('app.relaunch', {}));
-  const [update, setUpdate] = useState<UpdateStatus>({ version: null, progress: null, busy: false, error: null });
+  const [update, setUpdate] = useState<UpdateStatus>({ version: null, releaseDate: null, progress: null, busy: false, error: null });
   useEffect(() => subscribe('update.status', setUpdate), []);
   useEffect(() => {
     void call('update.status', {})
@@ -641,7 +645,7 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
     : update.busy && update.progress === null
       ? 'Verificando…'
       : update.version
-        ? `Disponível: ${update.version}`
+        ? `Disponível: ${update.version}${update.releaseDate ? ` (lançada em ${formatReleaseDate(update.releaseDate)})` : ''}`
         : 'Nenhuma atualização encontrada';
   return (
     <div className="about-groups">
@@ -651,7 +655,10 @@ function AboutSection({ info, loading, error }: { info: AppInfo | undefined; loa
         <div className="settings-sheet">
           <div className="settings-row">
             <span className="settings-row-label">Versão</span>
-            <span className="about-value">{loading ? '…' : (info?.version ?? '—')}</span>
+            <span className="about-value">
+              {loading ? '…' : (info?.version ?? '—')}
+              {info?.buildDate ? ` · gerada em ${formatReleaseDate(info.buildDate)}` : ''}
+            </span>
           </div>
           <div className="settings-row">
             <div>

@@ -12,6 +12,7 @@ import {
   getAdapter,
   latestRegistryVersion,
   manageClaudeNative,
+  manageCursorNative,
   manageNpmPackage,
   loginWithCli,
   runAgentProcess,
@@ -209,9 +210,12 @@ export class RuntimeService {
   async manageAdapter(adapterId: string, action: 'install' | 'remove'): Promise<{ ok: boolean; message: string }> {
     const adapter = getAdapter(adapterId);
     if (!adapter) return { ok: false, message: 'Assistente desconhecido.' };
-    const result = adapter.nativeInstall
-      ? await manageClaudeNative(action, this.supervisor, { env: this.opts.baseEnv, home: os.homedir() })
-      : await manageNpmPackage(adapter, action, this.supervisor, { env: this.opts.baseEnv });
+    const result =
+      adapter.nativeInstall === 'claude-code'
+        ? await manageClaudeNative(action, this.supervisor, { env: this.opts.baseEnv, home: os.homedir() })
+        : adapter.nativeInstall === 'cursor-cli'
+          ? await manageCursorNative(action, this.supervisor, { env: this.opts.baseEnv, home: os.homedir() })
+          : await manageNpmPackage(adapter, action, this.supervisor, { env: this.opts.baseEnv });
     const executablePath: string | null =
       'executablePath' in result && typeof result.executablePath === 'string' ? result.executablePath : null;
     const current = this.db.settings.getGlobal();

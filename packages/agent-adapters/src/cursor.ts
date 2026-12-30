@@ -58,7 +58,7 @@ export const cursorAdapter: AgentAdapter = {
   ],
   authGuidance: ['Autenticar executa `cursor-agent login`. A confirmação da conta abre no navegador. O Bonsai Agent Studio não vê a senha nem grava o token.'],
   npmPackage: null,
-  nativeInstall: null,
+  nativeInstall: 'cursor-cli',
   loginArgs: ['login'],
 
   buildInvocation(req) {

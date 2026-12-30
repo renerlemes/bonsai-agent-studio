@@ -9,7 +9,7 @@ import { BonsaiAgentStudioDatabase, type SecretCipher } from '@bonsai-agent-stud
 import { dispatch } from './dispatch';
 import { createUpdater } from './updater';
 import { createHandlers } from './handlers';
-import { readBuildStamp, resetDatabaseForNewBuild } from './installer-database';
+import { readBuildDate, readBuildStamp, resetDatabaseForNewBuild } from './installer-database';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL ?? null;
 const rendererIndex = path.join(__dirname, '..', 'renderer', 'index.html');
@@ -243,6 +243,7 @@ async function bootstrap(): Promise<void> {
     platform: {
       appInfo: () => ({
         version: app.getVersion(),
+        buildDate: app.isPackaged ? readBuildDate(path.join(app.getAppPath(), 'build-stamp.json')) : null,
         electron: process.versions.electron,
         node: process.versions.node,
         chrome: process.versions.chrome,

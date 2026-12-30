@@ -27,6 +27,15 @@ export function resetDatabaseForNewBuild(databasePath: string, packagedStamp: st
   writeFileSync(markerPath, JSON.stringify({ id: packagedStamp }) + '\n', 'utf8');
 }
 
+export function readBuildDate(file: string): string | null {
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { builtAt?: unknown };
+    return typeof parsed.builtAt === 'string' && !Number.isNaN(Date.parse(parsed.builtAt)) ? parsed.builtAt : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readBuildStamp(file: string): string | null {
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as { id?: unknown };

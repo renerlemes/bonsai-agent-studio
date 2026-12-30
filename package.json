@@ -1,7 +1,7 @@
 {
   "name": "bonsai-agent-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Aplicativo desktop para orquestração de agentes de IA",
   "packageManager": "pnpm@12.15.0",

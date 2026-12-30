@@ -19,16 +19,27 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.generate.outputs.version }}
+      build_date: ${{ steps.generate.outputs.build_date }}
     steps:
       - name: Version - Generate
         id: generate
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Major.minor é definido à mão (1.0 -> 1.1 -> 2.0). O patch é calculado a partir das releases já publicadas.
+          RELEASE_MAJOR_MINOR: '1.0'
         run: |
-          $brazilNow = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(-3))
-          $timestamp = $brazilNow.ToString('yyyyMMddHHmmss')
-          $VERSION_APP = "$timestamp.${{ github.run_number }}.${{ github.run_attempt }}"
+          $base = $env:RELEASE_MAJOR_MINOR
+          $refs = @(gh api "repos/${{ github.repository }}/git/matching-refs/tags/v$base." --paginate --jq '.[].ref')
+          if ($LASTEXITCODE -ne 0) { throw 'Não foi possível listar as tags existentes' }
+          $pattern = '^refs/tags/v' + [regex]::Escape($base) + '\.(\d+)$'
+          $patches = @($refs | ForEach-Object { if ($_ -match $pattern) { [int]$Matches[1] } })
+          $patch = if ($patches.Count -gt 0) { ($patches | Measure-Object -Maximum).Maximum + 1 } else { 0 }
+          $VERSION_APP = "$base.$patch"
+          $buildDate = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
           "version=$VERSION_APP" >> $env:GITHUB_OUTPUT
-          Write-Host "Generated Version: $VERSION_APP"
+          "build_date=$buildDate" >> $env:GITHUB_OUTPUT
+          Write-Host "Generated Version: $VERSION_APP ($buildDate)"
 
   build:
     name: Build - ${{ matrix.name }}
@@ -50,6 +61,7 @@ jobs:
           #   args: --mac --x64 --arm64
     env:
       VERSION_APP: ${{ needs.version.outputs.version }}
+      BUILD_DATE: ${{ needs.version.outputs.build_date }}
       CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
       - name: Git - Checkout
