@@ -101,7 +101,7 @@ export interface AgentAdapter {
    * Instalador nativo documentado, quando não é um pacote npm.
    * `claude-code` usa o comando do quickstart no Windows: https://code.claude.com/docs/en/quickstart
    * `cursor-cli` usa o script oficial no Windows: https://cursor.com/docs/cli/overview
-   * (não há desinstalador documentado; o aplicativo só instala).
+   * (não há desinstalador documentado; a remoção apaga só os launchers e `versions`).
    */
   nativeInstall: 'claude-code' | 'cursor-cli' | null;
   /**

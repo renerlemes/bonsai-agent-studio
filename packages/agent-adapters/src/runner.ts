@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, rmSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, renameSync, rmSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildChildEnv, findExecutable, type ProcessResult, type ProcessSupervisor } from '@bonsai-agent-studio/agent-runtime';
@@ -157,7 +157,6 @@ export async function detectAdapter(
     capabilities: adapter.capabilities,
     docsUrl: adapter.docsUrl,
     manageable: adapter.npmPackage !== null || adapter.nativeInstall !== null,
-    removable: adapter.npmPackage !== null || adapter.nativeInstall === 'claude-code',
     canLogin: (adapter.loginArgs?.length ?? 0) > 0,
     models: [],
     checkedAt: new Date().toISOString(),
@@ -415,15 +414,76 @@ export function cursorNativeInstallArgs(): string[] {
   return powershellInstallArgs(CURSOR_NATIVE_INSTALL_COMMAND);
 }
 
+function cursorNativeRoot(env: NodeJS.ProcessEnv, home: string): string {
+  const localAppData = path.win32.resolve(env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local'));
+  return path.win32.join(localAppData, 'cursor-agent');
+}
+
 /** Launcher que o instalador do Cursor CLI deixa em `%LOCALAPPDATA%\cursor-agent`. */
 export function cursorNativeExecutable(env: NodeJS.ProcessEnv, home: string): string {
-  const localAppData = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local');
-  return path.win32.join(localAppData, 'cursor-agent', 'cursor-agent.cmd');
+  return path.win32.join(cursorNativeRoot(env, home), 'cursor-agent.cmd');
+}
+
+/** Launchers que o script oficial copia para a raiz (o `.exe` só existe em algumas versões). */
+const CURSOR_LAUNCHERS = ['cursor-agent.exe', 'cursor-agent.cmd', 'cursor-agent.ps1', 'agent.exe', 'agent.cmd', 'agent.ps1'];
+
+/**
+ * Apaga os launchers e a pasta `versions`. O resto de `%LOCALAPPDATA%\cursor-agent` fica: o script de instalação
+ * avisa que ela também é a pasta de dados dos agentes. `versions` é renomeada antes de apagar; com o CLI em uso
+ * o Windows recusa a troca de nome e nada é removido.
+ */
+export function removeCursorNativeFiles(env: NodeJS.ProcessEnv, home: string): string[] {
+  const root = cursorNativeRoot(env, home);
+  const inside = (target: string) => {
+    const rel = path.win32.relative(root, target);
+    return rel !== '' && !rel.startsWith('..') && !path.win32.isAbsolute(rel);
+  };
+  const versions = path.win32.join(root, 'versions');
+  const removed: string[] = [];
+  if (existsSync(versions)) {
+    const staging = path.win32.join(root, `versions.removing-${Date.now()}`);
+    if (!inside(versions) || !inside(staging)) throw new Error('Caminho de remoção do Cursor CLI fora da pasta de instalação.');
+    try {
+      renameSync(versions, staging);
+    } catch {
+      throw new Error('O Cursor CLI está em uso. Feche os terminais e execuções do Cursor e tente de novo.');
+    }
+    rmSync(staging, { recursive: true, force: true });
+    removed.push(versions);
+  }
+  for (const name of CURSOR_LAUNCHERS) {
+    const target = path.win32.join(root, name);
+    if (inside(target) && removeInstallPath(target, false)) removed.push(target);
+  }
+  return removed;
 }
 
 /**
- * Instala o Cursor CLI pelo script oficial. Não faz login e não remove: o Cursor não documenta desinstalador,
- * e a pasta de instalação também guarda dados dos agentes.
+ * Tira a pasta do PATH do usuário como o script de instalação a pôs: lê o valor sem expandir `%VAR%` e grava
+ * com o mesmo tipo de registro. A troca da variável auxiliar avisa os novos terminais (WM_SETTINGCHANGE).
+ */
+export function cursorUserPathRemovalArgs(dir: string): string[] {
+  const quoted = `'${dir.replace(/'/g, "''")}'`;
+  const command = [
+    `$dir = ${quoted}`,
+    `$want = $dir.TrimEnd('\\')`,
+    `$key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')`,
+    `try { if ($key.GetValueNames() -contains 'Path') {`,
+    `  $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)`,
+    `  $kind = $key.GetValueKind('Path')`,
+    `  $rest = @($raw -split ';' | Where-Object { $_ -and ([Environment]::ExpandEnvironmentVariables($_).TrimEnd('\\') -ne $want) })`,
+    `  $updated = $rest -join ';'`,
+    `  if ($updated -cne $raw) { $key.SetValue('Path', $updated, $kind) }`,
+    `} } finally { $key.Dispose() }`,
+    `[Environment]::SetEnvironmentVariable('CURSOR_AGENT_PATH_UPDATED', '1', 'User')`,
+    `[Environment]::SetEnvironmentVariable('CURSOR_AGENT_PATH_UPDATED', [NullString]::Value, 'User')`,
+  ].join('\n');
+  return ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command];
+}
+
+/**
+ * Instala o Cursor CLI pelo script oficial ou remove os arquivos que ele cria. Não faz login.
+ * Não há desinstalador documentado; configuração e login em `%USERPROFILE%\.cursor` ficam.
  */
 export async function manageCursorNative(
   action: 'install' | 'remove',
@@ -433,11 +493,33 @@ export async function manageCursorNative(
   if (process.platform !== 'win32') {
     return { ok: false, message: 'A instalação automática do Cursor CLI está disponível no Windows. Nos outros sistemas, siga a documentação oficial.', executablePath: null };
   }
-  if (action === 'remove') {
-    return { ok: false, message: 'O Cursor CLI não tem desinstalador oficial. Remova a pasta %LOCALAPPDATA%\\cursor-agent manualmente.', executablePath: null };
-  }
   const home = opts.home ?? os.homedir();
   const env = opts.env ?? process.env;
+  if (action === 'remove') {
+    try {
+      removeCursorNativeFiles(env, home);
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err), executablePath: null };
+    }
+    const root = cursorNativeRoot(env, home);
+    const result = await supervisor.run(
+      {
+        executable: 'powershell',
+        args: cursorUserPathRemovalArgs(root),
+        cwd: opts.cwd ?? home,
+        env: buildChildEnv(env),
+        timeoutMs: 20_000,
+        maxOutputBytes: 64 * 1024,
+        label: 'powershell cursor-path-remove',
+      },
+      {},
+    );
+    const message =
+      result.state === 'exited' && result.exitCode === 0
+        ? 'Cursor CLI removido. A configuração e o login em %USERPROFILE%\\.cursor foram mantidos.'
+        : `Cursor CLI removido, mas ${root} continua no PATH do usuário.`;
+    return { ok: true, message, executablePath: null };
+  }
   const lines: string[] = [];
   const result = await supervisor.run(
     {

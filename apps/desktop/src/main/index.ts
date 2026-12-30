@@ -9,7 +9,7 @@ import { BonsaiAgentStudioDatabase, type SecretCipher } from '@bonsai-agent-stud
 import { dispatch } from './dispatch';
 import { createUpdater } from './updater';
 import { createHandlers } from './handlers';
-import { readBuildDate, readBuildStamp, resetDatabaseForNewBuild } from './installer-database';
+import { readBuildDate } from './installer-database';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL ?? null;
 const rendererIndex = path.join(__dirname, '..', 'renderer', 'index.html');
@@ -188,9 +188,6 @@ async function bootstrap(): Promise<void> {
   const dataDir = app.getPath('userData');
   const databasePath = path.join(dataDir, 'bonsai-agent-studio.db');
   mkdirSync(dataDir, { recursive: true });
-  if (app.isPackaged) {
-    resetDatabaseForNewBuild(databasePath, readBuildStamp(path.join(app.getAppPath(), 'build-stamp.json')), path.join(dataDir, 'installer-build.json'));
-  }
   db = BonsaiAgentStudioDatabase.open({ filename: databasePath, cipher: safeStorageCipher });
   ensureDefaultSkills(db);
   ensureDefaultAgents(db);
@@ -242,7 +239,8 @@ async function bootstrap(): Promise<void> {
     chat,
     platform: {
       appInfo: () => ({
-        version: app.getVersion(),
+        // Fora de um build empacotado o package.json não foi reescrito pelo workflow; mostrar a versão dele enganaria.
+        version: app.isPackaged ? app.getVersion() : 'dev',
         buildDate: app.isPackaged ? readBuildDate(path.join(app.getAppPath(), 'build-stamp.json')) : null,
         electron: process.versions.electron,
         node: process.versions.node,

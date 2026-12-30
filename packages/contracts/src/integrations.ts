@@ -33,10 +33,8 @@ export const AdapterStatusSchema = z.object({
   guidance: z.array(z.string()),
   capabilities: AdapterCapabilitiesSchema,
   docsUrl: z.string(),
-  /** A instalação automática está disponível para esta CLI. */
+  /** A instalação e a remoção automáticas estão disponíveis para esta CLI. */
   manageable: z.boolean(),
-  /** A remoção automática também está disponível (nem toda CLI tem desinstalador documentado). */
-  removable: z.boolean(),
   /** O aplicativo pode iniciar o login desta CLI. */
   canLogin: z.boolean(),
   /** Modelos visíveis para a conta nesta CLI. Vazio usa a lista embutida do aplicativo. */
