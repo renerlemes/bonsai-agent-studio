@@ -84,7 +84,7 @@ jobs:
         run: node apps/desktop/scripts/write-build-stamp.mjs
 
       - name: Electron - Build
-        run: pnpm --filter @bonsai-agent-studio/desktop exec electron-builder -- ${{ matrix.args }} --publish never --config electron-builder.yml
+        run: pnpm --filter @bonsai-agent-studio/desktop exec electron-builder ${{ matrix.args }} --publish never --config electron-builder.yml
 
       - name: Instalador - Verificar
         shell: pwsh
