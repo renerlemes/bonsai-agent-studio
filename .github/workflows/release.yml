@@ -41,12 +41,13 @@ jobs:
           - name: Windows
             runner: windows-latest
             args: --win --x64 --arm64
-          - name: Linux
-            runner: ubuntu-latest
-            args: --linux --x64
-          - name: macOS
-            runner: macos-latest
-            args: --mac --x64 --arm64
+          # Linux e macOS desativados por enquanto (reativar junto com os blocos comentados abaixo).
+          # - name: Linux
+          #   runner: ubuntu-latest
+          #   args: --linux --x64
+          # - name: macOS
+          #   runner: macos-latest
+          #   args: --mac --x64 --arm64
     env:
       VERSION_APP: ${{ needs.version.outputs.version }}
       CSC_IDENTITY_AUTO_DISCOVERY: false
@@ -134,9 +135,9 @@ jobs:
         shell: pwsh
         run: |
           $required = @(
-            'artifacts/build-Windows/latest.yml',
-            'artifacts/build-Linux/latest-linux.yml',
-            'artifacts/build-macOS/latest-mac.yml'
+            'artifacts/build-Windows/latest.yml'
+            # 'artifacts/build-Linux/latest-linux.yml',
+            # 'artifacts/build-macOS/latest-mac.yml'
           )
           foreach ($file in $required) {
             if (-not (Test-Path $file)) { throw "Arquivo de publicação ausente: $file" }
@@ -148,7 +149,7 @@ jobs:
           gh release create "v$env:VERSION_APP" @assets `
             --repo '${{ github.repository }}' `
             --title "Bonsai Agent Studio $env:VERSION_APP" `
-            --notes "Release manual. Instalador Windows (NSIS, x64 e ARM64) com latest.yml e blockmap, Linux x64 (AppImage e deb) e macOS x64 e ARM64. Instaladores não assinados."
+            --notes "Release manual. Instalador Windows (NSIS, x64 e ARM64) com latest.yml e blockmap. Instalador não assinado."
 
       - name: Artifacts - Delete
         if: success()

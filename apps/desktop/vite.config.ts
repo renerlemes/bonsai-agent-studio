@@ -37,6 +37,8 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'chrome140',
     sourcemap: true,
+    // O lightningcss (minificador padrão) rejeita `select::picker(select) option`, usado nos estilos do select nativo.
+    cssMinify: 'esbuild',
     // Carregado do disco local pelo Electron; um único chunk é aceitável.
     chunkSizeWarningLimit: 1500,
   },
