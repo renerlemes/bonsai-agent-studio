@@ -22,6 +22,18 @@ const PERMISSION_ARGS: Record<PermissionMode, string[]> = {
   full_access: ['--force', '--sandbox', 'disabled'],
 };
 
+/**
+ * A sandbox da CLI só existe no macOS e no Linux. No Windows a CLI recusa `--sandbox enabled` e até o padrão dela
+ * (“Sandbox mode is enabled but not available”), então o modo vai desligado. Aqui `--force` roda comandos sem
+ * a sandbox: a pasta do projeto não limita o que eles alcançam. Leitura continua em `--mode ask`.
+ */
+function permissionArgs(permission: PermissionMode, platform: NodeJS.Platform = process.platform): string[] {
+  if (platform === 'win32') {
+    return permission === 'read_only' ? ['--mode', 'ask', '--sandbox', 'disabled'] : ['--force', '--sandbox', 'disabled'];
+  }
+  return PERMISSION_ARGS[permission];
+}
+
 /** `writeToolCall` vira `write`. */
 function toolName(key: string): string {
   return key.replace(/ToolCall$/, '') || 'tool';
@@ -63,7 +75,7 @@ export const cursorAdapter: AgentAdapter = {
 
   buildInvocation(req) {
     rejectUnsupportedMcp(this.displayName, req.mcpServers);
-    const args = ['-p', '--output-format', 'stream-json', '--trust', ...PERMISSION_ARGS[req.permission]];
+    const args = ['-p', '--output-format', 'stream-json', '--trust', ...permissionArgs(req.permission)];
     if (req.resumeSessionId) args.push('--resume', req.resumeSessionId);
     const model = cliModel(req.model);
     if (model) args.push('--model', model);

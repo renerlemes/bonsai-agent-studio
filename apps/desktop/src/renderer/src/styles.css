@@ -1180,6 +1180,17 @@ details[open] > summary .chat-chevron {
 .chat-step-expandable summary:hover {
   color: var(--text);
 }
+.chat-step-group summary {
+  width: fit-content;
+}
+.chat-step-group-items {
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0 6px;
+  padding-left: 12px;
+}
 .chat-step-verb {
   flex: none;
 }

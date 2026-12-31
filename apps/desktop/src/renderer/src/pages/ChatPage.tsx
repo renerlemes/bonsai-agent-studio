@@ -788,9 +788,9 @@ function AssistantMessage({ item, projectPath }: { item: AssistantChatItem; proj
   const thinking = item.status === 'running' && !(lastPart?.type === 'tool' && lastPart.status === 'running');
   return (
     <div className="chat-assistant">
-      {visibleChatParts(item.parts).map((part, index) => (
-        <AssistantPart key={index} part={part} projectPath={projectPath} />
-      ))}
+      {groupChatParts(visibleChatParts(item.parts)).map((block, index) =>
+        Array.isArray(block) ? <ExploreGroup key={index} steps={block} projectPath={projectPath} /> : <AssistantPart key={index} part={block} projectPath={projectPath} />,
+      )}
       {thinking ? (
         <p className="chat-thinking">
           <ThinkingIcon />
@@ -875,6 +875,82 @@ function AssistantPart({ part, projectPath }: { part: ChatPart; projectPath: str
     case 'error':
       return <div className="chat-failure">{part.text}</div>;
   }
+}
+
+type ToolPart = Extract<ChatPart, { type: 'tool' }>;
+
+/** Leitura, busca e consulta: passos que só exploram, sem alterar nada nem executar comando. */
+function isExploreTool(part: ChatPart): part is ToolPart {
+  return part.type === 'tool' && !isShellTool(part.tool) && !isEditTool(part.tool);
+}
+
+/** Passos de exploração seguidos (2 ou mais) viram um grupo. O resto segue como está. */
+function groupChatParts(parts: readonly ChatPart[]): (ChatPart | ToolPart[])[] {
+  const blocks: (ChatPart | ToolPart[])[] = [];
+  let run: ToolPart[] = [];
+  const flush = () => {
+    if (run.length === 1) blocks.push(run[0]!);
+    else if (run.length > 1) blocks.push(run);
+    run = [];
+  };
+  for (const part of parts) {
+    if (isExploreTool(part)) {
+      run.push(part);
+      continue;
+    }
+    flush();
+    blocks.push(part);
+  }
+  flush();
+  return blocks;
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function exploreSummary(steps: readonly ToolPart[]): string {
+  let reads = 0;
+  let searches = 0;
+  let others = 0;
+  for (const step of steps) {
+    const name = step.tool.toLowerCase();
+    if (name === 'read' || name.includes('read_file') || name === 'read_many_files') reads++;
+    else if (['grep', 'glob', 'search_file_content', 'list_directory', 'ls', 'web_search', 'websearch', 'google_web_search'].includes(name)) searches++;
+    else others++;
+  }
+  const phrases: string[] = [];
+  if (searches > 0) phrases.push(`pesquisou ${plural(searches, 'vez', 'vezes')}`);
+  if (reads > 0) phrases.push(`leu ${plural(reads, 'arquivo', 'arquivos')}`);
+  if (others > 0) phrases.push(`${plural(others, 'outra consulta', 'outras consultas')}`);
+  const text = phrases.join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function ExploreGroup({ steps, projectPath }: { steps: readonly ToolPart[]; projectPath: string | null }) {
+  const running = steps.some((step) => step.status === 'running');
+  const failed = !running && steps.some((step) => step.status === 'error');
+  return (
+    <details className="chat-step-expandable chat-step-group">
+      <summary>
+        {running ? <span className="chat-spinner" aria-label="Em andamento" /> : failed ? <ToolStatus status="error" /> : <SearchIcon />}
+        <span className="chat-step-verb">{running ? 'Explorando...' : exploreSummary(steps)}</span>
+        <ChevronIcon />
+      </summary>
+      <div className="chat-step-group-items">
+        {steps.map((step, index) => {
+          const target = step.summary ? visibleProjectText(step.summary, projectPath) : null;
+          return (
+            <div className="chat-step" key={index}>
+              <ToolStatus status={step.status} />
+              <span className="chat-step-verb">{toolVerb(step.tool, step.status)}</span>
+              {target ? <code className="chat-step-target">{target}</code> : null}
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  );
 }
 
 function isShellTool(tool: string): boolean {

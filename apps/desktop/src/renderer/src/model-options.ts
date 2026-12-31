@@ -38,23 +38,23 @@ export function modelChoices(statuses: readonly AdapterStatus[] | undefined): Me
   });
 }
 
-/** Contas agrupadas pelo assistente. O id é o da conta. Contas sem autenticação não entram na lista. */
+/** Contas autenticadas agrupadas pelo assistente. Assistente sem conta autenticada não aparece. O id é o da conta. */
 export function accountChoices(statuses: readonly AdapterStatus[] | undefined, accounts: readonly AssistantAccount[] | undefined): MenuSelectOption[] {
   const list = accounts ?? [];
-  return enabledAssistants(statuses).flatMap((assistant) => {
-    const own = list
-      .filter((account) => account.adapterId === assistant.adapterId && account.auth !== 'unauthenticated')
-      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-    if (!assistant.installed || own.length === 0) {
-      return [{ id: `${assistant.adapterId}:setup`, label: SETUP_LABEL, group: assistant.displayName, disabled: true }];
-    }
-    return own.map((account) => ({
-      id: account.id,
-      label: account.name,
-      closedLabel: `${assistant.displayName} · ${account.name}`,
-      group: assistant.displayName,
-    }));
+  const options = enabledAssistants(statuses).flatMap((assistant) => {
+    if (!assistant.installed) return [];
+    return list
+      .filter((account) => account.adapterId === assistant.adapterId && account.auth === 'authenticated')
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+      .map((account) => ({
+        id: account.id,
+        label: account.name,
+        closedLabel: `${assistant.displayName} · ${account.name}`,
+        group: assistant.displayName,
+      }));
   });
+  if (options.length > 0 || !statuses) return options;
+  return [{ id: 'setup', label: SETUP_LABEL, group: 'Assistentes', disabled: true }];
 }
 
 /** Modelos do assistente da conta escolhida. Auto fica sempre no topo. */

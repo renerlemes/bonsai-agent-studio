@@ -18,6 +18,23 @@ const PERMISSION_MODE: Record<PermissionMode, string | null> = {
   full_access: 'bypassPermissions',
 };
 
+/** Cada item de `permission_denials` traz `tool_name` e `tool_input` (https://code.claude.com/docs/en/headless). */
+function describeDenials(denials: readonly unknown[]): string {
+  const items = [
+    ...new Set(
+      denials.map(obj).map((denial) => {
+        const name = str(denial.tool_name) || 'ferramenta';
+        const input = obj(denial.tool_input);
+        const target = str(input.command) || str(input.file_path) || str(input.path) || str(input.url) || str(input.pattern);
+        return target ? `${name} (${target.length > 80 ? `${target.slice(0, 80)}…` : target})` : name;
+      }),
+    ),
+  ];
+  const shown = items.slice(0, 3).join(', ');
+  const rest = items.length > 3 ? ` e mais ${items.length - 3}` : '';
+  return `O Claude Code não executou ${denials.length === 1 ? '1 ação' : `${denials.length} ações`} sem permissão: ${shown}${rest}.`;
+}
+
 export const claudeAdapter: AgentAdapter = {
   id: 'claude-code',
   displayName: 'Claude Code',
@@ -103,7 +120,7 @@ export const claudeAdapter: AgentAdapter = {
           const out: AgentEvent[] = [{ kind: 'final', text: str(ev.result), ok: !isError }];
           if (ev.usage) out.push({ kind: 'usage', usage: { ...obj(ev.usage), total_cost_usd: ev.total_cost_usd } });
           if (Array.isArray(ev.permission_denials) && ev.permission_denials.length > 0) {
-            out.push({ kind: 'error', message: `Permissões negadas: ${ev.permission_denials.length}`, fatal: false });
+            out.push({ kind: 'error', message: describeDenials(ev.permission_denials), fatal: false });
           }
           return out;
         }
