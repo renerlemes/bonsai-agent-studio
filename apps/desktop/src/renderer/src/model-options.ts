@@ -38,25 +38,22 @@ export function modelChoices(statuses: readonly AdapterStatus[] | undefined): Me
   });
 }
 
-/** Contas agrupadas pelo assistente. O id é o da conta. */
+/** Contas agrupadas pelo assistente. O id é o da conta. Contas sem autenticação não entram na lista. */
 export function accountChoices(statuses: readonly AdapterStatus[] | undefined, accounts: readonly AssistantAccount[] | undefined): MenuSelectOption[] {
   const list = accounts ?? [];
   return enabledAssistants(statuses).flatMap((assistant) => {
-    const own = list.filter((account) => account.adapterId === assistant.adapterId).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    const own = list
+      .filter((account) => account.adapterId === assistant.adapterId && account.auth !== 'unauthenticated')
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     if (!assistant.installed || own.length === 0) {
       return [{ id: `${assistant.adapterId}:setup`, label: SETUP_LABEL, group: assistant.displayName, disabled: true }];
     }
-    return own.map((account) => {
-      const locked = account.auth === 'unauthenticated';
-      return {
-        id: account.id,
-        label: account.name,
-        closedLabel: `${assistant.displayName} · ${account.name}`,
-        group: assistant.displayName,
-        disabled: locked,
-        title: locked ? 'Conta sem autenticação' : undefined,
-      };
-    });
+    return own.map((account) => ({
+      id: account.id,
+      label: account.name,
+      closedLabel: `${assistant.displayName} · ${account.name}`,
+      group: assistant.displayName,
+    }));
   });
 }
 

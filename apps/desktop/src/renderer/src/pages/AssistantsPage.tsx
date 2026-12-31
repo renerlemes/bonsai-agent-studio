@@ -294,7 +294,7 @@ function AdapterCard({
                 ? `Instalado - Atualizando${latestVersion ? ` para a versão ${versionLabel(latestVersion)}` : ''}…`
                 : 'Instalado'
               : installing
-                ? `Não instalado - Instalando${latestVersion ? ` a versão ${versionLabel(latestVersion)}` : ''}…`
+                ? `Não instalado - Instalando${latestVersion ? ` ${versionLabel(latestVersion)}` : ''}…`
                 : 'Não instalado'}
           </p>
         </div>

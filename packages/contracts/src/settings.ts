@@ -24,7 +24,7 @@ export type SecurityPolicy = z.infer<typeof SecurityPolicySchema>;
 
 export const GlobalSettingsSchema = z.object({
   schemaVersion: z.literal(1).default(1),
-  theme: z.enum(['dark', 'light', 'system']).default('dark'),
+  theme: z.enum(['dark', 'light', 'system']).default('light'),
   color: z
     .enum(['gray', 'brown', 'blue'])
     .default('gray')
@@ -36,7 +36,7 @@ export const GlobalSettingsSchema = z.object({
   /** Um chat novo cria uma tarefa no quadro do projeto. */
   chatCreatesTask: z.boolean().default(false),
   /** O que o botão X da janela faz. */
-  closeAction: z.enum(['quit', 'minimize']).default('quit'),
+  closeAction: z.enum(['quit', 'minimize']).default('minimize'),
   security: SecurityPolicySchema.default(SecurityPolicySchema.parse({})),
   defaultAdapterId: z.string().default('codex-cli'),
   /** Caminhos explícitos de executáveis por adapter (opcional). */

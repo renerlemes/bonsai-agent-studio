@@ -10,6 +10,7 @@ import {
   detectAdapter,
   ensureClaudeOnUserPath,
   getAdapter,
+  latestCursorVersion,
   latestRegistryVersion,
   manageClaudeNative,
   manageCursorNative,
@@ -168,12 +169,15 @@ export class RuntimeService {
     return this.adapterCache.map((status) => ({ ...status, enabled: !disabled.has(status.adapterId) }));
   }
 
-  /** Versão mais nova de cada CLI no registro npm. Guarda por 1 hora; assistente sem resposta fica fora do resultado. */
+  /** Versão mais nova de cada CLI (registro npm; Cursor, pelo script oficial de instalação). Guarda por 1 hora; assistente sem resposta fica fora do resultado. */
   async latestAdapterVersions(refresh = false): Promise<Record<string, string>> {
     const ttl = 60 * 60 * 1000;
     if (this.latestCache && !refresh && Date.now() - this.latestCache.at < ttl) return this.latestCache.versions;
     const found = await Promise.all(
-      ADAPTERS.map(async (a) => [a.id, await latestRegistryVersion(a, this.supervisor, { env: this.opts.baseEnv })] as const),
+      ADAPTERS.map(
+        async (a) =>
+          [a.id, a.nativeInstall === 'cursor-cli' ? await latestCursorVersion() : await latestRegistryVersion(a, this.supervisor, { env: this.opts.baseEnv })] as const,
+      ),
     );
     const versions: Record<string, string> = {};
     for (const [id, version] of found) if (version) versions[id] = version;

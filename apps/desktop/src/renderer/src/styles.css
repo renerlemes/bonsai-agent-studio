@@ -3265,9 +3265,14 @@ button.board-card-key:hover {
   height: 16px;
   width: 16px;
 }
+.settings-sheet,
+.assistant-card {
+  /* Moldura e divisórias dos cartões de configuração: a cor da borda com metade da opacidade, em qualquer tema. */
+  --border-soft: color-mix(in srgb, var(--border) 50%, transparent);
+}
 .settings-sheet {
   background: var(--bg-elev);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: 10px;
 }
 .settings-row {
@@ -3393,7 +3398,7 @@ button.board-card-key:hover {
   position: relative;
 }
 .settings-sheet .settings-row + .settings-row::before {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-soft);
   content: '';
   left: 16px;
   position: absolute;
@@ -4166,7 +4171,7 @@ button.board-card-key:hover {
 .assistant-card {
   align-items: stretch;
   background: var(--bg-elev);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: 10px;
   display: flex;
   flex-direction: column;
@@ -4278,13 +4283,13 @@ button.board-card-key:hover {
 .assistant-card-body {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-soft);
   gap: 14px;
   margin-top: 14px;
   padding-top: 14px;
 }
 .assistant-card-body > .about-group + .about-group {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-soft);
   padding-top: 14px;
 }
 .assistant-card .assistant-card-body h2 {

@@ -95,7 +95,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1024,
     minHeight: 680,
     show: false,
-    backgroundColor: '#0e1116',
+    backgroundColor: '#f5f7fa',
     title: 'Bonsai Agent Studio',
     icon: appIconPath(),
     autoHideMenuBar: true,

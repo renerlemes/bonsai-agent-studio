@@ -29,7 +29,7 @@ function toolName(key: string): string {
 
 export const cursorAdapter: AgentAdapter = {
   id: 'cursor-agent',
-  displayName: 'Cursor',
+  displayName: 'Cursor CLI',
   executable: 'cursor-agent',
   docsUrl: 'https://cursor.com/docs/cli/headless',
   verifiedWithRealCli: false,

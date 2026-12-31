@@ -22,7 +22,7 @@ import {
 const ADAPTER_LABEL: Record<string, string> = {
   'codex-cli': 'Codex',
   'claude-code': 'Claude Code',
-  'cursor-agent': 'Cursor',
+  'cursor-agent': 'Cursor CLI',
   opencode: 'OpenCode',
 };
 

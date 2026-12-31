@@ -410,6 +410,23 @@ function powershellInstallArgs(installCommand: string): string[] {
  */
 export const CURSOR_NATIVE_INSTALL_COMMAND = "irm 'https://cursor.com/install?win32=true' | iex";
 
+/**
+ * Versão que o instalador oficial vai baixar. O Cursor CLI não tem registro npm nem API publicada para isso:
+ * o script de instalação (https://cursor.com/docs/cli/overview) declara `$version = '...'` e baixa exatamente essa versão.
+ * Só lê o texto do script, nunca o executa. Devolve null sem rede ou se o formato do script mudar.
+ */
+export async function latestCursorVersion(): Promise<string | null> {
+  try {
+    const response = await fetch('https://cursor.com/install?win32=true', { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) return null;
+    const script = (await response.text()).slice(0, 64 * 1024);
+    const version = /^\s*\$version\s*=\s*'([^']+)'/m.exec(script)?.[1] ?? '';
+    return /^\d+(\.\d+)+(-[0-9A-Za-z.]+)?$/.test(version) ? version : null;
+  } catch {
+    return null;
+  }
+}
+
 export function cursorNativeInstallArgs(): string[] {
   return powershellInstallArgs(CURSOR_NATIVE_INSTALL_COMMAND);
 }
