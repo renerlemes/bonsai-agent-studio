@@ -12,9 +12,18 @@ function catalog(assistant: AdapterStatus): readonly AssistantModel[] {
   return assistant.models.length > 0 ? assistant.models : (ASSISTANT_MODELS[assistant.adapterId] ?? []);
 }
 
-/** Modelos que o app oferece para o assistente, sem a opção Auto. */
+/** Todos os modelos conhecidos do assistente, ativos ou não, sem a opção Auto. Alimenta a lista de Assistentes. */
 export function assistantModels(assistant: AdapterStatus): readonly AssistantModel[] {
   return catalog(assistant);
+}
+
+export function isModelEnabled(assistant: AdapterStatus, modelId: string): boolean {
+  return assistant.enabledModels === null || assistant.enabledModels.includes(modelId);
+}
+
+/** Só os modelos ativos aparecem nas escolhas do chat, das tarefas e dos agentes. */
+function offered(assistant: AdapterStatus): readonly AssistantModel[] {
+  return catalog(assistant).filter((item) => isModelEnabled(assistant, item.id));
 }
 
 function withAuto(models: readonly AssistantModel[]): AssistantModel[] {
@@ -28,7 +37,7 @@ export function modelChoices(statuses: readonly AdapterStatus[] | undefined): Me
     if (!assistantConfigured(assistant)) {
       return [{ id: `${assistant.adapterId}:setup`, label: SETUP_LABEL, group: assistant.displayName, disabled: true }];
     }
-    return withAuto(catalog(assistant)).map((item) => ({
+    return withAuto(offered(assistant)).map((item) => ({
       id: `${assistant.adapterId}:${item.id}`,
       label: item.label,
       closedLabel: `${assistant.displayName} - ${item.label}`,
@@ -61,7 +70,7 @@ export function accountChoices(statuses: readonly AdapterStatus[] | undefined, a
 export function adapterModelChoices(statuses: readonly AdapterStatus[] | undefined, adapterId: string | undefined): MenuSelectOption[] {
   const assistant = enabledAssistants(statuses).find((item) => item.adapterId === adapterId);
   if (!assistant?.installed) return [];
-  return withAuto(catalog(assistant)).map((item) => ({
+  return withAuto(offered(assistant)).map((item) => ({
     id: item.id,
     label: item.label,
     description: item.description,

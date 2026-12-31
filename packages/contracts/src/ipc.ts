@@ -218,6 +218,7 @@ export const ipcContract = {
   'adapters.login': z.object({ adapterId: z.string().trim().min(1).max(80) }),
   'adapters.latestVersions': z.object({ refresh: z.boolean().default(false) }).default({ refresh: false }),
   'adapters.setEnabled': z.object({ adapterId: z.string().trim().min(1).max(80), enabled: z.boolean() }),
+  'adapters.setModels': z.object({ adapterId: z.string().trim().min(1).max(80), enabledModels: z.array(z.string().min(1).max(120)).max(1000) }),
   'apps.status': z.object({ refresh: z.boolean().default(false) }).default({ refresh: false }),
   'apps.install': z.object({ appId: AppToolIdSchema }),
   'accounts.list': z.object({ adapterId: z.string().trim().min(1).max(80).optional() }).default({}),
@@ -373,6 +374,8 @@ export interface IpcOutputs {
   'adapters.latestVersions': Record<string, string>;
   /** Lista completa dos assistentes desativados depois da troca. */
   'adapters.setEnabled': { disabledAdapters: string[] };
+  /** Lista de modelos ativos do assistente depois da troca. */
+  'adapters.setModels': { enabledModels: Record<string, string[]> };
   'apps.status': AppToolStatus[];
   'apps.install': { ok: boolean; message: string };
   'accounts.list': AssistantAccount[];

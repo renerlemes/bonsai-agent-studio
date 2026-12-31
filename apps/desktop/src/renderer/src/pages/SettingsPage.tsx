@@ -186,6 +186,10 @@ export function SettingsPage() {
                 if (!draft) return;
                 setDraft({ ...draft, disabledAdapters });
               }}
+              onEnabledModels={(enabledModels) => {
+                if (!draft) return;
+                setDraft({ ...draft, enabledModels });
+              }}
             />
           )}
         </div>

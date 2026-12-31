@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { AdapterStatus, AssistantAccount } from '@bonsai-agent-studio/contracts';
 import { call, errorMessage } from '../api';
 import { listedAssistants } from '../listed-assistants';
-import { assistantModels } from '../model-options';
+import { assistantModels, isModelEnabled } from '../model-options';
 import { useAsync } from '../hooks';
 import { AssistantIcon, ChevronIcon, CloseIcon, InstallIcon, LockIcon, PencilIcon, PlusIcon, RunningIcon, TrashIcon, UpdateIcon } from '../icons';
 import { ErrorBanner, Loading, PageHeader, confirmAction } from '../ui';
@@ -12,12 +12,15 @@ export function AssistantsPage({
   embedded = false,
   onExecutables,
   onDisabledAdapters,
+  onEnabledModels,
 }: {
   embedded?: boolean;
   /** Atualiza o rascunho das configurações depois que a instalação grava o executável. */
   onExecutables?: (next: Record<string, string>) => void;
   /** Atualiza o rascunho das configurações depois de ativar ou desativar um assistente. */
   onDisabledAdapters?: (next: string[]) => void;
+  /** Atualiza o rascunho das configurações depois de ativar ou desativar um modelo. */
+  onEnabledModels?: (next: Record<string, string[]>) => void;
 }) {
   const adapters = useAsync(() => call('adapters.status', {}), []);
   const accounts = useAsync(() => call('accounts.list', {}), []);
@@ -72,6 +75,21 @@ export function AssistantsPage({
       const { disabledAdapters } = await call('adapters.setEnabled', { adapterId: status.adapterId, enabled });
       adapters.setData((adapters.data ?? []).map((item) => ({ ...item, enabled: !disabledAdapters.includes(item.adapterId) })));
       onDisabledAdapters?.(disabledAdapters);
+    } catch (err) {
+      setIssue(errorMessage(err));
+    }
+  };
+
+  const toggleModel = async (status: AdapterStatus, modelId: string, enabled: boolean) => {
+    if (managingRef.current) return;
+    setIssue(null);
+    const next = assistantModels(status)
+      .filter((model) => (model.id === modelId ? enabled : isModelEnabled(status, model.id)))
+      .map((model) => model.id);
+    try {
+      const saved = await call('adapters.setModels', { adapterId: status.adapterId, enabledModels: next });
+      adapters.setData((adapters.data ?? []).map((item) => (item.adapterId === status.adapterId ? { ...item, enabledModels: next } : item)));
+      onEnabledModels?.(saved.enabledModels);
     } catch (err) {
       setIssue(errorMessage(err));
     }
@@ -154,6 +172,7 @@ export function AssistantsPage({
             checkingId={loggingId}
             onManage={(action) => void manage(status, action)}
             onToggle={(enabled) => void toggle(status, enabled)}
+            onToggleModel={(modelId, enabled) => void toggleModel(status, modelId, enabled)}
             onAdd={() => setDraft({ adapterId: status.adapterId, id: null, name: '' })}
             onEdit={(account) => setDraft({ adapterId: account.adapterId, id: account.id, name: account.name })}
             onLock={(account) => onLock(account)}
@@ -209,6 +228,7 @@ function AdapterCard({
   checkingId,
   onManage,
   onToggle,
+  onToggleModel,
   onAdd,
   onEdit,
   onLock,
@@ -223,6 +243,7 @@ function AdapterCard({
   checkingId: string | null;
   onManage: (action: 'install' | 'remove' | 'update') => void;
   onToggle: (enabled: boolean) => void;
+  onToggleModel: (modelId: string, enabled: boolean) => void;
   onAdd: () => void;
   onEdit: (account: AssistantAccount) => void;
   onLock: (account: AssistantAccount) => void;
@@ -377,16 +398,31 @@ function AdapterCard({
           {installed && models.length > 0 ? (
             <section className="about-group">
               <h2>Modelos</h2>
-              <p className="about-note assistant-models-note">Modelos oferecidos nas escolhas do chat, das tarefas e dos agentes</p>
+              <p className="about-note assistant-models-note">Ative os modelos que aparecem nas escolhas do chat, das tarefas e dos agentes</p>
               <div className="settings-sheet assistant-models">
-                {models.map((model) => (
-                  <div key={model.id} className="settings-row" title={model.description}>
-                    <span className="settings-row-label">
-                      {model.label}
-                      <span className="assistant-model-id">{model.id}</span>
-                    </span>
-                  </div>
-                ))}
+                {models.map((model) => {
+                  const on = isModelEnabled(a, model.id);
+                  return (
+                    <div key={model.id} className="settings-row" title={model.description}>
+                      <span className="settings-row-label">
+                        {model.label}
+                        <span className="assistant-model-id">{model.id}</span>
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        className={on ? 'switch on' : 'switch'}
+                        aria-checked={on}
+                        aria-label={`${on ? 'Desativar' : 'Ativar'} ${model.label}`}
+                        title={on ? 'Ativado' : 'Desativado'}
+                        disabled={blocked}
+                        onClick={() => onToggleModel(model.id, !on)}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           ) : null}

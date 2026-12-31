@@ -43,6 +43,8 @@ export const GlobalSettingsSchema = z.object({
   adapterExecutables: z.record(z.string(), z.string()).default({}),
   /** Assistentes desativados em Configurações. Não aparecem nas escolhas e não executam. */
   disabledAdapters: z.array(z.string()).default([]),
+  /** Modelos ativos por assistente, depois que o usuário mexe nos botões. Sem entrada vale o padrão do assistente. */
+  enabledModels: z.record(z.string(), z.array(z.string().max(120))).default({}),
 });
 export type GlobalSettings = z.infer<typeof GlobalSettingsSchema>;
 

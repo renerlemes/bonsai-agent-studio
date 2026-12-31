@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildChildEnv, findExecutable, type ProcessResult, type ProcessSupervisor } from '@bonsai-agent-studio/agent-runtime';
 import type { AdapterStatus, AuthState } from '@bonsai-agent-studio/contracts';
-import { listedCodexModels } from './codex';
 import type { AgentAdapter, AgentEvent, AgentInvocationRequest, ResultInterpretation } from './types';
 
 export interface AgentRunOptions {
@@ -159,6 +158,7 @@ export async function detectAdapter(
     manageable: adapter.npmPackage !== null || adapter.nativeInstall !== null,
     canLogin: (adapter.loginArgs?.length ?? 0) > 0,
     models: [],
+    enabledModels: null,
     checkedAt: new Date().toISOString(),
     enabled: true,
   };
@@ -170,8 +170,8 @@ export async function detectAdapter(
   if (!adapter.verifiedWithRealCli) {
     status.problems.push('Implementado a partir da documentação oficial; ainda não validado com esta versão instalada.');
   }
-  const catalog = adapter.id === 'codex-cli'
-    ? capture(supervisor, exe, ['debug', 'models'], 30_000, cwd, env, { maxOutputBytes: 2_000_000, stdoutOnly: true })
+  const catalog = adapter.modelCatalog
+    ? capture(supervisor, exe, [...adapter.modelCatalog.args], 30_000, cwd, env, { maxOutputBytes: 2_000_000, stdoutOnly: true })
     : null;
   const [version, auth, models] = await Promise.all([
     capture(supervisor, exe, adapter.versionArgs, 15_000, cwd, env),
@@ -190,7 +190,7 @@ export async function detectAdapter(
   } else if (!adapter.authCheck) {
     status.guidance.push(...adapter.authGuidance);
   }
-  if (models?.state === 'exited' && models.exitCode === 0) status.models = listedCodexModels(models.output);
+  if (adapter.modelCatalog && models?.state === 'exited' && models.exitCode === 0) status.models = adapter.modelCatalog.parse(models.output);
   return status;
 }
 

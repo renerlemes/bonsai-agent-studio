@@ -34,6 +34,25 @@ function permissionArgs(permission: PermissionMode, platform: NodeJS.Platform = 
   return PERMISSION_ARGS[permission];
 }
 
+/**
+ * Saída de `cursor-agent models`: linhas `<id> - <nome>` entre o título e a dica final. O `auto` fica de fora
+ * porque o app já oferece Auto por conta própria. Há caracteres invisíveis no fim de algumas linhas.
+ */
+export function listedCursorModels(output: string): { id: string; label: string }[] {
+  const listed: { id: string; label: string }[] = [];
+  const seen = new Set<string>();
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.replace(/\u001b\[[0-9;]*m/g, '').replace(/[\u200b-\u200d\ufeff]/g, '').trim();
+    const match = /^([A-Za-z0-9][\w.\-[\],=]*) - (.+)$/.exec(line);
+    if (!match) continue;
+    const id = match[1]!;
+    if (id === 'auto' || seen.has(id)) continue;
+    seen.add(id);
+    listed.push({ id, label: match[2]!.trim() });
+  }
+  return listed;
+}
+
 /** `writeToolCall` vira `write`. */
 function toolName(key: string): string {
   return key.replace(/ToolCall$/, '') || 'tool';
@@ -72,12 +91,16 @@ export const cursorAdapter: AgentAdapter = {
   npmPackage: null,
   nativeInstall: 'cursor-cli',
   loginArgs: ['login'],
+  modelCatalog: { args: ['models'], parse: listedCursorModels },
+  // O catálogo tem mais de 200 variações. Começam ativas só estas famílias; o resto o usuário liga.
+  defaultModel: (model) => /^(Grok 4\.7|Grok 4\.6|GPT-6\.2 Sol)(\s|$)/.test(model.label),
 
   buildInvocation(req) {
     rejectUnsupportedMcp(this.displayName, req.mcpServers);
     const args = ['-p', '--output-format', 'stream-json', '--trust', ...permissionArgs(req.permission)];
     if (req.resumeSessionId) args.push('--resume', req.resumeSessionId);
-    const model = cliModel(req.model);
+    // `auto` é um id do próprio `cursor-agent models`. Mandar explícito evita cair no último modelo escolhido na CLI.
+    const model = req.model?.trim() === 'auto' ? 'auto' : cliModel(req.model);
     if (model) args.push('--model', model);
     args.push('--', req.prompt);
     return { args, stdin: undefined, env: {}, envAllow: ['CURSOR_API_KEY'] };

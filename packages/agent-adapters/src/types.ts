@@ -111,6 +111,10 @@ export interface AgentAdapter {
   registryPackage?: string | null;
   /** Argumentos fixos de login já documentados. Null quando o aplicativo não inicia o login. */
   loginArgs: readonly string[] | null;
+  /** Comando fixo que lista os modelos da conta e o leitor da saída dele. Sem isso, vale a lista fixa do app. */
+  modelCatalog?: { args: readonly string[]; parse(output: string): { id: string; label: string; description?: string }[] };
+  /** Modelos do catálogo ativos até o usuário mexer nos botões. Sem isso, todos começam ativos. */
+  defaultModel?(model: { id: string; label: string }): boolean;
   buildInvocation(req: AgentInvocationRequest): Invocation;
   createParser(): OutputParser;
   interpretResult(summary: RunSummary): ResultInterpretation;

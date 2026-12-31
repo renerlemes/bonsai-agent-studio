@@ -165,8 +165,29 @@ export class RuntimeService {
       );
     }
     // `enabled` vem das configurações a cada chamada; o cache guarda só o que a detecção encontrou.
-    const disabled = new Set(this.db.settings.getGlobal().disabledAdapters);
-    return this.adapterCache.map((status) => ({ ...status, enabled: !disabled.has(status.adapterId) }));
+    const settings = this.db.settings.getGlobal();
+    const disabled = new Set(settings.disabledAdapters);
+    return this.adapterCache.map((status) => ({
+      ...status,
+      enabled: !disabled.has(status.adapterId),
+      enabledModels: this.enabledModelsFor(status, settings.enabledModels[status.adapterId]),
+    }));
+  }
+
+  private enabledModelsFor(status: AdapterStatus, saved: readonly string[] | undefined): string[] | null {
+    if (saved) return [...saved];
+    const isDefault = getAdapter(status.adapterId)?.defaultModel;
+    if (!isDefault || status.models.length === 0) return null;
+    const ids = status.models.filter((model) => isDefault(model)).map((model) => model.id);
+    return ids.length > 0 ? ids : null;
+  }
+
+  setAdapterModels(adapterId: string, enabledModels: string[]): { enabledModels: Record<string, string[]> } {
+    if (!getAdapter(adapterId)) throw new RuntimeError('Assistente desconhecido.', 'ADAPTER_UNKNOWN');
+    const current = this.db.settings.getGlobal();
+    const next = { ...current.enabledModels, [adapterId]: [...new Set(enabledModels)] };
+    this.db.settings.saveGlobal({ ...current, enabledModels: next });
+    return { enabledModels: next };
   }
 
   /** Versão mais nova de cada CLI (registro npm; Cursor, pelo script oficial de instalação). Guarda por 1 hora; assistente sem resposta fica fora do resultado. */

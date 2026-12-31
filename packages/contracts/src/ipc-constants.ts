@@ -90,6 +90,7 @@ export const IPC_CHANNELS = [
   'adapters.login',
   'adapters.latestVersions',
   'adapters.setEnabled',
+  'adapters.setModels',
   'apps.status',
   'apps.install',
   'accounts.list',

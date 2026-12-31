@@ -56,6 +56,7 @@ export const codexAdapter: AgentAdapter = {
   nativeInstall: null,
   registryPackage: '@openai/codex',
   loginArgs: ['login'],
+  modelCatalog: { args: ['debug', 'models'], parse: listedCodexModels },
 
   buildInvocation(req) {
     const mcp = codexMcpOverrides(req.mcpServers ?? []);

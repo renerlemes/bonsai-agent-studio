@@ -396,6 +396,7 @@ export function createHandlers({ db, runtime, sync, chat, platform }: HandlerDep
     'adapters.login': ({ adapterId }) => runtime.loginAdapter(adapterId),
     'adapters.latestVersions': ({ refresh }) => runtime.latestAdapterVersions(refresh),
     'adapters.setEnabled': ({ adapterId, enabled }) => runtime.setAdapterEnabled(adapterId, enabled),
+    'adapters.setModels': ({ adapterId, enabledModels }) => runtime.setAdapterModels(adapterId, enabledModels),
     'apps.status': ({ refresh }) => runtime.appToolStatuses(refresh),
     'apps.install': ({ appId }) => runtime.installAppTool(appId),
     'accounts.list': ({ adapterId }) => runtime.listAccounts(adapterId),

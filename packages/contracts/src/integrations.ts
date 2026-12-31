@@ -43,6 +43,8 @@ export const AdapterStatusSchema = z.object({
     label: z.string().min(1).max(120),
     description: z.string().max(300).optional(),
   })).default([]),
+  /** Ids dos modelos oferecidos nas escolhas. Nulo oferece todos. */
+  enabledModels: z.array(z.string()).nullable().default(null),
   checkedAt: IsoDateSchema,
   /** Ligado em Configurações > Assistentes. Desligado, o assistente some das escolhas e não executa. */
   enabled: z.boolean().default(true),
